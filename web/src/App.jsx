@@ -8,6 +8,7 @@ import ShelfLink from "./components/ShelfLink";
 import VerifyMark from "./components/VerifyMark.jsx";
 import TopMenu from "./top-menu/TopMenu";
 import ReturnLink from "./return-link/ReturnLink.jsx";
+import ModeModal from "./mode-modal/ModeModal.jsx";
 import StoryToggle, { storyKey } from "./story/StoryToggle.jsx";
 import { StoryBoundary } from "./StoryBoundary.jsx";
 import { readReturnContext } from "./return-link/returnTargets.js";
@@ -23,13 +24,14 @@ export const TABS = [
   { id: "diagram", label: "Diagram" },
   { id: "talk", label: "Talk track" },
 ];
-// The banner is never blank and never claims "not hosted" before it knows: until /api/info or /api/scenarios answers (or if both fail)
-// it says both, honestly.
+// The mode modal (shared mode-modal) says MOCK or REAL; its line is never blank and never claims "not hosted" before it knows: until /api/info or
+// /api/scenarios answers (or if both fail) the Mock line says both, honestly.
 const TAIL = "Nothing here calls a real gateway, identity provider or tenant.";
-export const BANNER_UNKNOWN = `SIMULATED / HOSTED SIMULATION: a mock transfer gate, mock MFA step-up, a mock CIBA out-of-band approval and a mock Privilege gateway hold confirmed by a mock PingID. ${TAIL}`;
-const BANNER_LOCAL = `SIMULATED: a mock transfer gate, mock MFA step-up, a mock CIBA out-of-band approval and a mock Privilege gateway hold confirmed by a mock PingID. ${TAIL}`;
-const BANNER_REAL = `REAL MODE: the PRIVILEGE scenario sends a real tools/call to the Privilege gateway configured in this lab's .env and shows its real answer; the approval is yours, in the Privilege console, confirmed with a real PingID push to the approvers. The MFA step-up beat is real too when the PingOne worker is configured: the modal offers the text and email devices (the PingID app is greyed out: it belongs to the PUSH beat), the code arrives on the one you pick, and PingOne checks it. Without the worker it falls back to the labelled demo code; the in-page mock phone stays simulated.`;
-const BANNER_HOSTED = `HOSTED SIMULATION: a mock transfer gate, mock MFA step-up, a mock CIBA out-of-band approval and a mock Privilege gateway hold confirmed by a mock PingID. ${TAIL}`;
+const MOCK_PARTS = "a mock transfer gate, mock MFA step-up, a mock CIBA out-of-band approval and a mock Privilege gateway hold confirmed by a mock PingID";
+export const LINE_UNKNOWN = `SIMULATED / HOSTED SIMULATION: ${MOCK_PARTS}. ${TAIL}`;
+const LINE_LOCAL = `SIMULATED: ${MOCK_PARTS}. ${TAIL}`;
+const LINE_HOSTED = `HOSTED SIMULATION: ${MOCK_PARTS}. ${TAIL}`;
+const LINE_REAL = "The PRIVILEGE scenario sends a real tools/call to the Privilege gateway configured in this lab's .env and shows its real answer; the approval is yours, confirmed with a real PingID push. The MFA step-up is real only when the PingOne worker is configured, and the in-page mock phone stays simulated.";
 
 const hashParts = () => {
   const h = window.location.hash.replace("#", "");
@@ -96,7 +98,7 @@ export default function App() {
   }, [info]);
 
   const hosted = story ? !!story.hosted : info ? !!info.hosted : null;
-  const banner = info?.mode === "real" ? BANNER_REAL : story ? story.banner : hosted === true ? BANNER_HOSTED : hosted === false ? BANNER_LOCAL : BANNER_UNKNOWN;
+  const modeLines = { mock: hosted === true ? LINE_HOSTED : hosted === false ? LINE_LOCAL : LINE_UNKNOWN, real: LINE_REAL };
   return (
     <div className={`app${presenter ? " app--presenter" : ""}`}>
       <header className="shell-bar">
@@ -129,7 +131,6 @@ export default function App() {
         </TopMenu>
       </header>
       <main className="page">
-        <p className="banner" role="status" data-testid="banner">{banner}</p>
         <ReturnLink app="hitl-mfa-lab" />
         {error && <p className="app-error" role="alert">Could not load the lab ({error}). Is the server running?</p>}
         <p className="sr-only" role="status" aria-live="polite">{resetMsg}</p>
@@ -149,6 +150,7 @@ export default function App() {
           )}
         </div>
       </main>
+      <ModeModal mode={info?.mode === "real" ? "real" : "mock"} lines={modeLines} suppress={storyOn} storageKey="hmlab-mode" />
       <HelpDialog isOpen={helpOpen} onClose={() => setHelpOpen(false)} sections={HELP_SECTIONS} docsUrl="https://github.com/curtismu7/hitl-mfa-lab-LAB#readme" />
       {storyOn && !presenter ? (
         <StoryBoundary onExit={leaveStory}>

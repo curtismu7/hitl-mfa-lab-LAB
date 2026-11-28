@@ -1,7 +1,7 @@
 import { describe, expect, it, beforeEach, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import App, { BANNER_UNKNOWN } from "./App";
+import App, { LINE_UNKNOWN } from "./App";
 import { labelOffsets } from "./components/PatternDiagram";
 
 const STORY = {
@@ -163,9 +163,23 @@ describe("shell", () => {
     const link = await screen.findByRole("link", { name: "Shelf" });
     expect(link).toHaveAttribute("href", "https://shelf.example:8443");
   });
-  it("shows the banner, the mode, and sends X-Workspace on API calls", async () => {
+  it("opens on a modal that says MOCK, with the SIMULATED line and no banner; Got it closes it and a remount in the same session does not bring it back", async () => {
+    const { unmount } = render(<App />);
+    const modal = await screen.findByTestId("mode-modal");
+    expect(modal).toHaveAttribute("data-mode", "mock");
+    expect(modal).toHaveTextContent(/MOCK/);
+    expect(modal).toHaveTextContent(/SIMULATED: a mock transfer gate/);
+    expect(screen.queryByTestId("banner")).toBeNull();
+    expect(document.querySelector("main > .banner")).toBeNull();
+    await userEvent.click(screen.getByTestId("mode-modal-ok"));
+    expect(screen.queryByTestId("mode-modal")).toBeNull();
+    unmount();
+    render(<App />);
+    await screen.findByText("HITL: $300 needs human consent");
+    expect(screen.queryByTestId("mode-modal")).toBeNull();
+  });
+  it("shows the mode and sends X-Workspace on API calls", async () => {
     await ready();
-    expect(screen.getByTestId("banner")).toHaveTextContent(/^SIMULATED/);
     expect(screen.getByTestId("mode-select")).toHaveValue("mock");
     const ev = calls.find((c) => c.url === "/api/transfer");
     expect(ev.opts.headers["x-workspace"]).toMatch(/^[a-z0-9-]{1,40}$/);
@@ -480,7 +494,11 @@ describe("Real mode (owner-run)", () => {
   const realReady = async () => { override.info = () => ({ ok: true, status: 200, json: async () => ({ mode: "real", simulated: true, hosted: false, realAvailable: true }) }); render(<App />); await screen.findByText("PRIVILEGE: $150 held for PingID approval"); await userEvent.click(screen.getByText("PRIVILEGE: $150 held for PingID approval")); return screen.findByTestId("real-panel"); };
   it("says plainly what is real, shows the Real panel, and sends NOTHING to the mock gate or the real gateway until the owner presses the button", async () => {
     await realReady();
-    expect(screen.getByTestId("banner")).toHaveTextContent(/REAL MODE.*PRIVILEGE scenario sends a real tools\/call/);
+    await waitFor(() => expect(screen.getByTestId("mode-modal")).toHaveAttribute("data-mode", "real"));
+    expect(screen.getByTestId("mode-modal")).toHaveTextContent(/REAL/);
+    expect(screen.getByTestId("mode-modal")).toHaveTextContent(/PRIVILEGE scenario sends a real tools\/call/);
+    expect(screen.getByTestId("mode-modal")).toHaveTextContent(/in-page mock phone stays simulated/);
+    expect(screen.queryByTestId("banner")).toBeNull();
     expect(screen.getByTestId("real-empty")).toBeInTheDocument();
     expect(calls.some((c) => c.url === "/api/transfer" && JSON.parse(c.opts.body).step_up_method === "privilege")).toBe(false);
     expect(calls.some((c) => c.url === "/api/privilege/real/call")).toBe(false);
@@ -530,7 +548,7 @@ describe("Real mode (owner-run)", () => {
     override.realFail = true;
     await userEvent.click(screen.getByTestId("real-call"));
     await waitFor(() => expect(screen.getByTestId("real-msg")).toHaveTextContent("Could not reach the gateway"));
-    expect(screen.getByTestId("banner")).toBeInTheDocument();
+    expect(screen.getByTestId("mode-modal")).toHaveAttribute("data-mode", "real");
   }, 15000);
   it("the Real panel says PingID goes through Privilege, and the lab offers no PingID push of its own", async () => {
     await realReady();
@@ -695,7 +713,7 @@ describe("diagram tab", () => {
     await userEvent.click(screen.getByRole("link", { name: "Diagram" }));
     expect(await screen.findByText("Transfer gate: amount bands")).toBeInTheDocument();
     expect(calls.some((c) => c.url.startsWith("/api/diagram?vertical=retail"))).toBe(true);
-    expect(screen.getByTestId("banner")).toBeInTheDocument();
+    expect(screen.getByTestId("mode-modal")).toBeInTheDocument();
     expect(screen.getByLabelText(/Step time/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /simulate/i }));
     expect(await screen.findByTestId("pattern-now")).toHaveTextContent("Step 1: tools/call");
@@ -705,7 +723,7 @@ describe("diagram tab", () => {
 });
 
 describe("talk track and presenter mode", () => {
-  it("lists the talk track; presenter mode keeps the banner and shows the say-text; Esc leaves", async () => {
+  it("lists the talk track; presenter mode keeps the mode modal and shows the say-text; Esc leaves", async () => {
     await ready();
     await userEvent.click(screen.getByRole("link", { name: "Talk track" }));
     expect(screen.getByTestId("talk-track")).toHaveTextContent("Everything is simulated.");
@@ -713,16 +731,15 @@ describe("talk track and presenter mode", () => {
     await userEvent.click(screen.getByRole("link", { name: "Transfer gate" }));
     await userEvent.keyboard("p");
     expect(await screen.findByTestId("presenter-say")).toHaveTextContent("One policy decides by band.");
-    expect(screen.getByTestId("banner")).toHaveTextContent(/^SIMULATED/);
+    expect(screen.getByTestId("mode-modal")).toHaveTextContent(/SIMULATED/);
     expect(document.querySelector(".app--presenter")).not.toBeNull();
     await userEvent.keyboard("{Escape}");
     expect(document.querySelector(".app--presenter")).toBeNull();
   });
-  it("the hosted build says HOSTED SIMULATION in the banner", async () => {
-    const orig = STORY.banner;
-    STORY.banner = "HOSTED SIMULATION: x"; STORY.hosted = true;
-    try { render(<App />); await waitFor(() => expect(screen.getByTestId("banner")).toHaveTextContent(/^HOSTED SIMULATION/)); expect(screen.getByTestId("mode-select")).toHaveValue("mock"); }
-    finally { STORY.banner = orig; STORY.hosted = false; }
+  it("the hosted build says HOSTED SIMULATION in the Mock modal", async () => {
+    STORY.hosted = true;
+    try { render(<App />); await waitFor(() => expect(screen.getByTestId("mode-modal")).toHaveTextContent(/HOSTED SIMULATION: a mock transfer gate/)); expect(screen.getByTestId("mode-select")).toHaveValue("mock"); }
+    finally { STORY.hosted = false; }
   });
 });
 
@@ -768,27 +785,39 @@ describe("PingID setup wizard", () => {
   });
 });
 
-describe("banner visibility on every tab, presenter mode and hosted mode", () => {
-  it("is visible (not hidden, not display:none) on every tab and in presenter mode", async () => {
+describe("the mode modal on every tab, presenter mode and hosted mode (the old banner is gone)", () => {
+  it("is visible (not hidden, not display:none) over every tab, and no banner is left", async () => {
     await ready();
+    expect(screen.getByTestId("mode-modal")).toBeVisible();
     for (const name of ["Diagram", "Talk track"]) {
       await userEvent.click(screen.getByRole("link", { name }));
-      expect(screen.getByTestId("banner")).toBeVisible();
+      expect(screen.getByTestId("mode-modal")).toBeVisible();
+      expect(screen.queryByTestId("banner")).toBeNull();
     }
   });
-  it("hosted: shows HOSTED SIMULATION from /api/info even before /api/scenarios answers, never plain SIMULATED", async () => {
+  it("hosted: says HOSTED SIMULATION from /api/info even before /api/scenarios answers, never plain SIMULATED", async () => {
     override.info = async () => ({ ok: true, status: 200, json: async () => ({ mode: "mock", simulated: true, hosted: true }) });
     override.scenarios = () => new Promise(() => {});
     render(<App />);
-    await waitFor(() => expect(screen.getByTestId("banner")).toHaveTextContent(/^HOSTED SIMULATION/));
-    expect(screen.getByTestId("banner")).toBeVisible();
+    await waitFor(() => expect(screen.getByTestId("mode-modal")).toHaveTextContent(/HOSTED SIMULATION: a mock transfer gate/));
+    expect(screen.getByTestId("mode-modal")).not.toHaveTextContent(/SIMULATED \//);
+    expect(screen.getByTestId("mode-modal")).toBeVisible();
   });
-  it("while nothing has answered, and when both calls fail, the banner says both and stays visible", async () => {
+  it("while nothing has answered, and when both calls fail, the modal says both and stays visible", async () => {
     override.info = async () => json404();
     override.scenarios = async () => json404();
     function json404() { return { ok: false, status: 404, json: async () => ({}) }; }
     render(<App />);
-    await waitFor(() => expect(screen.getByTestId("banner")).toHaveTextContent(BANNER_UNKNOWN));
-    expect(screen.getByTestId("banner")).toBeVisible();
+    await waitFor(() => expect(screen.getByTestId("mode-modal")).toHaveTextContent(LINE_UNKNOWN));
+    expect(screen.getByTestId("mode-modal")).toHaveAttribute("data-mode", "mock");
+    expect(screen.getByTestId("mode-modal")).toBeVisible();
+  });
+  it("switching to Real shows REAL even though MOCK was dismissed in this session", async () => {
+    const { unmount } = render(<App />);
+    await userEvent.click(await screen.findByTestId("mode-modal-ok"));
+    unmount();
+    override.info = () => ({ ok: true, status: 200, json: async () => ({ mode: "real", simulated: true, hosted: false, realAvailable: true }) });
+    render(<App />);
+    await waitFor(() => expect(screen.getByTestId("mode-modal")).toHaveAttribute("data-mode", "real"));
   });
 });

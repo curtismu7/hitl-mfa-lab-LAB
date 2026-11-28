@@ -162,7 +162,7 @@ def wait_for_owner(page, selector, what, timeout_s=None, on_tick=None):
     raise RuntimeError(f"the owner did not act within {limit}s: {what} was never pressed")
 
 def switch_source(page, source):
-    """The lab's Mock/Real switch. The page reloads itself on success, so wait for the fresh banner."""
+    """The lab's Mock/Real switch. The page reloads itself on success, so wait for the fresh mode badge."""
     r = api("/api/mode", {"source": source})
     if r.get("source") != source:
         raise RuntimeError(f"could not switch the lab to {source}: {r}")
@@ -185,6 +185,8 @@ def main():
             **({"record_video_dir": str(WORK / "pw-video"), "record_video_size": {"width": WIN_W, "height": 900}} if RECORD_PW else {}),
             args=[f"--window-position={WIN_X},{WIN_Y}", f"--window-size={WIN_W},{WIN_H}", "--no-first-run", "--no-default-browser-check"])
         ctx.add_init_script("window.__pillText = " + json.dumps("SAMPLE: mock gateway and mock phone, not a real run" if SAMPLE else None) + ";")
+        # The Real-or-mock modal would cover the page and the recording: mark both modes as already seen for this browser session.
+        ctx.add_init_script("try { sessionStorage.setItem('hmlab-mode-seen-mock', '1'); sessionStorage.setItem('hmlab-mode-seen-real', '1'); } catch (e) {}")
         ctx.add_init_script(overlay_script())
         page = ctx.pages[0] if ctx.pages else ctx.new_page()
         page.goto(APP + "/"); page.wait_for_selector("[data-testid=mode-badge]")
@@ -210,7 +212,7 @@ def main():
         g["crop"] = {"w": round(g["innerW"] * dpr), "h": round(g["innerH"] * dpr),
                      "x": round((g["screenX"] - ORIGIN_X) * dpr), "y": round((g["screenY"] - ORIGIN_Y + (g["outerH"] - g["innerH"])) * dpr)}
         (WORK / "ready.json").write_text(json.dumps(g)); log("ready", g)
-        page.evaluate("o => window.__cm.cap(o)", dict(n=0, total=TOTAL, title="Test frame", text="This is the recording area. Nothing is being recorded yet.", target="[data-testid=banner]"))
+        page.evaluate("o => window.__cm.cap(o)", dict(n=0, total=TOTAL, title="Test frame", text="This is the recording area. Nothing is being recorded yet.", target="[data-testid=mode-badge]"))
         if WAIT_GO:
             log("waiting for go.flag")
             while not (WORK / "go.flag").exists():
@@ -301,13 +303,12 @@ def main():
             page.evaluate("() => window.__cm.clear()")
             page.goto(APP + "/"); page.wait_for_selector("[data-testid=mode-badge]"); page.wait_for_timeout(1200)
             badge = page.inner_text("[data-testid=mode-badge]").strip()
-            banner = page.inner_text("[data-testid=banner]").strip()
-            log("mode badge:", badge, "| banner:", banner[:120])
+            log("mode badge:", badge)
             if not SAMPLE and not REHEARSE and badge.strip().lower() != "real":
                 raise RuntimeError(f"the real take needs the header badge to say Real (it says {badge!r})")
-            # Scene 1: the lab, the banner, the mode pill
+            # Scene 1: the lab and the mode pill
             bubble(1, STEPS["sample_intro" if SAMPLE else "intro"]["title"], STEPS["sample_intro" if SAMPLE else "intro"]["text"],
-                   "[data-testid=banner]", prefer="below", lines=[first_sentence(banner)])
+                   "[data-testid=mode-badge]", prefer="below", lines=["mode: " + badge])
             page.evaluate("() => window.__cm.clear()")
             show_slide(SLIDES["real_vs_sim"], extra=2.0, name="slide-real-vs-sim", cap=44.0)
             page.evaluate("() => window.__cm.clear()")
