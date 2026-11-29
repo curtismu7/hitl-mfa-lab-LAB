@@ -8,12 +8,20 @@ export function bandsFrom(p) {
   return [
     { id: "permit", label: "Permit", lo: 0, hi: c, short: `< ${fmt(c)}`, note: "The agent goes ahead on its own. No human is asked." },
     { id: "consent", label: "Consent", lo: c, hi: m, short: `${fmt(c)} – ${fmt(m - 1)}`, note: "One person approves this one payment." },
-    { id: "mfa", label: "Device MFA", lo: m, hi: d, short: `${fmt(m)} – ${fmt(d - 1)}`, note: "The approver also proves it is them, on their own device." },
-    { id: "deny", label: "Deny", lo: d, hi: top, short: `${fmt(d)} +`, note: "Nobody can approve this. The call is refused." },
+    { id: "mfa", label: "Device MFA", lo: m, hi: d, short: `${fmt(m)} – ${fmt(d)}`, note: "The approver also proves it is them, on their own device." },
+    { id: "deny", label: "Deny", lo: d, hi: top, short: `Over ${fmt(d)}`, note: "Nobody can approve this. The call is refused." },
   ];
 }
 
-export const bandOf = (bands, amount) => bands.find((b) => amount >= b.lo && amount < b.hi) || bands[bands.length - 1];
+// The server's edges (server/src/policy.js evaluateAmountPolicy): consent from the confirm bar, MFA from the MFA bar, and DENY only ABOVE the ceiling, so
+// exactly the ceiling is still an MFA step-up. bands.test.js compares this against the server's own decisions.
+export function bandOf(bands, amount) {
+  const [permit, consent, mfa, deny] = bands;
+  if (amount > mfa.hi) return deny;
+  if (amount >= mfa.lo) return mfa;
+  if (amount >= consent.lo) return consent;
+  return permit;
+}
 
 export const SLIDER_MAX = 1000;
 const SEG = SLIDER_MAX / 4;

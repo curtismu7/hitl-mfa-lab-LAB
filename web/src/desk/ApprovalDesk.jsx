@@ -1,6 +1,6 @@
 // Approval desk: the lab's HITL flow as one page, built from shadcn/ui components. Every beat is a real call to this lab's mock API
 // (runTool -> 428 -> respondConsent / startMfa + verifyMfa -> retry), so the decisions and reasons shown are the server's, not a script.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowRight, Bot, Check, Clock, RefreshCw, ShieldCheck, Smartphone, User, X } from "lucide-react";
 import { bcAuthorize, expireCiba, getPolicy, pollPush, respondCiba, respondConsent, respondPush, runTool, startMfa, startPush, verifyMfa } from "../api";
 import { Badge } from "@/components/ui/badge";
@@ -78,6 +78,8 @@ export default function ApprovalDesk({ mode = "mock", resetSignal = 0 }) {
   const [method, setMethod] = useState("amount");
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(Date.now());
+  const panelRef = useRef(null);
+  const firstRun = useRef(true);
   const [log, setLog] = useState([{ t: clock(), tone: "muted", text: "Ready. Pick an amount and send the agent's request." }]);
 
   const add = useCallback((tone, text) => setLog((l) => [{ t: clock(), tone, text }, ...l].slice(0, 40)), []);
@@ -87,6 +89,11 @@ export default function ApprovalDesk({ mode = "mock", resetSignal = 0 }) {
     getPolicy().then((p) => { const b = bandsFrom(p.bands); setBands(b); setAmount((a) => a ?? Math.round((b[1].lo + b[1].hi) / 2 / 5) * 5); }, (e) => setLoadError(e.message));
   }, []);
   useEffect(() => { if (resetSignal) reset(); }, [resetSignal, reset]);
+  // After the approver card changes state its old buttons are gone, so put keyboard focus on the new card (not on first load, not on a reset).
+  useEffect(() => {
+    if (firstRun.current) { firstRun.current = false; return; }
+    if (phase !== "draft") panelRef.current?.focus();
+  }, [phase, receipt?.id, receipt?.used]);
   useEffect(() => { const id = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(id); }, []);
 
   if (loadError) return <Card className="desk p-5">Could not load the policy bands ({loadError}). Is the lab server running?</Card>;
@@ -98,6 +105,14 @@ export default function ApprovalDesk({ mode = "mock", resetSignal = 0 }) {
   const remaining = receipt ? Math.max(0, Math.floor((receipt.issuedAt + RECEIPT_TTL_MS - now) / 1000)) : null;
   const stepIndex = { draft: 0, pending: 2, granted: 3, done: 4, blocked: 1, refused: 2, lapsed: 2 }[phase];
   const failedAt = phase === "blocked" ? 1 : phase === "refused" || phase === "lapsed" ? 2 : -1;
+
+  // Read out by screen readers (role="status") whenever the flow changes state; nothing is announced on first load.
+  const announce = {
+    draft: "", pending: req?.gate ? `${GATES[req.gate].title} ${fmt(req.amount)}. Waiting for the approver.` : "",
+    granted: receipt ? `Approved. The agent holds a receipt for exactly ${fmt(receipt.amount)}.` : "",
+    done: req ? `${fmt(req.amount)} sent.` : "", blocked: req ? `${fmt(req.amount)} was refused by policy.` : "",
+    refused: req ? `${fmt(req.amount)} was denied by the approver.` : "", lapsed: req ? `The request for ${fmt(req.amount)} expired.` : "",
+  }[phase];
 
   // One call through the transfer gate. `blockedWhy` is the sentence to show if a retry is sent back to a person.
   async function call(amt, { retry = false, blockedWhy = "" } = {}) {
@@ -202,6 +217,8 @@ export default function ApprovalDesk({ mode = "mock", resetSignal = 0 }) {
         <p role="note" className={cn("rounded-lg border px-3 py-2", BOX.mfa, TEXT.mfa)}>Real mode is on, but this page always runs the lab's mock gate and mock approvals. The real Privilege call is on the Transfer gate tab.</p>
       )}
 
+      <p role="status" className="sr-only">{announce}</p>
+
       <Stepper index={stepIndex} failedAt={failedAt} />
 
       <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-2">
@@ -222,13 +239,13 @@ export default function ApprovalDesk({ mode = "mock", resetSignal = 0 }) {
                   {bands.map((b) => <div key={b.id} className={cn("border-r border-border last:border-r-0", b.id === band.id && BOX[b.id].split(" ")[1])} />)}
                 </div>
                 <Slider className="absolute inset-0 h-full" trackClassName="bg-transparent" thumbClassName="h-9 w-1.5 rounded-sm border-0 shadow-[0_0_0_3px_var(--color-card)]" min={0} max={SLIDER_MAX} step={1} value={[positionOf(bands, amount)]} disabled={locked}
-                  aria-label="Transfer amount" onValueChange={([p]) => setAmount(amountAt(bands, p))} />
+                  onValueChange={([p]) => setAmount(amountAt(bands, p))} thumbProps={{ "aria-label": "Transfer amount", "aria-valuetext": fmt(amount) }} />
               </div>
               <div className="mt-1.5 grid grid-cols-4">
                 {bands.map((b) => (
                   <div key={b.id} className={cn("px-1.5", b.id === band.id ? TEXT[b.id] : "text-muted-foreground")}>
                     <div className="text-xs font-semibold leading-tight">{b.label}</div>
-                    <div className="mono text-[10px] leading-tight">{b.short}</div>
+                    <div className="mono break-words text-xs leading-tight">{b.short}</div>
                   </div>
                 ))}
               </div>
@@ -261,7 +278,7 @@ export default function ApprovalDesk({ mode = "mock", resetSignal = 0 }) {
           </CardContent>
         </Card>
 
-        <Card className="overflow-hidden">
+        <Card ref={panelRef} tabIndex={-1} role="region" aria-label="Approver view" className="overflow-hidden">
           <CardHeader>
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2"><User className="size-4 text-muted-foreground" /><span className="text-xs font-medium text-muted-foreground">Approver view</span></div>
@@ -301,9 +318,9 @@ export default function ApprovalDesk({ mode = "mock", resetSignal = 0 }) {
                   <div className={cn("flex flex-col gap-2 rounded-lg border px-3.5 py-3", BOX.mfa)}>
                     <div className="flex items-center gap-2"><Smartphone className="size-4 text-mfa-text" /><p className="font-medium text-mfa-text">Enter the code from your device</p></div>
                     <div className="flex flex-wrap items-center gap-2">
-                      <input id="desk-otp" inputMode="numeric" autoComplete="off" maxLength={6} value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} aria-label="Device code"
+                      <input id="desk-otp" aria-describedby="desk-otp-hint" inputMode="numeric" autoComplete="off" maxLength={6} value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} aria-label="Device code"
                         className="mono h-9 w-32 rounded-md border border-input bg-card px-3 text-center text-base tracking-widest text-foreground focus-visible:outline-2 focus-visible:outline-ring" />
-                      <span className="text-muted-foreground">Mock device: the demo code is <span className="mono font-semibold text-foreground">{DEMO_OTP}</span>.</span>
+                      <span id="desk-otp-hint" className="text-muted-foreground">Mock device: the demo code is <span className="mono font-semibold text-foreground">{DEMO_OTP}</span>.</span>
                     </div>
                   </div>
                 )}
@@ -395,7 +412,7 @@ export default function ApprovalDesk({ mode = "mock", resetSignal = 0 }) {
         <Card className="lg:col-span-3">
           <CardHeader><CardTitle>Decision log</CardTitle><CardDescription>What the policy engine and the approver did, newest first. The wording after each tag is the server's own.</CardDescription></CardHeader>
           <CardContent>
-            <ul className="m-0 max-h-[260px] list-none divide-y divide-border overflow-y-auto rounded-lg border border-border p-0">
+            <ul tabIndex={0} aria-label="Decision log, newest first" className="m-0 max-h-[260px] list-none divide-y divide-border overflow-y-auto rounded-lg border border-border p-0 focus-visible:outline-2 focus-visible:outline-ring">
               {log.map((l, i) => (
                 <li key={i} className="flex gap-3 px-3 py-2">
                   <span className="mono shrink-0 text-xs text-muted-foreground">{l.t}</span>

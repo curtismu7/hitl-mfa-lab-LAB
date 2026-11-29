@@ -189,4 +189,47 @@ describe("ApprovalDesk", () => {
       expect(api.runTool).toHaveBeenCalledWith({ tool: "create_transfer", amount: 375 }, { retry: false });
     });
   });
+
+  describe("accessibility", () => {
+    it("gives the amount slider an accessible name and a value text on the focusable thumb", async () => {
+      await open();
+      const slider = screen.getByRole("slider", { name: "Transfer amount" });
+      expect(slider).toHaveAttribute("aria-valuetext", "$375");
+    });
+
+    it("announces state changes in a status region, and says nothing on first load", async () => {
+      const user = await open();
+      const status = screen.getByRole("status");
+      expect(status).toHaveTextContent("");
+      api.runTool.mockResolvedValueOnce(held);
+      await user.click(screen.getByRole("button", { name: "Send request" }));
+      await screen.findByText("Approve this payment?");
+      await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Approve this payment? $375. Waiting for the approver."));
+    });
+
+    it("moves keyboard focus to the approver card when the flow changes state, and not on first load", async () => {
+      const user = await open();
+      expect(screen.getByRole("region", { name: "Approver view" })).not.toHaveFocus();
+      api.runTool.mockResolvedValueOnce(held);
+      await user.click(screen.getByRole("button", { name: "Send request" }));
+      await screen.findByText("Approve this payment?");
+      await waitFor(() => expect(screen.getByRole("region", { name: "Approver view" })).toHaveFocus());
+    });
+
+    it("makes the scrolling decision log reachable and named for keyboard users", async () => {
+      await open();
+      const log = screen.getByRole("list", { name: "Decision log, newest first" });
+      expect(log).toHaveAttribute("tabindex", "0");
+    });
+
+    it("ties the demo-code hint to the device-code field", async () => {
+      const user = await open();
+      api.runTool.mockResolvedValueOnce({ ok: false, status: 428, body: { error: "mcp_step_up_required", reason: "step up" } });
+      api.startMfa.mockResolvedValueOnce({ ok: true, body: { challenge: { id: "mfa-1" } } });
+      await user.click(screen.getByRole("button", { name: "$1,250 Payroll correction" }));
+      await user.click(screen.getByRole("button", { name: "Send request" }));
+      const input = await screen.findByLabelText("Device code");
+      expect(document.getElementById(input.getAttribute("aria-describedby"))).toHaveTextContent("123123");
+    });
+  });
 });

@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 
 // Variants beyond shadcn's default four: one per policy outcome, so a band reads the same everywhere it appears.
 const badgeVariants = cva(
-  "inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wider",
+  "inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-semibold uppercase tracking-wider",
   {
     variants: {
       variant: {
