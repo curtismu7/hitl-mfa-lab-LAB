@@ -1,0 +1,35 @@
+/* Approval desk styling. Tailwind v4 is loaded WITHOUT its global reset and scans only the desk and ui folders, so the lab's other tabs
+   are untouched. Utilities are !important because the lab's own unlayered element rules (button, h2, input) would otherwise win over them.
+   Colours are not defined here (rule 30): shadcn's semantic names are pointed at the lab's shared tokens. */
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities) important source(none);
+@source "./";
+@source "../components/ui";
+
+@theme inline {
+  --color-background: var(--bg-lab);
+  --color-foreground: var(--text);
+  --color-card: var(--surface);
+  --color-card-foreground: var(--text);
+  --color-muted: var(--surface-2);
+  --color-muted-foreground: var(--text-body);
+  --color-border: var(--th-border);
+  --color-input: var(--border);
+  --color-ring: var(--status-info);
+  --color-primary: var(--accent);
+  --color-primary-foreground: var(--on-accent, #fff);
+  --color-destructive: var(--danger-text);
+  /* One trio per policy outcome: the lab's own ok / warning / info / deny status tokens. */
+  --color-permit-bg: var(--th-ok-bg);       --color-permit-text: var(--th-ok-text);       --color-permit: var(--th-ok);
+  --color-consent-bg: var(--th-status-warning-bg); --color-consent-text: var(--th-status-warning-text); --color-consent: var(--th-status-warning);
+  --color-mfa-bg: var(--th-status-info-bg); --color-mfa-text: var(--th-status-info-text); --color-mfa: var(--th-status-info);
+  --color-deny-bg: var(--th-deny-bg);       --color-deny-text: var(--th-deny-text);       --color-deny: var(--th-deny);
+}
+
+.desk, .desk *, .desk ::before, .desk ::after { box-sizing: border-box; border: 0 solid var(--th-border); }
+.desk { font-size: var(--font-size-sm); line-height: 1.5; }
+.desk h3, .desk p { margin: 0; }
+.desk .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+@keyframes desk-pop { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.desk .pop { animation: desk-pop 0.18s ease-out; }
+@media (prefers-reduced-motion: reduce) { .desk .pop { animation: none; } }

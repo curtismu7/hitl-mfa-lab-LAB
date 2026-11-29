@@ -17,11 +17,14 @@ import { getJson, resetWorkspace, setMode } from "./api";
 
 // Story mode is loaded only when the viewer switches it on, so the page in Demo mode does not pay for it.
 const StoryRoot = lazy(() => import("./StoryRoot.jsx"));
+// The shadcn/ui approval desk (Tailwind) is loaded only when its tab opens, so no other tab pays for it.
+const ApprovalDesk = lazy(() => import("./desk/ApprovalDesk.jsx"));
 export const STORY_PREFIX = "hmlab";
 
 export const TABS = [
   { id: "agent", label: "Agent run" },
   { id: "gate", label: "Transfer gate" },
+  { id: "desk", label: "Approval desk" },
   { id: "diagram", label: "Diagram" },
   { id: "talk", label: "Talk track" },
 ];
@@ -146,6 +149,7 @@ export default function App() {
               )}
               {tab === "agent" && <AgentRunTab story={story} mode={info?.mode === "real" ? "real" : "mock"} resetSignal={resetSignal} />}
               {tab === "gate" && <PolicyGate key={vertical} vertical={vertical} mode={info?.mode === "real" ? "real" : "mock"} story={story} resetSignal={resetSignal} requestedId={requested} onSelect={pickScenario} />}
+              {tab === "desk" && <Suspense fallback={null}><ApprovalDesk resetSignal={resetSignal} /></Suspense>}
               {tab === "diagram" && <DiagramTab vertical={vertical} resetSignal={resetSignal} />}
               {tab === "talk" && <TalkTrack talk={story.talkTrack} />}
             </>
