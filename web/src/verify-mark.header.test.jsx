@@ -1,7 +1,7 @@
 // The header shows this lab's own Verified / In progress mark, read from the same /api/shelf call the Shelf link makes (through the lab-proxy
 // that call reaches the shelf, whose payload lists every demo with its mark). The lab's own /api/shelf has no demos, so there is no mark then.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -13,6 +13,8 @@ vi.mock("./components/PolicyGate", () => ({ default: () => null }));
 vi.mock("./components/DiagramTab", () => ({ default: () => null }));
 import App from "./App";
 
+const toGate = () => { window.location.hash = "#gate"; fireEvent(window, new Event("hashchange")); };
+
 const mark = (status, label, extra = {}) => ({ status, label, note: "", updatedAt: "2026-11-15", source: "shipped", ...extra });
 const real = globalThis.fetch;
 function withShelf(payload) {
@@ -23,7 +25,7 @@ afterEach(() => { cleanup(); globalThis.fetch = real; });
 describe("verification mark in the header", () => {
   it("shows this lab's own mark beside the Shelf link, and no other lab's", async () => {
     withShelf({ shelfUrl: "http://shelf.example", demos: [{ id: "other-lab", verification: mark("in-progress", "In progress") }, { id: "hitl-mfa-lab", verification: mark("verified", "Verified", { note: "Every gate run on the mock" }) }] });
-    render(<App />);
+    render(<App />); toGate();
     await screen.findByRole("navigation", { name: "Lab sections" });
     const bar = within(screen.getByTestId("top-menu"));
     expect(await bar.findByText("Verified")).toBeInTheDocument();
@@ -36,7 +38,7 @@ describe("verification mark in the header", () => {
   it("shows nothing when the lab is opened on its own port (no demos), the shelf has no mark for it, or the mark is none", async () => {
     for (const payload of [{ shelfUrl: "http://shelf.example" }, { shelfUrl: "http://shelf.example", demos: [{ id: "hitl-mfa-lab", verification: null }] }, { shelfUrl: "http://shelf.example", demos: [{ id: "hitl-mfa-lab", verification: mark("none", "None") }] }]) {
       withShelf(payload);
-      const { unmount } = render(<App />);
+      const { unmount } = render(<App />); toGate();
       await screen.findByRole("navigation", { name: "Lab sections" });
       const bar = within(screen.getByTestId("top-menu"));
       expect(await bar.findByRole("link", { name: "Shelf" })).toBeInTheDocument(); // the shelf answered, and still no badge
