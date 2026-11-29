@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeEach, vi } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import App, { BANNER_UNKNOWN } from "./App";
 import { labelOffsets } from "./components/PatternDiagram";
@@ -367,6 +367,43 @@ describe("PingID push approve (real, approve-only push)", () => {
     expect(screen.getByTestId("mfa-pingid-number-hint")).toHaveTextContent("type the number");
     expect(screen.queryByTestId("mfa-pingid-hint")).toBeNull();
     await waitFor(() => expect(calls.some((c) => String(c.url).startsWith("/api/mfa/real-otp/poll"))).toBe(true), { timeout: 6000 });
+  }, 20000);
+  it("30 s with no answer shows a no-push hint, and Send another push cancels, reopens and selects the device again", async () => {
+    override.realOtp = true;
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await ready();
+      await userEvent.click(screen.getByText("PUSH: $150 approved with a PingID push on the phone"));
+      await userEvent.click(await screen.findByTestId("real-otp-device-PINGID_MOBILE"));
+      await screen.findByTestId("mfa-pingid-hint");
+      expect(screen.queryByTestId("mfa-push-late")).toBeNull();          // not yet: a push can take a few seconds
+      await act(async () => { vi.advanceTimersByTime(29000); });
+      expect(screen.queryByTestId("mfa-push-late")).toBeNull();
+      await act(async () => { vi.advanceTimersByTime(2000); });
+      expect(screen.getByTestId("mfa-push-late")).toHaveTextContent("open the PingID app");
+      const sends = () => calls.filter((c) => c.url === "/api/mfa/real-otp/select").length;
+      expect(sends()).toBe(1);
+      await userEvent.click(screen.getByTestId("mfa-push-resend"));
+      await waitFor(() => expect(sends()).toBe(2));                      // the same device was selected again
+      expect(calls.some((c) => c.url === "/api/mfa/real-otp/cancel")).toBe(true);
+      await waitFor(() => expect(screen.queryByTestId("mfa-push-late")).toBeNull());   // the hint resets and waits again
+      expect(screen.getByTestId("mfa-pingid-hint")).toBeInTheDocument();
+    } finally { vi.useRealTimers(); }
+  }, 20000);
+  it("the no-push hint never shows for an approved push", async () => {
+    override.realOtp = true;
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await ready();
+      await userEvent.click(screen.getByText("PUSH: $150 approved with a PingID push on the phone"));
+      await userEvent.click(await screen.findByTestId("real-otp-device-PINGID_MOBILE"));
+      await screen.findByTestId("mfa-pingid-hint");
+      override.pushApproved = true;
+      await act(async () => { vi.advanceTimersByTime(5000); });
+      await waitFor(() => expect(screen.queryByTestId("mfa-modal")).toBeNull());
+      await act(async () => { vi.advanceTimersByTime(40000); });
+      expect(screen.queryByTestId("mfa-push-late")).toBeNull();
+    } finally { vi.useRealTimers(); }
   }, 20000);
   it("an SMS pick is never polled", async () => {
     override.realOtp = true;

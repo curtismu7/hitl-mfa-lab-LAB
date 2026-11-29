@@ -165,6 +165,8 @@ function ConsentModal({ open, amount, challengeId, onApproved, onDenied, onClose
   );
 }
 
+const PUSH_LATE_MS = 30000;   // silence after a push before the modal offers to send another
+
 /** The MFA beat: device challenge + the demo OTP. Verifying mints the TTL credit and auto-retries. */
 function MfaModal({ open, amount, onVerified, onClose, onIssued, method = null, title = "MFA step-up required" }) {
   const [challengeId, setChallengeId] = useState(null);
@@ -205,6 +207,14 @@ function MfaModal({ open, amount, onVerified, onClose, onIssued, method = null, 
   const approveOnly = Boolean(realOtp && realOtp.push && realOtp.devices.find((d) => d.id === realOtp.selectedDevice)?.numberMatching === false);
   const cb = useRef({ onVerified });
   useEffect(() => { cb.current = { onVerified }; });
+  // A push can be lost on the way to the phone (PingOne then logs a push failure). After 30 s of silence say so and offer to send another.
+  const [pushLate, setPushLate] = useState(false);
+  useEffect(() => {
+    setPushLate(false);
+    if (!pushPending) return undefined;
+    const t = setTimeout(() => setPushLate(true), PUSH_LATE_MS);
+    return () => clearTimeout(t);
+  }, [pushPending, realOtp && realOtp.selectedDevice]);
   useEffect(() => {
     if (!pushPending) return undefined;
     let stop = false; let timer = null;
@@ -242,6 +252,26 @@ function MfaModal({ open, amount, onVerified, onClose, onIssued, method = null, 
       setRealOtp({ devices: r.body.devices || [], amount: r.body.amount ?? amount, selectedDevice: null });
     }, () => setMsg("Could not restart the PingID challenge."));
   };
+  // Send another push to the same device: end the open challenge, open a fresh one and select the device again (PingOne allows 5 pushes per 10 minutes).
+  const resend = async () => {
+    const deviceId = realOtp && realOtp.selectedDevice;
+    if (!deviceId || realOtp.resending) return;
+    setMsg(null); setPushLate(false);
+    setRealOtp((s) => ({ ...s, resending: true }));
+    await fetch("/api/mfa/real-otp/cancel", { method: "POST", headers: { "content-type": "application/json" } }).catch(() => {});
+    const o = await startRealOtp({ amount }).catch(() => ({ ok: false, body: {} }));
+    const r = o.ok ? await selectRealOtpDevice({ deviceId }).catch(() => ({ ok: false, body: {} })) : o;
+    if (r.ok) setRealOtp({ devices: o.body.devices || [], amount: o.body.amount ?? amount, selectedDevice: deviceId, push: Boolean(r.body.push) });
+    else { setMsg(r.body.detail || "Could not send another push. Press Start over."); setRealOtp((s) => ({ ...s, resending: false })); }
+  };
+  const lateNote = pushLate && (
+    <div data-testid="mfa-push-late">
+      <p className="field-error">No answer yet. If no push arrived, open the PingID app on the phone (and check Focus and Background App Refresh), then send another.</p>
+      <div className="modal__actions">
+        <button type="button" data-testid="mfa-push-resend" disabled={realOtp.resending || verifying} onClick={resend}>Send another push</button>
+      </div>
+    </div>
+  );
   const verify = async () => {
     if (verifying) return;
     setMsg(null);
@@ -286,6 +316,7 @@ function MfaModal({ open, amount, onVerified, onClose, onIssued, method = null, 
               approveOnly ? (
                 <>
                   <p data-testid="mfa-pingid-hint"><strong>Real:</strong> PingOne sent a push to the PingID app. Approve it there and this page carries on by itself.</p>
+                  {lateNote}
                   <div className="modal__actions">
                     <button type="button" onClick={onClose}>Dismiss</button>
                     <button type="button" data-testid="mfa-restart" onClick={restart}>Start over</button>
@@ -294,6 +325,7 @@ function MfaModal({ open, amount, onVerified, onClose, onIssued, method = null, 
               ) : (
               <>
                 {realOtp.push && <p data-testid="mfa-pingid-number-hint"><strong>Real:</strong> PingOne sent a push to the PingID app. Approve it there (this page carries on by itself), or type the number it shows.</p>}
+                {realOtp.push && lateNote}
                 <label htmlFor="mfa-otp">One-time code — <strong>real</strong>: it was sent to the device you picked. Type it and Verify.</label>
                 <input id="mfa-otp" type="text" inputMode="numeric" maxLength={8} value={otp} onChange={(e) => setOtp(e.target.value)} data-testid="mfa-otp" />
                 <div className="modal__actions">
