@@ -1,12 +1,16 @@
 /* Approval desk styling. Tailwind v4 is loaded WITHOUT its global reset and scans only the desk and ui folders, so the lab's other tabs
-   are untouched. Utilities are !important because the lab's own unlayered element rules (button, h2, input) would otherwise win over them.
-   Colours are not defined here (rule 30): shadcn's semantic names are pointed at the lab's shared tokens. */
+   are untouched. The utilities are left unlayered: class selectors then beat the lab's bare element rules (button, h2, input) by
+   specificity alone, so no override flag is needed (STANDALONE-CSS-STANDARD). Colours are not defined here (rule 30): shadcn's
+   semantic names are pointed at the lab's shared tokens. Breakpoints are the family's 600px and 900px. */
 @import "tailwindcss/theme.css" layer(theme);
-@import "tailwindcss/utilities.css" layer(utilities) important source(none);
+@import "tailwindcss/utilities.css" source(none);
 @source "./";
 @source "../components/ui";
 
 @theme inline {
+  --breakpoint-*: initial;
+  --breakpoint-sm: 600px;
+  --breakpoint-lg: 900px;
   --color-background: var(--bg-lab);
   --color-foreground: var(--text);
   --color-card: var(--surface);
@@ -17,7 +21,7 @@
   --color-input: var(--border);
   --color-ring: var(--status-info);
   --color-primary: var(--accent);
-  --color-primary-foreground: var(--on-accent, #fff);
+  --color-primary-foreground: var(--on-accent);
   --color-destructive: var(--danger-text);
   /* One trio per policy outcome: the lab's own ok / warning / info / deny status tokens. */
   --color-permit-bg: var(--th-ok-bg);       --color-permit-text: var(--th-ok-text);       --color-permit: var(--th-ok);
@@ -26,9 +30,11 @@
   --color-deny-bg: var(--th-deny-bg);       --color-deny-text: var(--th-deny-text);       --color-deny: var(--th-deny);
 }
 
-.desk, .desk *, .desk ::before, .desk ::after { box-sizing: border-box; border: 0 solid var(--th-border); }
-.desk { font-size: var(--font-size-sm); line-height: 1.5; }
-.desk h3, .desk p { margin: 0; }
+/* The border and box-sizing reset sits in a cascade layer, so it loses to every utility and to the lab's own rules (same idea as Tailwind's
+   reset, but scoped to the desk). The margin reset is :where()-scoped and ties with the lab's element rules; a utility class beats both. */
+@layer base { .desk, .desk *, .desk ::before, .desk ::after { box-sizing: border-box; border: 0 solid var(--th-border); } }
+:where(.desk) { font-size: var(--font-size-sm); line-height: 1.5; }
+:where(.desk) :is(h2, h3, p) { margin: 0; }
 .desk .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 @keyframes desk-pop { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 .desk .pop { animation: desk-pop 0.18s ease-out; }

@@ -52,7 +52,7 @@ const Callout = ({ tone, icon: Icon, title, children }) => (
   </div>
 );
 
-export default function ApprovalDesk({ resetSignal = 0 }) {
+export default function ApprovalDesk({ mode = "mock", resetSignal = 0 }) {
   const [bands, setBands] = useState(null);
   const [loadError, setLoadError] = useState("");
   const [amount, setAmount] = useState(null);
@@ -149,6 +149,10 @@ export default function ApprovalDesk({ resetSignal = 0 }) {
         </div>
       </div>
 
+      {mode === "real" && (
+        <p role="note" className={cn("rounded-lg border px-3 py-2", BOX.mfa, TEXT.mfa)}>Real mode is on, but this page always runs the lab's mock gate and mock approvals. The real Privilege call is on the Transfer gate tab.</p>
+      )}
+
       <Stepper index={stepIndex} failedAt={failedAt} />
 
       <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-2">
@@ -244,7 +248,7 @@ export default function ApprovalDesk({ resetSignal = 0 }) {
                   </div>
                 )}
                 <div className="flex flex-wrap gap-2">
-                  <Button onClick={approve} disabled={busy || (req.gate === "mfa" && otp.length !== 6)}><Check />{req.gate === "mfa" ? "Verify and approve" : `Approve ${fmt(req.amount)}`}</Button>
+                  <Button variant="secondary" onClick={approve} disabled={busy || (req.gate === "mfa" && otp.length !== 6)}><Check />{req.gate === "mfa" ? "Verify and approve" : `Approve ${fmt(req.amount)}`}</Button>
                   <Button variant="destructive" onClick={refuse} disabled={busy}><X />Deny</Button>
                 </div>
               </div>

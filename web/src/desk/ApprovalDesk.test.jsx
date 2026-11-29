@@ -55,6 +55,16 @@ describe("ApprovalDesk", () => {
     expect((await screen.findAllByText("The approval covers $375 and the call says $475. It does not carry over.")).length).toBeGreaterThanOrEqual(2); // banner and log
   });
 
+  it("says so when Real mode is on, because the desk always runs the mock gate", async () => {
+    render(<ApprovalDesk mode="real" />);
+    expect(await screen.findByRole("note")).toHaveTextContent("always runs the lab's mock gate");
+  });
+
+  it("shows no Real-mode note in Mock", async () => {
+    await open();
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+  });
+
   it("shows a hard deny with no approval prompt", async () => {
     const user = await open();
     api.runTool.mockResolvedValueOnce({ ok: false, status: 403, body: { decision: "DENY", reason: "amount 2500 exceeds the hard limit of 2000" } });

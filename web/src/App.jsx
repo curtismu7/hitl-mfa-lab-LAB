@@ -149,7 +149,7 @@ export default function App() {
               )}
               {tab === "agent" && <AgentRunTab story={story} mode={info?.mode === "real" ? "real" : "mock"} resetSignal={resetSignal} />}
               {tab === "gate" && <PolicyGate key={vertical} vertical={vertical} mode={info?.mode === "real" ? "real" : "mock"} story={story} resetSignal={resetSignal} requestedId={requested} onSelect={pickScenario} />}
-              {tab === "desk" && <Suspense fallback={null}><ApprovalDesk resetSignal={resetSignal} /></Suspense>}
+              {tab === "desk" && <Suspense fallback={null}><ApprovalDesk mode={info?.mode === "real" ? "real" : "mock"} resetSignal={resetSignal} /></Suspense>}
               {tab === "diagram" && <DiagramTab vertical={vertical} resetSignal={resetSignal} />}
               {tab === "talk" && <TalkTrack talk={story.talkTrack} />}
             </>
