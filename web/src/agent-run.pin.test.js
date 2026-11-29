@@ -1,4 +1,4 @@
-// Vendored agent-run folder is byte-for-byte from AI-DEMO-Standalone shared/agent-run (PR #724 head a01daebb). Re-vendor, do not edit.
+// Vendored agent-run folder is byte-for-byte from AI-DEMO-Standalone shared/agent-run (PR #724, merged as 95c4df0e on the audit/ui-consistency branch). Re-vendor, do not edit.
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";

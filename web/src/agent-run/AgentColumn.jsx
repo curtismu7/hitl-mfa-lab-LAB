@@ -3,7 +3,7 @@ import { Tag } from "../evidence/Tag";
 import PingSpinner from "./PingSpinner";
 import CopyButton from "./CopyButton";
 import { isParked } from "./smartScroll";
-import { tryNext } from "./tryNext";
+import { norm, tryNext } from "./tryNext";
 
 // The agent column of the standard agent-run page: header, the Now line, starter or chat turns, a footer (chips), and the composer. It is presentational
 // and slot-based so a lab keeps everything its own column had: it passes what its engine produced and its own pieces, nothing here decides anything.
@@ -16,7 +16,10 @@ import { tryNext } from "./tryNext";
 //              default turn fields: { id, you, who, text, outcome, working, workingNode, extra, governance }   governance = governanceOf(hops)
 //   scrollKey  anything that changes when the newest turn changes (smart scroll)
 //   chips      { label, items: [{ id, text, onPick, pressed, stops?, outcome? }], tryNext?: false, nextLabel?, stopsLabel? }   "What to type" chips, or use cases
-//   foot       node                                  the lab's own footer (replaces chips), e.g. prompts grouped by "Runs here" / "Opens its own app"
+//   picker     { heading, label, groups: [{ label, items: [{ id, text, title?, testId?, onPick }] }] }   "What to type" as a drop-down (owner amendment 2) above
+//              the composer, one <optgroup> per group (e.g. "Runs here" / "Opens its own app"). Choosing an option calls its onPick() (it sends, like a chip click),
+//              puts the select back on its heading and hands focus to the composer. Locked while the agent works. A prompt already used reads "· tried".
+//   foot       node                                  the lab's own footer (replaces chips), e.g. a "no demo pack yet" note
 //   composer   { kind: "chat", onSubmit(text), running, maxLength, placeholder }          free text + Send (uncontrolled; Enter or Send)
 //              { kind: "chat", value, onChange, onSubmit(), running, placeholder }       controlled
 //              { kind: "run", onSubmit(), running, disabled, disabledReason, label }      one Run button (testers and runners with no prompt); say WHY it is off in disabledReason
@@ -148,6 +151,50 @@ function Composer({ composer, turns, inputRef }) {
   );
 }
 
+const BROWSE_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End"]);
+function Picker({ picker, used, busy, focusInput }) {
+  const groups = (picker.groups || []).map((g) => ({ ...g, items: (g.items || []).filter((i) => i && i.id != null) })).filter((g) => g.items.length > 0);
+  const hintId = useId();
+  const lastKey = useRef({ k: "", at: 0 });
+  const [pending, setPending] = useState(null); // a prompt reached with the arrow keys on the closed select: nothing is sent until Enter (WCAG 3.2.2: no change of context on input)
+  if (!groups.length) return null;
+  const seen = new Set(used.map(norm));
+  const find = (id) => groups.flatMap((g) => g.items).find((i) => String(i.id) === String(id));
+  const send = (hit) => { setPending(null); if (hit && typeof hit.onPick === "function") { hit.onPick(); if (focusInput) focusInput(); } };
+  const change = (e) => {
+    const el = e.target;
+    const hit = find(el.value);
+    if (busy || !hit) { el.value = ""; setPending(null); return; }
+    const k = lastKey.current;
+    if (BROWSE_KEYS.has(k.k) && Date.now() - k.at < 200) { setPending(hit.id); return; } // browsing with the arrow keys: say so, send on Enter
+    el.value = "";                     // back on the heading, so the same prompt can be picked again
+    send(hit);
+  };
+  const keys = (e) => {
+    lastKey.current = { k: e.key, at: Date.now() };
+    if (pending == null) return;
+    if (e.key === "Enter") { e.preventDefault(); const hit = find(e.target.value); e.target.value = ""; send(hit); }
+    else if (e.key === "Escape") { e.preventDefault(); e.target.value = ""; setPending(null); }
+  };
+  const chosen = pending != null ? find(pending) : null;
+  return (
+    <div className="wtt__picker" data-testid="what-to-type">
+      {picker.heading && <p className="kicker" data-testid="wtt-heading">{picker.heading}</p>}
+      <select className="wtt__select" aria-label={picker.label || picker.heading || "What to type"} aria-describedby={chosen ? hintId : undefined} disabled={busy}
+        title={busy ? "The agent is working. Wait for its answer." : undefined} defaultValue="" onChange={change} onKeyDown={keys}
+        onBlur={(e) => { if (pending != null) { e.target.value = ""; setPending(null); } }} data-testid="wtt-select">
+        <option value="" disabled>{picker.label || "Pick a prompt to run"}</option>
+        {groups.map((g, gi) => (
+          <optgroup key={g.label || gi} label={g.label || ""}>
+            {g.items.map((i) => <option key={i.id} value={i.id} title={i.title} data-testid={i.testId}>{i.text}{seen.has(norm(i.text)) ? " · tried" : ""}</option>)}
+          </optgroup>
+        ))}
+      </select>
+      <span id={hintId} className="wtt__hint" role="status" data-testid="wtt-hint">{chosen ? `Press Enter to run "${chosen.text}", Escape to cancel.` : ""}</span>
+    </div>
+  );
+}
+
 function Chips({ chips, used, busy, focusInput }) {
   const [showAll, setShowAll] = useState(false);
   const on = chips.tryNext !== false;
@@ -186,7 +233,7 @@ function Chips({ chips, used, busy, focusInput }) {
   );
 }
 
-export default function AgentColumn({ agent, status = "ready", now, starter, turns = [], renderTurn, scrollKey, chips, foot, composer }) {
+export default function AgentColumn({ agent, status = "ready", now, starter, turns = [], renderTurn, scrollKey, chips, picker, foot, composer }) {
   const [state, label] = STATUS[status] || STATUS.ready;
   const box = useRef(null);
   const follow = useRef(true);       // the visitor is parked at the newest end
@@ -197,7 +244,7 @@ export default function AgentColumn({ agent, status = "ready", now, starter, tur
   const [arrivals, setArrivals] = useState(0); // replies that landed while the visitor was away: the announcement text changes with each, so each is spoken
   const newestTop = (b) => { const last = b.querySelector(".turn:last-child"); return last ? last.offsetTop - b.offsetTop : null; };
   // The newest turn comes into view so the part the visitor needs is on screen: an approval card first (it asks for a decision), else the whole turn when
-  // it fits, else the whole reply (they know what they asked), else it is read from its top. Never scrollIntoView: that would scroll the page too.
+  // it fits, else the approval card (it asks for a decision), else the whole reply (they know what they asked), else it is read from its top. Never scrollIntoView: that would scroll the page too.
   const toNewest = (b) => {
     const last = b.querySelector(".turn:last-child");
     if (!last) { b.scrollTop = b.scrollHeight; return; }
@@ -206,10 +253,24 @@ export default function AgentColumn({ agent, status = "ready", now, starter, tur
     const bottomAt = (el) => Math.max(0, el.offsetTop - b.offsetTop + el.offsetHeight + 8 - room);
     const approval = last.querySelector(".approval");
     const reply = last.querySelector(".turn__agent");
-    if (approval && approval.offsetHeight + 16 <= room) b.scrollTop = bottomAt(approval);
-    else if (last.offsetHeight + 16 <= room) b.scrollTop = Math.max(0, top + last.offsetHeight + 8 - room);
+    if (last.offsetHeight + 16 <= room) b.scrollTop = Math.max(0, top + last.offsetHeight + 8 - room);   // the whole turn fits: show it whole (its copy row, governance line, See evidence)
+    else if (approval && approval.offsetHeight + 16 <= room) b.scrollTop = bottomAt(approval);          // too tall for that: the approval card asks for a decision, so it is whole
     else if (reply && reply.offsetHeight + 16 <= room) b.scrollTop = bottomAt(reply);
     else b.scrollTop = Math.max(0, top - 8);
+    keepInWindow(b);
+  };
+  // The tall column (owner amendment 3) is taller than the window, and its dock is pinned to the window's bottom edge, so the newest turn can sit below the fold
+  // or behind the dock even when it is at the end of its own scroller. Bring it above the dock by scrolling the PAGE the little that is needed (never so far that
+  // the top of the turn leaves the window). Only where the column is taller than the window; nothing moves when the turn is already in view.
+  const keepInWindow = (b) => {
+    const last = b.querySelector(".turn:last-child");
+    if (!last || typeof window === "undefined") return;
+    const r = last.getBoundingClientRect();
+    if (!(r.height > 0)) return;
+    const dock = b.closest(".agentcol")?.querySelector(".agentcol__dock");
+    const floor = Math.min(window.innerHeight, dock ? dock.getBoundingClientRect().top : window.innerHeight);
+    const over = r.bottom + 8 - floor;
+    if (over > 0 && typeof window.scrollBy === "function") window.scrollBy({ top: Math.min(over, Math.max(0, r.top - 60)), behavior: "auto" });
   };
   // What changes in the newest turn without a new turn: its reply arrives, an approval card appears, a governance line is added.
   const tail = turns[turns.length - 1];
@@ -241,6 +302,18 @@ export default function AgentColumn({ agent, status = "ready", now, starter, tur
     const newest = b.querySelector(".turn:last-child");   // focus lands on the newest turn, so the next Tab goes on from there, not back to the oldest reply
     if (newest) { newest.setAttribute("tabindex", "-1"); newest.focus({ preventScroll: true }); } else b.focus({ preventScroll: true });
   };
+  // The Now line appears (and the dock changes height) AFTER the reply has been scrolled to, which shrinks the scroller and pushes the newest reply under the dock:
+  // follow the scroller's and the dock's size while the visitor is parked at the newest end.
+  const turnsLen = useRef(turns.length); turnsLen.current = turns.length;
+  useEffect(() => {
+    const b = box.current;
+    if (!b || typeof ResizeObserver === "undefined") return undefined;
+    const ro = new ResizeObserver(() => { if (follow.current && turnsLen.current > 0 && box.current) toNewest(box.current); });
+    ro.observe(b);
+    const dock = b.closest(".agentcol") && b.closest(".agentcol").querySelector(".agentcol__dock");
+    if (dock) ro.observe(dock);
+    return () => ro.disconnect();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const inputRef = useRef(null);
   const focusInput = () => { if (inputRef.current) inputRef.current.focus(); };
 
@@ -250,7 +323,7 @@ export default function AgentColumn({ agent, status = "ready", now, starter, tur
     <section className="agentcol" aria-label="Agent" data-testid="agent-column" data-talking={turns.length ? "true" : undefined}>
       <header className="agentcol__head">
         <span className="avatar avatar--agent" aria-hidden="true">{agent.initials || "AI"}</span>
-        <p className="agentcol__who"><b>{agent.name}</b>{agent.actingFor ? <> acting for {agent.actingFor}</> : null}</p>
+        <p className="agentcol__who"><b>{agent.name || "agent"}</b>{agent.actingFor ? <> acting for {agent.actingFor}</> : null}</p>
         <Tag state={state} testId="agent-status">{label}</Tag>
       </header>
       {/* the status region is always mounted, so the first announcement (the text appearing in an existing region) is spoken */}
@@ -272,13 +345,17 @@ export default function AgentColumn({ agent, status = "ready", now, starter, tur
             </ol>
           )}
         </div>
+      </div>
+      {/* the foot (chips or the lab's note), the picker and the composer sit in one dock, pinned to the window's bottom edge on the tall column, so none can cover another */}
+      <div className="agentcol__dock">
         <span className="sr-only" role="status" data-testid="jump-announce">{missed > 0 || behind ? `New reply${arrivals > 1 ? ` (${arrivals})` : ""}. Jump to latest is available.` : ""}</span>
         {(missed > 0 || behind) && (
           <button type="button" className="agentcol__jump" onClick={jump} data-testid="jump-latest">{missed > 0 ? `${missed} new` : "New reply"} · Jump to latest</button>
         )}
+        {foot ? <div className="agentcol__foot">{foot}</div> : chips && chips.items.length > 0 && <Chips chips={chips} used={used} busy={composer && composer.kind !== "run" ? busyOf(composer, turns) : false} focusInput={composer && composer.kind !== "run" ? focusInput : null} />}
+        {picker && <Picker picker={picker} used={used} busy={composer && composer.kind !== "run" ? busyOf(composer, turns) : false} focusInput={composer && composer.kind !== "run" ? focusInput : null} />}
+        {composer && <div className="agentcol__compose"><Composer composer={composer} turns={turns} inputRef={inputRef} /></div>}
       </div>
-      {foot ? <div className="agentcol__foot">{foot}</div> : chips && chips.items.length > 0 && <Chips chips={chips} used={used} busy={composer && composer.kind !== "run" ? busyOf(composer, turns) : false} focusInput={composer && composer.kind !== "run" ? focusInput : null} />}
-      {composer && <div className="agentcol__compose"><Composer composer={composer} turns={turns} inputRef={inputRef} /></div>}
     </section>
   );
 }
