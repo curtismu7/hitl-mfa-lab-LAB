@@ -150,8 +150,9 @@ beforeEach(() => { override = {}; mockFetch(); window.location.hash = ""; });
 
 // No auto-run (owner rule 2026-11-19: the page must not fire a prompt on load): the visitor's
 // first click on a scenario chip makes the agent call. `ready` performs that click.
+const toGate = () => { window.location.hash = "#gate"; fireEvent(window, new Event("hashchange")); };
 const ready = async () => {
-  render(<App />);
+  render(<App />); toGate();
   const chip = await screen.findByText("HITL: $300 needs human consent");
   await userEvent.click(chip);
   await screen.findByTestId("verdict");
@@ -382,7 +383,7 @@ describe("PingID push approve (real, approve-only push)", () => {
 });
 
 describe("PingID push step-up (mock phone)", () => {
-  const start = async () => { await ready(); await userEvent.click(screen.getByText("PUSH: $150 approved with a PingID push on the phone")); return screen.findByTestId("push-modal"); };
+  const start = async () => { await ready(); await userEvent.click(screen.getByText("PUSH: $150 approved with a PingID push on the phone")); await userEvent.click(screen.getByText("PUSH: $150 approved with a PingID push on the phone")); return screen.findByTestId("push-modal"); };
   it("the declared push opens the push dialog with the binding message, says it is a MOCK push, and the reel waits on the phone", async () => {
     await start();
     expect(screen.getByTestId("push-amount")).toHaveTextContent("$150");
@@ -477,7 +478,7 @@ describe("Privilege hold confirmed with PingID", () => {
 });
 
 describe("Real mode (owner-run)", () => {
-  const realReady = async () => { override.info = () => ({ ok: true, status: 200, json: async () => ({ mode: "real", simulated: true, hosted: false, realAvailable: true }) }); render(<App />); await screen.findByText("PRIVILEGE: $150 held for PingID approval"); await userEvent.click(screen.getByText("PRIVILEGE: $150 held for PingID approval")); return screen.findByTestId("real-panel"); };
+  const realReady = async () => { override.info = () => ({ ok: true, status: 200, json: async () => ({ mode: "real", simulated: true, hosted: false, realAvailable: true }) }); render(<App />); toGate(); await screen.findByText("PRIVILEGE: $150 held for PingID approval"); await userEvent.click(screen.getByText("PRIVILEGE: $150 held for PingID approval")); return screen.findByTestId("real-panel"); };
   it("says plainly what is real, shows the Real panel, and sends NOTHING to the mock gate or the real gateway until the owner presses the button", async () => {
     await realReady();
     expect(screen.getByTestId("banner")).toHaveTextContent(/REAL MODE.*PRIVILEGE scenario sends a real tools\/call/);
@@ -585,11 +586,12 @@ describe("run observability (rule 27) on the Transfer gate tab", () => {
     reasons: { person: "a", agent: "b", privilege: "c", resource: "d", [source === "mock" ? "gateway" : "authorize"]: "e" }, partial: {}, summary: { allowed: 0, refused: 0, blocked: 0, info: 1, unverified: 0 },
   });
   const reads = () => calls.filter((c) => c.url === "/api/run-observability");
-  const realReady = async () => { override.info = () => ({ ok: true, status: 200, json: async () => ({ mode: "real", simulated: true, hosted: false, realAvailable: true }) }); render(<App />); await screen.findByText("PRIVILEGE: $150 held for PingID approval"); };
+  const realReady = async () => { override.info = () => ({ ok: true, status: 200, json: async () => ({ mode: "real", simulated: true, hosted: false, realAvailable: true }) }); render(<App />); toGate(); await screen.findByText("PRIVILEGE: $150 held for PingID approval"); };
 
   it("before a scenario runs the panel is empty and the server is not asked; after it, the panel shows the record the server built, tagged simulated", async () => {
     override.runObs = () => ({ ok: true, status: 200, json: async () => ROWS("mock", "simulated") });
     render(<App />);
+    toGate();
     await screen.findByText("HITL: $300 needs human consent");
     expect(screen.getByTestId("ro-empty")).toBeInTheDocument();
     expect(reads().length).toBe(0);
@@ -630,6 +632,7 @@ describe("run observability (rule 27) on the Transfer gate tab", () => {
   it("a push the agent finds unanswered re-reads the record once: the server records the lapse on a poll, which is not a write", async () => {
     override.runObs = () => ({ ok: true, status: 200, json: async () => ROWS("mock", "simulated") });
     render(<App />);
+    toGate();
     await userEvent.click(await screen.findByText("PUSH: $150 approved with a PingID push on the phone"));
     await screen.findByTestId("push-modal");
     await waitFor(() => expect(reads().length).toBeGreaterThanOrEqual(2)); // the call, then the push that was sent

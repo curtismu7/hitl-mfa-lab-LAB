@@ -22,6 +22,7 @@ import {
   evaluateAmountPolicy, normalizeBands, LIMITS,
 } from './policy.js';
 import { buildHops, newTrace } from './trace.js';
+import { hopsOf } from './hopsOf.js';
 import { PRIVILEGE, PrivilegeError } from './privilege.js';
 import { PushError } from './push.js';
 import { WIZARD_STEPS, isWizardComplete } from './pingid.js';
@@ -257,19 +258,22 @@ export function createApp({
     const privilege = declaredStepUp === 'privilege' ? { held, approval: approved, header: PRIVILEGE.header, policyId: PRIVILEGE.policyId, reason: PRIVILEGE.reason } : null;
     const hops = buildHops({ trace, cast: castFor(req), decision, obligation, reason: result.reason, tool, amount, step_up_method: declaredStepUp || obligation?.step_up_method, receipt, ciba: null, privilege });
     res.set('traceparent', hops[0].traceparent);
+    // demo-hop/1 evidence for the Agent run tab (same decisions, same text; the old `hops` field stays untouched).
+    const demoHops = hopsOf({ hops, decision }, { mode: source === 'real' ? 'real' : 'mock' });
+    const withDemo = (body) => ({ ...body, demoHops });
     if (block) {
-      return res.status(block.status).json({
+      return res.status(block.status).json(withDemo({
         decision, reason: result.reason, tool, amount,
         error: block.error, detail: block.detail, ...(block.step_up_method ? { step_up_method: block.step_up_method } : {}), ...(block.challengeId ? { challengeId: block.challengeId } : {}), ...(block.approval ? { approval: block.approval } : {}),
         bands, workspace: ws, traceId: trace.traceId, hops,
-      });
+      }));
     }
-    return res.status(decision === 'DENY' ? 403 : 200).json({
+    return res.status(decision === 'DENY' ? 403 : 200).json(withDemo({
       decision, reason: result.reason, tool, amount,
       ...(receipt ? { receipt, receiptKind } : {}),
       ...(approved ? { approval: { id: approved.id, method: approved.method, status: 'used' } } : {}),
       bands, workspace: ws, traceId: trace.traceId, hops,
-    });
+    }));
   }));
 
   // HITL consent: list pending challenges and approve/deny one. Approval mints the single-use,
