@@ -2,7 +2,7 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-vi.mock("../api", () => ({ getPolicy: vi.fn(), runTool: vi.fn(), respondConsent: vi.fn(), startMfa: vi.fn(), verifyMfa: vi.fn() }));
+vi.mock("../api", () => ({ getPolicy: vi.fn(), runTool: vi.fn(), respondConsent: vi.fn(), startMfa: vi.fn(), verifyMfa: vi.fn(), startPush: vi.fn(), pollPush: vi.fn(), respondPush: vi.fn(), bcAuthorize: vi.fn(), respondCiba: vi.fn(), expireCiba: vi.fn() }));
 import * as api from "../api";
 import ApprovalDesk from "./ApprovalDesk.jsx";
 
@@ -94,5 +94,99 @@ describe("ApprovalDesk", () => {
     await user.click(screen.getByRole("button", { name: "Verify and approve" }));
     await waitFor(() => expect(screen.getByText("Approved. The agent now holds a receipt.")).toBeInTheDocument());
     expect(api.verifyMfa).toHaveBeenLastCalledWith({ challengeId: "mfa-1", otp: "123123" });
+  });
+
+  describe("declared step-up methods", () => {
+    const pushHeld = { ok: false, status: 428, body: { error: "mcp_step_up_required", step_up_method: "pingid-push", reason: "push needed" } };
+    const cibaHeld = { ok: false, status: 428, body: { error: "ciba_required", step_up_method: "ciba", reason: "ciba needed" } };
+    const startPushOk = () => api.startPush.mockResolvedValueOnce({ ok: true, body: { challenge: { id: "push-0001", bindingMessage: "Approve $375 transfer" } } });
+    const startCibaOk = () => api.bcAuthorize.mockResolvedValueOnce({ ok: true, body: { auth_req_id: "ciba-1", binding_message: "Approve $375 transfer" } });
+
+    it("declares the method on the agent's call and spends the push receipt after the phone approves", async () => {
+      const user = await open();
+      api.runTool.mockResolvedValueOnce(pushHeld); startPushOk();
+      api.respondPush.mockResolvedValueOnce({ ok: true, body: {} });
+      api.pollPush.mockResolvedValueOnce({ status: "verified", receipt: { id: "push-rc" } });
+      await user.click(screen.getByRole("radio", { name: "PingID push" }));
+      await user.click(screen.getByRole("button", { name: "Send request" }));
+      await screen.findByText("Approve the PingID push");
+      expect(api.runTool).toHaveBeenCalledWith({ tool: "create_transfer", amount: 375, step_up_method: "pingid-push" }, { retry: false });
+      expect(api.startPush).toHaveBeenCalledWith({ amount: 375 });
+      expect(screen.getByText("Approve $375 transfer")).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Approve on the phone" }));
+      await screen.findByText("Approved. The agent now holds a receipt.");
+      expect(api.respondPush).toHaveBeenCalledWith("push-0001", "approved");
+      api.runTool.mockResolvedValueOnce(sent);
+      await user.click(screen.getByRole("button", { name: "Execute $375" }));
+      expect(api.runTool).toHaveBeenLastCalledWith({ tool: "create_transfer", amount: 375, step_up_method: "pingid-push" }, { retry: true });
+      await screen.findByText("Receipt push-rc is now spent.");
+    });
+
+    it("refuses the agent when the person answers 'No, it's not me' on the push", async () => {
+      const user = await open();
+      api.runTool.mockResolvedValueOnce(pushHeld); startPushOk();
+      api.respondPush.mockResolvedValueOnce({ ok: true, body: {} });
+      await user.click(screen.getByRole("radio", { name: "PingID push" }));
+      await user.click(screen.getByRole("button", { name: "Send request" }));
+      await user.click(await screen.findByRole("button", { name: "No, it's not me" }));
+      await screen.findByText("You denied $375");
+      expect(api.respondPush).toHaveBeenCalledWith("push-0001", "denied");
+      expect(api.pollPush).not.toHaveBeenCalled();
+    });
+
+    it("shows an expired push as expired, with no receipt", async () => {
+      const user = await open();
+      api.runTool.mockResolvedValueOnce(pushHeld); startPushOk();
+      api.respondPush.mockResolvedValueOnce({ ok: false, status: 409, body: { detail: "the push is already expired: a decided push cannot be changed" } });
+      await user.click(screen.getByRole("radio", { name: "PingID push" }));
+      await user.click(screen.getByRole("button", { name: "Send request" }));
+      await user.click(await screen.findByRole("button", { name: "Approve on the phone" }));
+      await screen.findByText("The push for $375 expired");
+      expect(screen.queryByText("Approved. The agent now holds a receipt.")).not.toBeInTheDocument();
+    });
+
+    it("takes a CIBA approval, and the approval receipt comes from the answer", async () => {
+      const user = await open();
+      api.runTool.mockResolvedValueOnce(cibaHeld); startCibaOk();
+      api.respondCiba.mockResolvedValueOnce({ ok: true, body: { status: "approved", receiptId: "hitl-rc" } });
+      await user.click(screen.getByRole("radio", { name: "CIBA phone approval" }));
+      await user.click(screen.getByRole("button", { name: "Send request" }));
+      await screen.findByText("Approve on your phone");
+      expect(api.runTool).toHaveBeenCalledWith({ tool: "create_transfer", amount: 375, step_up_method: "ciba" }, { retry: false });
+      await user.click(screen.getByRole("button", { name: "Approve on the phone" }));
+      await screen.findByText("Approved. The agent now holds a receipt.");
+      expect(api.respondCiba).toHaveBeenCalledWith({ authReqId: "ciba-1", decision: "approved" });
+    });
+
+    it("lets a CIBA request expire and ends with no receipt", async () => {
+      const user = await open();
+      api.runTool.mockResolvedValueOnce(cibaHeld); startCibaOk();
+      api.expireCiba.mockResolvedValueOnce({ ok: true, body: { status: "expired" } });
+      await user.click(screen.getByRole("radio", { name: "CIBA phone approval" }));
+      await user.click(screen.getByRole("button", { name: "Send request" }));
+      await user.click(await screen.findByRole("button", { name: "Let it expire" }));
+      await screen.findByText("The approval request for $375 expired");
+      expect(api.expireCiba).toHaveBeenCalledWith("ciba-1");
+    });
+
+    it("treats an approve that comes back expired as expired", async () => {
+      const user = await open();
+      api.runTool.mockResolvedValueOnce(cibaHeld); startCibaOk();
+      api.respondCiba.mockResolvedValueOnce({ ok: true, body: { status: "expired" } });
+      await user.click(screen.getByRole("radio", { name: "CIBA phone approval" }));
+      await user.click(screen.getByRole("button", { name: "Send request" }));
+      await user.click(await screen.findByRole("button", { name: "Approve on the phone" }));
+      await screen.findByText("The approval request for $375 expired");
+    });
+
+    it("locks the method once a request is in flight and keeps 'By amount' as the default", async () => {
+      const user = await open();
+      expect(screen.getByRole("radio", { name: "By amount" })).toHaveAttribute("aria-checked", "true");
+      api.runTool.mockResolvedValueOnce(held);
+      await user.click(screen.getByRole("button", { name: "Send request" }));
+      await screen.findByText("Approve this payment?");
+      expect(screen.getByRole("radio", { name: "PingID push" })).toBeDisabled();
+      expect(api.runTool).toHaveBeenCalledWith({ tool: "create_transfer", amount: 375 }, { retry: false });
+    });
   });
 });
