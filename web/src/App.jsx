@@ -24,14 +24,14 @@ export const TABS = [
   { id: "diagram", label: "Diagram" },
   { id: "talk", label: "Talk track" },
 ];
-// The mode modal (shared mode-modal) says MOCK or REAL; its line is never blank and never claims "not hosted" before it knows: until /api/info or
-// /api/scenarios answers (or if both fail) the Mock line says both, honestly.
+// The mode modal (shared mode-modal) says MOCK or REAL. Until /api/info answers (or if it fails) it shows nothing (mode null), so there is no "unknown" line.
 const TAIL = "Nothing here calls a real gateway, identity provider or tenant.";
+// Local Mock only: the MFA step-up asks real PingID for its code whenever a PingOne worker is set in the lab's .env (PolicyGate checks /api/mfa/real-otp/status in any mode).
+const TAIL_LOCAL = "Nothing here calls a real gateway, identity provider or tenant, except the MFA step-up when a PingOne worker is set in this lab's .env.";
 const MOCK_PARTS = "a mock transfer gate, mock MFA step-up, a mock CIBA out-of-band approval and a mock Privilege gateway hold confirmed by a mock PingID";
-export const LINE_UNKNOWN = `SIMULATED / HOSTED SIMULATION: ${MOCK_PARTS}. ${TAIL}`;
-const LINE_LOCAL = `SIMULATED: ${MOCK_PARTS}. ${TAIL}`;
+export const LINE_LOCAL = `SIMULATED: ${MOCK_PARTS}. ${TAIL_LOCAL}`;
 const LINE_HOSTED = `HOSTED SIMULATION: ${MOCK_PARTS}. ${TAIL}`;
-const LINE_REAL = "The PRIVILEGE scenario sends a real tools/call to the Privilege gateway configured in this lab's .env and shows its real answer; the approval is yours, confirmed with a real PingID push. The MFA step-up is real only when the PingOne worker is configured, and the in-page mock phone stays simulated.";
+const LINE_REAL = "Only the PRIVILEGE scenario is real: it sends a real tools/call to the Privilege gateway configured in this lab's .env and shows its real answer; the approval is yours, confirmed with a real PingID push. Every other scenario stays simulated, the MFA step-up is real only when the PingOne worker is configured, and the in-page mock phone stays simulated.";
 
 const hashParts = () => {
   const h = window.location.hash.replace("#", "");
@@ -97,8 +97,8 @@ export default function App() {
     else setResetMsg(res.body?.detail || "Could not switch mode.");
   }, [info]);
 
-  const hosted = story ? !!story.hosted : info ? !!info.hosted : null;
-  const modeLines = { mock: hosted === true ? LINE_HOSTED : hosted === false ? LINE_LOCAL : LINE_UNKNOWN, real: LINE_REAL };
+  const hosted = story ? !!story.hosted : !!info?.hosted;
+  const modeLines = { mock: hosted ? LINE_HOSTED : LINE_LOCAL, real: LINE_REAL };
   return (
     <div className={`app${presenter ? " app--presenter" : ""}`}>
       <header className="shell-bar">
@@ -150,7 +150,7 @@ export default function App() {
           )}
         </div>
       </main>
-      <ModeModal mode={info?.mode === "real" ? "real" : "mock"} lines={modeLines} suppress={storyOn} storageKey="hmlab-mode" />
+      <ModeModal mode={info ? (info.mode === "real" ? "real" : "mock") : null} lines={modeLines} suppress={storyOn} storageKey="hmlab-mode" />
       <HelpDialog isOpen={helpOpen} onClose={() => setHelpOpen(false)} sections={HELP_SECTIONS} docsUrl="https://github.com/curtismu7/hitl-mfa-lab-LAB#readme" />
       {storyOn && !presenter ? (
         <StoryBoundary onExit={leaveStory}>

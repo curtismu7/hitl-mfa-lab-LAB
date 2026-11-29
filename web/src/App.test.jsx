@@ -1,7 +1,7 @@
 import { describe, expect, it, beforeEach, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import App, { LINE_UNKNOWN } from "./App";
+import App, { LINE_LOCAL } from "./App";
 import { labelOffsets } from "./components/PatternDiagram";
 
 const STORY = {
@@ -156,6 +156,8 @@ const ready = async () => {
   await userEvent.click(chip);
   await screen.findByTestId("verdict");
 };
+// The open mode modal swallows every key (Escape, presenter P, typing), so a test that presses keys starts with its "Got it" already spent.
+const readyClosed = async () => { sessionStorage.setItem("hmlab-mode-seen-mock", "1"); await ready(); };
 
 describe("shell", () => {
   it("shows the Shelf button in the header, linking to the shelf URL from /api/shelf", async () => {
@@ -265,7 +267,7 @@ describe("transfer gate tab", () => {
   }, 20000);
   // The three human beats are the shared FloatingDialog (movable title bar, modal), and Escape dismisses each one like Dismiss.
   it("the consent modal is a FloatingDialog and Escape dismisses it", async () => {
-    await ready();
+    await readyClosed();
     await userEvent.click(screen.getByTestId("call-run"));
     const d = await screen.findByTestId("consent-modal");
     expect(d).toHaveAttribute("role", "dialog");
@@ -276,7 +278,7 @@ describe("transfer gate tab", () => {
     await waitFor(() => expect(screen.queryByTestId("consent-modal")).toBeNull());
   }, 15000);
   it("the MFA modal is a FloatingDialog and Escape dismisses it", async () => {
-    await ready();
+    await readyClosed();
     await userEvent.clear(screen.getByTestId("call-amount"));
     await userEvent.type(screen.getByTestId("call-amount"), "600");
     await userEvent.click(screen.getByTestId("call-run"));
@@ -287,7 +289,7 @@ describe("transfer gate tab", () => {
     await waitFor(() => expect(screen.queryByTestId("mfa-modal")).toBeNull());
   }, 15000);
   it("the CIBA modal is a FloatingDialog and Escape dismisses it", async () => {
-    await ready();
+    await readyClosed();
     await userEvent.selectOptions(screen.getByTestId("call-declared"), "ciba");
     await userEvent.click(screen.getByTestId("call-run"));
     const d = await screen.findByTestId("ciba-modal");
@@ -496,7 +498,8 @@ describe("Real mode (owner-run)", () => {
     await realReady();
     await waitFor(() => expect(screen.getByTestId("mode-modal")).toHaveAttribute("data-mode", "real"));
     expect(screen.getByTestId("mode-modal")).toHaveTextContent(/REAL/);
-    expect(screen.getByTestId("mode-modal")).toHaveTextContent(/PRIVILEGE scenario sends a real tools\/call/);
+    expect(screen.getByTestId("mode-modal")).toHaveTextContent(/Only the PRIVILEGE scenario is real: it sends a real tools\/call/);
+    expect(screen.getByTestId("mode-modal")).toHaveTextContent(/Every other scenario stays simulated/);
     expect(screen.getByTestId("mode-modal")).toHaveTextContent(/in-page mock phone stays simulated/);
     expect(screen.queryByTestId("banner")).toBeNull();
     expect(screen.getByTestId("real-empty")).toBeInTheDocument();
@@ -729,10 +732,11 @@ describe("talk track and presenter mode", () => {
     expect(screen.getByTestId("talk-track")).toHaveTextContent("Everything is simulated.");
     expect(screen.getByRole("link", { name: "Talk track" })).toHaveAttribute("aria-current", "page"); // shell-nav pill marks the current section
     await userEvent.click(screen.getByRole("link", { name: "Transfer gate" }));
-    await userEvent.keyboard("p");
+    await userEvent.click(screen.getByTestId("presenter")); // the toolbar button: the open modal swallows the P key
     expect(await screen.findByTestId("presenter-say")).toHaveTextContent("One policy decides by band.");
     expect(screen.getByTestId("mode-modal")).toHaveTextContent(/SIMULATED/);
     expect(document.querySelector(".app--presenter")).not.toBeNull();
+    await userEvent.click(screen.getByTestId("mode-modal-ok")); // keys reach the page again once Got it is spent
     await userEvent.keyboard("{Escape}");
     expect(document.querySelector(".app--presenter")).toBeNull();
   });
@@ -777,7 +781,7 @@ describe("PingID setup wizard", () => {
     expect(d).toHaveTextContent("node scripts/pingid-check.mjs");
   });
   it("Escape closes the dialog", async () => {
-    await ready();
+    await readyClosed();
     await userEvent.click(screen.getByTestId("pingid-setup-open"));
     await screen.findByTestId("pingid-wizard");
     fireEvent.keyDown(document.body, { key: "Escape" });
@@ -803,14 +807,18 @@ describe("the mode modal on every tab, presenter mode and hosted mode (the old b
     expect(screen.getByTestId("mode-modal")).not.toHaveTextContent(/SIMULATED \//);
     expect(screen.getByTestId("mode-modal")).toBeVisible();
   });
-  it("while nothing has answered, and when both calls fail, the modal says both and stays visible", async () => {
+  it("while /api/info has not answered, and when both calls fail, no modal shows (the mode is not known)", async () => {
     override.info = async () => json404();
     override.scenarios = async () => json404();
     function json404() { return { ok: false, status: 404, json: async () => ({}) }; }
     render(<App />);
-    await waitFor(() => expect(screen.getByTestId("mode-modal")).toHaveTextContent(LINE_UNKNOWN));
-    expect(screen.getByTestId("mode-modal")).toHaveAttribute("data-mode", "mock");
-    expect(screen.getByTestId("mode-modal")).toBeVisible();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load the lab");
+    expect(screen.queryByTestId("mode-modal")).toBeNull();
+  });
+  it("local Mock says the MFA step-up is the one exception to 'nothing calls a real provider'; the REAL line says only PRIVILEGE is real", async () => {
+    render(<App />);
+    expect(await screen.findByTestId("mode-modal")).toHaveTextContent(LINE_LOCAL);
+    expect(LINE_LOCAL).toMatch(/except the MFA step-up when a PingOne worker is set/);
   });
   it("switching to Real shows REAL even though MOCK was dismissed in this session", async () => {
     const { unmount } = render(<App />);
