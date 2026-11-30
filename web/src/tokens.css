@@ -27,6 +27,8 @@
   --th-status-info-lt: #12538d;
   --th-status-info-dk: #12538d;
   --th-status-info: light-dark(var(--th-status-info-lt), var(--th-status-info-dk));
+  /* The diagram animation's neutral colour (arrows on the way in, the packet): the info blue in light, its light text blue in dark, so it keeps 3:1 on both canvases. */
+  --flow-info: light-dark(var(--th-status-info-lt), var(--th-status-info-text-dk));
   --th-status-info-text-lt: #051727;
   --th-status-info-text-dk: #93c5fd;
   --th-status-info-text: light-dark(var(--th-status-info-text-lt), var(--th-status-info-text-dk));

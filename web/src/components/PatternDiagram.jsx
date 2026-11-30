@@ -9,6 +9,7 @@ import { ArrowNoLabel, EdgeLabels, FitOpen, Passport, PassportActions } from "..
 import { boxPassport, sidePoint } from "../diagram-kit/diagramKit.js";
 import "../diagram-kit/diagram-kit.css";
 import Json from "./JsonPane";
+import ArrowAnimation from "./ArrowAnimation";
 
 const FIT = { padding: 0.08 };
 const HANDLES = [["t", Position.Top], ["b", Position.Bottom], ["l", Position.Left], ["r", Position.Right]];
@@ -58,7 +59,7 @@ export function blockedBy(nodes, positions, s) {
   });
 }
 
-function Canvas({ pattern, graph, positions, onMove, stepper, open, setOpen, compact }) {
+function Canvas({ pattern, graph, positions, onMove, stepper, open, setOpen, compact, replaySignal, runKey, cancelKey }) {
   const ref = useRef(null);
   useFitOnResize(ref, FIT);
   const active = stepper.step >= 0 ? pattern.steps[stepper.step] : null;
@@ -103,6 +104,7 @@ function Canvas({ pattern, graph, positions, onMove, stepper, open, setOpen, com
           <Controls showInteractive={false} />
           <EdgeLabels items={labels} pointFor={(box, handle) => sidePoint(box, String(handle).split("-")[1])} fallback={{ w: 150, h: 56 }} />
           <FitOpen open={open} closePadding={FIT.padding} />
+          <ArrowAnimation steps={pattern.steps} step={stepper.step} tone={pattern.tone} stepMs={stepper.stepMs} replaySignal={replaySignal} runKey={runKey} cancelKey={cancelKey} hidePacket={!!open} />
         </ReactFlow>
       </PassportActions.Provider>
     </div>
@@ -111,7 +113,10 @@ function Canvas({ pattern, graph, positions, onMove, stepper, open, setOpen, com
 
 // liveStep (a number) puts the diagram in live mode: the caller drives which arrow is current (the Transfer gate tab draws the run as it happens),
 // and the Simulate bar, title and notes are left to the caller. compact makes the canvas shorter. Without them nothing changes.
-export default function PatternDiagram({ pattern, resetSignal = 0, liveStep = null, compact = false }) {
+// Every arrow that appears (live run or Simulate) is drawn in with a packet travelling it (ArrowAnimation). replaySignal (a number the caller bumps) plays
+// the arrows walked so far again; runKey (bumped for each new run) replays from the first arrow even when the new run walks the same arrows;
+// pattern.tone ("ok" | "deny" | "wait") colours the newest arrow.
+export default function PatternDiagram({ pattern, resetSignal = 0, liveStep = null, compact = false, replaySignal = 0, runKey = 0 }) {
   const initial = useMemo(() => Object.fromEntries(pattern.nodes.map((n) => [n.id, { x: n.x, y: n.y }])), [pattern]);
   const [positions, setPositions] = useState(initial);
   const walker = useDiagramStepper(pattern.steps.length);
@@ -124,10 +129,11 @@ export default function PatternDiagram({ pattern, resetSignal = 0, liveStep = nu
     edges: pattern.steps.map((st, i) => ({ id: `e${i}`, source: st.from, target: st.to, label: `${i + 1}. ${st.label}`, hop: st.hop ?? null })),
   }), [pattern]);
   const [open, setOpen] = useState(() => { const box = new URLSearchParams(window.location.search).get("box"); return box && pattern.nodes.some((n) => n.id === box) ? box : null; }); // a shared link's box
+  const [cancelKey, setCancelKey] = useState(0); // Reset positions stops a running arrow animation
   const onMove = useCallback((id, p) => setPositions((cur) => ({ ...cur, [id]: { x: p.x, y: p.y } })), []);
   const step = stepper.step >= 0 ? pattern.steps[stepper.step] : null;
   // Reset restores box positions as well as the walkthrough and the view. The page-level Reset raises resetSignal.
-  const reset = useCallback(() => { walker.stop(); setPositions(initial); setOpen(null); setTimeout(() => window.dispatchEvent(new Event(REFIT_EVENT)), 0); }, [walker.stop, initial]); // eslint-disable-line react-hooks/exhaustive-deps
+  const reset = useCallback(() => { walker.stop(); setCancelKey((k) => k + 1); setPositions(initial); setOpen(null); setTimeout(() => window.dispatchEvent(new Event(REFIT_EVENT)), 0); }, [walker.stop, initial]); // eslint-disable-line react-hooks/exhaustive-deps
   const seen = useRef(resetSignal);
   useEffect(() => { if (seen.current !== resetSignal) { seen.current = resetSignal; reset(); } }, [resetSignal, reset]);
   // Live and paused at a human beat: the current arrow pulses, so the diagram visibly says "waiting here, updating live".
@@ -147,7 +153,7 @@ export default function PatternDiagram({ pattern, resetSignal = 0, liveStep = nu
         </article>
       )}
       <ReactFlowProvider>
-        <Canvas pattern={drawn} graph={graph} positions={positions} onMove={onMove} stepper={stepper} open={open} setOpen={setOpen} compact={compact} />
+        <Canvas pattern={drawn} graph={graph} positions={positions} onMove={onMove} stepper={stepper} open={open} setOpen={setOpen} compact={compact} replaySignal={replaySignal} runKey={runKey} cancelKey={cancelKey} />
       </ReactFlowProvider>
       {live ? <p className="keys">Drag any box. <button type="button" className="link" onClick={reset} data-testid="pattern-reset">Reset positions</button></p> : <p className="keys">Drag any box. Mock-issued token values; hosts are examples. Moved: {Object.keys(positions).filter((k) => positions[k].x !== initial[k].x || positions[k].y !== initial[k].y).length} box(es).</p>}
     </section>
