@@ -24,7 +24,7 @@ Written first, before any recording (video standard: every video has a script, b
 
 ## Checks before recording (a script is only true if the run is)
 
-1. The banner and mode pill say what scene 2 claims: Mock mode banner shows the gateway call as the real policy surface with the Privilege hold and PingID approval simulated (this video is the Mock-mode demo; there is no Real-mode scene unless a real tenant is configured, and the take refuses to claim Real without `HMLAB_REAL_*` set and the owner driving).
+1. The mode modal and mode pill say what scene 2 claims: the MOCK modal shows the gateway call as the real policy surface with the Privilege hold and PingID approval simulated (this video is the Mock-mode demo; there is no Real-mode scene unless a real tenant is configured, and the take refuses to claim Real without `HMLAB_REAL_*` set and the owner driving).
 2. The held call's answer shows on screen as 403 with `pending_approval` and an instruction id before scene 4 claims it.
 3. The PingID push arrives on the mock phone (scene 6 must show the push notification, not the queue alone) and the passcode box accepts only `123123` — a wrong passcode is refused with 401 (lab contract), which the take can show but must not call a real PingID refusal.
 4. The retry window is 90 s: the take either retries inside it or shows the expiry, never implies an open-ended window.

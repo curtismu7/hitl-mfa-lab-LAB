@@ -12,7 +12,7 @@
 const REAL_STEP = 'privilege-pingid';   // the PRIVILEGE scenario chip, the one the video walks
 
 export const STEPS = [
-  { key: 'intro', type: 'bubble', trigger: 'load', target: '[data-testid=banner]', prefer: 'below', lines: 'banner1', sampleKey: 'sample_intro' },
+  { key: 'intro', type: 'bubble', trigger: 'load', target: '[data-testid=mode-badge]', prefer: 'below', lines: 'mode1', sampleKey: 'sample_intro' },
 
   // the real take's prologue: two mock use cases on the page's own gate, shown in the film (and in a live Real Story walk) before the Privilege door
   { key: 'consent_video', type: 'bubble', trigger: 'load', target: '[data-testid=consent-modal]', prefer: 'left', modes: ['real'] },

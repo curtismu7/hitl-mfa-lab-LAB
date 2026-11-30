@@ -18,6 +18,9 @@ if (typeof globalThis.localStorage?.clear !== "function") {
   });
 }
 
+// The Real-or-mock modal remembers its dismissal in sessionStorage for the browser session; every test starts a fresh one.
+afterEach(() => { try { sessionStorage.clear(); } catch { /* storage blocked */ } });
+
 // jsdom has no scrolling; the reel and the step scroll call these.
 Element.prototype.scrollTo = Element.prototype.scrollTo || function scrollTo() {};
 Element.prototype.scrollIntoView = Element.prototype.scrollIntoView || function scrollIntoView() {};

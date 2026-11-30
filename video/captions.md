@@ -50,7 +50,7 @@ This demo uses the device: the approval should live where the person is. PingID 
 What is real in this run, and what is simulated
 
 ## Lead
-The lab's banner says which is which before anything is sent:
+The lab's mode, Mock or Real, says which is which before anything is sent:
 
 ## Column A: What is real
 - The MCP tools/call the agent sends, and the policy decision to hold it
