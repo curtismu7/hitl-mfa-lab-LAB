@@ -110,3 +110,24 @@ export function buildHops({ trace, cast, decision, obligation, reason, tool, amo
   }
   return hops;
 }
+
+// The retry that a human beat cleared, as ONE path for the Agent run tab's evidence: the attempt, the gate, the hold, the human's answer and the call that ran.
+// The legacy `hops` of the retry stay the short three (see buildHops); this is the same story with the hold kept in place, so the page's reveal (same run key)
+// has already drawn everything up to the hold and carries on from there. `args` are buildHops' arguments for the retry, `gate` is what the gate decided
+// BEFORE the human beat (HITL or STEP_UP), `executed` is buildHops' result for the retry.
+export function resolvedHops(args, gate, executed) {
+  if (args.privilege?.approval) return executed; // buildHops already walks this path: hold, PingID confirms, retry
+  const { receipt, amount } = args;
+  const held = buildHops({ ...args, decision: gate, receipt: null, ciba: args.step_up_method === 'ciba' ? { status: 'approved', receiptId: receipt } : args.ciba });
+  const traceparent = executed[executed.length - 1].traceparent;
+  const beat = gate === 'HITL'
+    ? [{ from: 'human', to: 'policy', label: 'The approver answers the consent prompt', traceparent,
+        request: 'POST /consent/respond (mock)\ndecision: approved',
+        response: `receipt: ${receipt} (single-use, amount-bound to ${amount})` }]
+    : args.step_up_method === 'p1mfa' || !args.step_up_method
+      ? [{ from: 'human', to: 'policy', label: 'The human completes device MFA', traceparent,
+          request: 'POST /mfa/verify (mock)\ndemo OTP: 123123 (labelled demo bypass)',
+          response: `credit: ${receipt} (TTL 5 min, amount-bound to ${amount})` }]
+      : [];
+  return [...held, ...beat, executed[executed.length - 1]].map((h, i) => ({ ...h, n: i + 1 }));
+}

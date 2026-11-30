@@ -21,7 +21,7 @@ import {
   DEFAULT_BANDS, PolicyInputError, classifyObligations, createCibaStore, createReceiptStore,
   evaluateAmountPolicy, normalizeBands, LIMITS,
 } from './policy.js';
-import { buildHops, newTrace } from './trace.js';
+import { buildHops, newTrace, resolvedHops } from './trace.js';
 import { hopsOf } from './hopsOf.js';
 import { PRIVILEGE, PrivilegeError } from './privilege.js';
 import { PushError } from './push.js';
@@ -256,10 +256,14 @@ export function createApp({
     obs(ws, 'mock', observeTransfer({ amount, result, decision, declaredStepUp, receipt, receiptKind, block, held, approved, presented: declaredStepUp === 'privilege' ? presentedApproval : null, marked: req.headers['x-hmlab-retry'] === '1', check: chk }));
     const trace = newTrace(req.headers.traceparent);
     const privilege = declaredStepUp === 'privilege' ? { held, approval: approved, header: PRIVILEGE.header, policyId: PRIVILEGE.policyId, reason: PRIVILEGE.reason } : null;
-    const hops = buildHops({ trace, cast: castFor(req), decision, obligation, reason: result.reason, tool, amount, step_up_method: declaredStepUp || obligation?.step_up_method, receipt, ciba: null, privilege });
+    const hopArgs = { trace, cast: castFor(req), decision, obligation, reason: result.reason, tool, amount, step_up_method: declaredStepUp || obligation?.step_up_method, receipt, ciba: null, privilege };
+    const hops = buildHops(hopArgs);
     res.set('traceparent', hops[0].traceparent);
-    // demo-hop/1 evidence for the Agent run tab (same decisions, same text; the old `hops` field stays untouched).
-    const demoHops = hopsOf({ hops, decision }, { mode: source === 'real' ? 'real' : 'mock' });
+    // demo-hop/1 evidence for the Agent run tab (same decisions, same text; the old `hops` field stays untouched). A retry that a human beat cleared is the whole
+    // path with the hold resolved, so the page's reveal carries on after the hold. This is the mock engine whatever the Mock | Real switch says (owner 2026-11-30): its
+    // hops are always mock:true; the real gateway call is /api/privilege/real/call on the Transfer gate tab.
+    const resolved = (result.decision === 'HITL' || result.decision === 'STEP_UP') && decision === 'PERMIT' && Boolean(receipt);
+    const demoHops = hopsOf({ hops: resolved ? resolvedHops(hopArgs, result.decision, hops) : hops, decision, resolved }, { mode: 'mock' });
     const withDemo = (body) => ({ ...body, demoHops });
     if (block) {
       return res.status(block.status).json(withDemo({
