@@ -125,9 +125,20 @@ export function createApp({
     const body = req.body;
     if (body === null || typeof body !== 'object' || Array.isArray(body)) return res.status(400).json({ error: 'bad_request', message: 'body must be a JSON object' });
     const approvalId = body.approvalId === undefined || body.approvalId === null || body.approvalId === '' ? null : body.approvalId;
+    // Per-scenario real call: amount merges into the tool args (the band-bearing argument), tool must match the configured door.
+    const tool = body.tool === undefined || body.tool === null || body.tool === '' ? null : body.tool;
+    let callArgs = null;
+    if (body.amount !== undefined && body.amount !== null) {
+      if (typeof body.amount !== 'number' || !Number.isFinite(body.amount) || body.amount < 0 || body.amount > LIMITS.amount) {
+        return res.status(400).json({ error: 'bad_amount', message: 'amount must be a non-negative number within range' });
+      }
+      const cfg = real.configView();
+      const envArgs = cfg.ok ? realConfigFrom(env).args : {};
+      callArgs = { ...envArgs, amount: body.amount };
+    }
     const store = workspaces.state(ws).obs;
     try {
-      const verdict = await real.call({ approvalId });
+      const verdict = await real.call({ approvalId, ...(tool !== null ? { tool } : {}), ...(callArgs !== null ? { args: callArgs } : {}) });
       const seen = obs(store, 'real', observeReal(verdict, { retry: approvalId !== null }));
       return res.json({ ...verdict, runObservability: runInfo(ws, store, seen) });
     } catch (e) {

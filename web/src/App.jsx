@@ -33,7 +33,7 @@ const TAIL_LOCAL = "Nothing here calls a real gateway, identity provider or tena
 const MOCK_PARTS = "a mock transfer gate, mock MFA step-up, a mock CIBA out-of-band approval and a mock Privilege gateway hold confirmed by a mock PingID";
 export const LINE_LOCAL = `SIMULATED: ${MOCK_PARTS}. ${TAIL_LOCAL}`;
 const LINE_HOSTED = `HOSTED SIMULATION: ${MOCK_PARTS}. ${TAIL}`;
-const LINE_REAL = "Only the PRIVILEGE scenario is real: it sends a real tools/call to the Privilege gateway configured in this lab's .env and shows its real answer; the approval is yours, confirmed with a real PingID push. Every other scenario stays simulated, the MFA step-up is real only when the PingOne worker is configured, and the in-page mock phone stays simulated.";
+const LINE_REAL = "Every scenario is real in Real mode: each one sends a real tools/call with its own amount to the Privilege gateway configured in this lab's .env, and the gateway's own policy decides. The approval is yours, confirmed with a real PingID push. The human beats the lab shows besides the call (the OTP screen, the mock phone, the consent and CIBA panels) stay simulated, and the MFA step-up is real only when the PingOne worker is configured.";
 
 const hashParts = () => {
   const h = window.location.hash.replace("#", "");
@@ -118,7 +118,7 @@ export default function App() {
           ))}
         </nav>
         <TopMenu
-          mode={{ value: info?.mode === "real" ? "real" : "mock", onChange: switchMode, realAvailable: info?.realAvailable ?? null, realHint: "Real is owner-run: it needs HMLAB_REAL_URL, HMLAB_REAL_AGENT_KEY and HMLAB_REAL_TOOL in this lab's .env. It makes the PRIVILEGE scenario call your real gateway; everything else stays simulated." }}
+          mode={{ value: info?.mode === "real" ? "real" : "mock", onChange: switchMode, realAvailable: info?.realAvailable ?? null, realHint: "Real is owner-run: it needs HMLAB_REAL_URL, HMLAB_REAL_AGENT_KEY and HMLAB_REAL_TOOL in this lab's .env. In Real mode every scenario calls your real gateway with its own amount; the human beats stay simulated." }}
           vertical={{ value: vertical, onChange: setVertical, options: story ? story.verticals : ["retail"] }}
           present={{ active: presenter, onToggle: () => setPresenter((v) => !v) }}
           talkTrack={{ active: tab === "talk", onToggle: () => select("talk") }}
