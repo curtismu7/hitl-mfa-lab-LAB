@@ -1,0 +1,162 @@
+/* Transfer gate tab: the final UI standard, lab-local prototype (plain CSS; no Tailwind, no shadcn, no Radix).
+   Tokens only: the shared names from standalone-ui.css and the lab's tokens.css. The --gt-* aliases below compose existing tokens and are the
+   "gap to close in shared wave 1" (the shared sheet should define them). Loaded after app.css. Breakpoints: 600px and 900px only.
+   Rules: red means ONLY the primary action and deny. A selection is a neutral fill, a red underline and bold text. Waiting is an amber edge plus
+   a shape plus a word. A status is a word and a shape, never colour alone. Text is never under 13px. */
+
+:root {
+  --gt-hairline: color-mix(in srgb, var(--muted) 28%, transparent);
+  --gt-line: var(--th-accent);                        /* red as a LINE (the selection underline); lifts in dark */
+  --gt-link: var(--status-info);
+  --gt-deny: var(--danger-text);
+  --gt-ok-bg: light-dark(color-mix(in srgb, var(--status-ok) 8%, var(--surface)), color-mix(in srgb, var(--status-ok) 18%, var(--surface-2)));
+  --gt-info-bg: light-dark(color-mix(in srgb, var(--status-info) 10%, var(--surface)), color-mix(in srgb, var(--status-info) 18%, var(--surface-2)));
+  --gt-warn: var(--status-warn);                      /* the PAGE amber, resolved here: the dock re-maps --status-warn to a lighter amber that fails contrast on a light card */
+  --gt-focus: var(--focus);                           /* the page focus colour (a light line in dark), for the same reason */
+  --gt-warn-bg: var(--surface-2);                     /* tint option A: the waiting card is the navy surface with an amber edge */
+  --gt-deny-bg: var(--accent-soft);
+}
+
+/* ---- Icons and the small shared pieces ---- */
+.ic { width: 1.25em; height: 1.25em; flex: none; vertical-align: -0.25em; }
+.withic { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.num { font-variant-numeric: tabular-nums; }
+.code-tag { font-family: var(--font-mono); font-size: var(--font-size-sm); font-weight: 600; padding: 3px 6px; border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text); overflow-wrap: anywhere; }
+
+/* ---- Buttons: the pack's quiet and danger, and a busy button that is neutral, not faded ---- */
+button.quiet { background: transparent; border-color: transparent; color: var(--gt-link); padding-inline: 8px; }
+button.quiet:hover { background: var(--surface-2); }
+button.danger { background: var(--surface); color: var(--gt-deny); border-color: var(--gt-deny); font-weight: 600; }
+button.danger:hover { background: var(--gt-deny-bg); }
+.gate-flow button:disabled:not(.primary), .modal__card button:disabled:not(.primary) { opacity: 1; color: var(--muted); background: var(--surface-2); border-color: var(--border); }
+
+/* ---- Chips: a word and a shape (dot, square or ring), tone by data-tone ---- */
+.chip { --chip-c: var(--muted); --chip-bg: var(--surface-2); display: inline-flex; align-items: center; gap: 6px; padding: 5px 9px; border: 1px solid var(--chip-c); border-radius: var(--radius-pill); background: var(--chip-bg); color: var(--chip-c); font: 600 var(--font-size-sm) / 1 var(--font-sans); white-space: nowrap; }
+.chip::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; }
+.chip[data-tone="ok"] { --chip-c: var(--status-ok); --chip-bg: var(--gt-ok-bg); }
+.chip[data-tone="deny"] { --chip-c: var(--gt-deny); --chip-bg: var(--gt-deny-bg); }
+.chip[data-tone="deny"]::before { border-radius: 2px; }
+.chip[data-tone="wait"] { --chip-c: var(--gt-warn); --chip-bg: var(--surface-2); }
+.chip[data-tone="wait"]::before { background: transparent; border: 2px solid currentColor; }
+.chip[data-tone="info"] { --chip-c: var(--gt-link); --chip-bg: var(--gt-info-bg); }
+.chip[data-tone="neutral"] { --chip-c: var(--muted); --chip-bg: var(--surface-2); }
+
+/* ---- Step sections: a hairline between steps, not a card around each ---- */
+.gstep { display: grid; gap: 12px; padding-top: 24px; border-top: 1px solid var(--gt-hairline); min-width: 0; }
+.gstep:first-child { padding-top: 0; border-top: 0; }
+.gstep > * { min-width: 0; }
+.gstep h2 { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin: 0; font-size: var(--font-size-lg); }
+.gstep__aside { font-size: 0.875rem; font-weight: 400; color: var(--muted); }
+.stepn { display: inline-grid; place-items: center; width: 28px; height: 28px; flex: none; border: 1px solid var(--border); border-radius: 50%; background: var(--surface); color: var(--text); font: 700 var(--font-size-sm) var(--font-sans); font-variant-numeric: tabular-nums; }
+
+/* ---- Step 1: the scenario picks. Selected = neutral fill + red underline + bold. It must out-specify the shared sheet's
+   button[aria-pressed="true"] (0,1,1), which paints every pressed button solid red, so it resets the fill, the image, the text and the border. ---- */
+.chiprow { display: flex; flex-wrap: wrap; gap: 8px; }
+.pick { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 7px 14px; border-radius: var(--radius-pill); border: 1px solid var(--border); background: var(--surface); color: var(--text); font-weight: 600; text-align: left; }
+.pick:hover { background: var(--surface-2); }
+.picks .pick[aria-pressed="true"] { background: var(--surface-2); background-image: none; color: var(--text); border-color: var(--text); font-weight: 700; box-shadow: inset 0 -3px 0 var(--gt-line); }
+.pick:disabled { cursor: not-allowed; opacity: 1; color: var(--muted); background: var(--surface-2); border-color: var(--border); }
+.picks .pick[aria-pressed="true"]:disabled { color: var(--text); border-color: var(--text); }
+.lesson { margin: 0; color: var(--text-body); line-height: 1.5; }
+
+/* ---- Step 2: the Now line. Always present: a state chip and one sentence. ---- */
+.now { display: flex; align-items: baseline; gap: 8px; margin: 0 0 8px; padding: 8px 12px; border: 1px solid var(--gt-hairline); border-radius: var(--radius-md); background: var(--surface); font-size: 0.875rem; }
+.now .chip { flex: none; }
+
+/* ---- Step 3: cards, notices, key-value rows ---- */
+.card { display: grid; gap: 12px; min-width: 0; padding: 16px; border: 1px solid var(--gt-hairline); border-radius: 14px; background: var(--surface); }
+.card[data-card="blocked"] { border-color: var(--gt-deny); }
+.kv { gap: 6px 16px; font-size: 0.875rem; }
+.kv dt { color: var(--muted); font-weight: 600; }
+.kv dd { color: var(--text); }
+.raw > summary { min-height: 32px; display: list-item; padding-block: 5px; color: var(--gt-link); font-size: 0.875rem; font-weight: 600; }
+.notice { display: grid; grid-template-columns: 24px 1fr; gap: 4px 12px; padding: 12px 16px; border: 1px solid var(--n-c, var(--border)); border-radius: var(--radius-lg); background: var(--n-bg, var(--surface)); }
+.notice[data-tone="empty"] { --n-c: var(--border); --n-bg: var(--surface); border-style: dashed; }
+.notice__icon { grid-row: 1 / span 2; width: 24px; height: 24px; color: var(--n-c, var(--muted)); }
+.notice__title { font-weight: 700; color: var(--text); }
+.notice__body { grid-column: 2; color: var(--text-body); font-size: 0.875rem; }
+
+/* ---- Step 4: the verdict. A word, a shape (the icon) and an edge, by data-verdict. ---- */
+.verdict { --v-c: var(--muted); --v-bg: var(--surface); display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; align-items: center; padding: 12px 16px; border: 1px solid var(--v-c); border-radius: var(--radius-lg); background: var(--v-bg); color: var(--text); transition: background-color 220ms, border-color 220ms; }
+.verdict[data-verdict="allow"] { --v-c: var(--status-ok); --v-bg: var(--gt-ok-bg); }
+.verdict[data-verdict="deny"] { --v-c: var(--gt-deny); --v-bg: var(--gt-deny-bg); }
+.verdict[data-verdict="wait"] { --v-c: var(--gt-warn); --v-bg: var(--gt-warn-bg); }
+.verdict__mark { grid-row: 1 / span 2; width: 36px; height: 36px; color: var(--v-c); }
+.verdict > :not(.verdict__mark) { grid-column: 2; margin: 0; min-width: 0; }
+.verdict__word { justify-self: start; font-size: var(--font-size-xl); font-weight: 700; line-height: 1.1; color: var(--v-c); }
+.verdict__head { margin: 0; display: block; }
+.verdict__why { font-size: 0.875rem; color: var(--text-body); }
+.verdict .reason, .verdict [data-testid="receipt"], .verdict [data-testid="block"] { font-size: 0.875rem; color: var(--text-body); overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: no-preference) {
+  .verdict[data-verdict] .verdict__word { animation: gate-wipe 420ms cubic-bezier(0.2, 0.7, 0.2, 1); }
+}
+@keyframes gate-wipe { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+
+/* ---- Errors on the gate: the pack's plain form (a shape and bold text, no box) ---- */
+.gate-flow .field-error, .modal__card .field-error { display: flex; align-items: flex-start; gap: 6px; padding: 0; border: 0; background: transparent; color: var(--gt-deny); font-size: var(--font-size-sm); font-weight: 600; }
+.errline .ic { margin-top: 1px; }
+.field-hint { margin: 0; color: var(--text-body); font-size: var(--font-size-sm); line-height: 1.5; }
+
+/* ---- Folds under the result: Try your own call, PingID, evidence ---- */
+.more { margin: 0; padding: 12px 0 0; border-top: 1px solid var(--gt-hairline); }
+.more > summary { min-height: 32px; display: list-item; padding-block: 5px; font-size: var(--font-size-base); font-weight: 700; }
+.more[open] > summary { margin-bottom: 12px; }
+.field { display: grid; gap: 6px; margin-bottom: 12px; }
+.field label { margin: 0; font-size: 0.875rem; }
+.field input, .field select { width: 100%; min-height: 40px; padding: 9px 12px; font-size: 1rem; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); color: var(--text); }
+.field input[aria-invalid="true"], input.otp[aria-invalid="true"] { border-color: var(--gt-deny); }
+input.otp { max-width: 12rem; font-family: var(--font-mono); letter-spacing: 0.2em; font-size: 1rem; min-height: 40px; padding: 9px 12px; }
+
+/* ---- The approval dock content (inside the pinned FloatingDialog, docked at the right edge with no backdrop) ---- */
+.modal__card { gap: 16px; }
+.modal__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0; border: 0; background: transparent; }
+.modal__actions button { min-height: 40px; }
+
+/* ---- The progress of one call (the stepper): the waiting card, tint option A. Navy surface, amber edge while a step is current. ---- */
+.gate-steps { display: grid; gap: 8px; padding: 12px 16px; border: 1px solid var(--gt-hairline); border-radius: var(--radius-lg); background: var(--surface-2); min-width: 0; }
+.gate-steps[data-waiting="true"] { border-color: var(--gt-warn); }
+.gate-steps__list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.gate-steps__item { display: grid; grid-template-columns: 24px max-content 1fr; align-items: baseline; gap: 8px; font-size: var(--font-size-sm); color: var(--muted); }
+.gate-steps__mark { display: inline-grid; place-items: center; width: 20px; height: 20px; box-sizing: border-box; border: 1px solid var(--muted); border-radius: 50%; font-size: var(--font-size-sm); font-weight: 700; line-height: 1; color: var(--muted); align-self: center; }
+.gate-steps__name { font-weight: 600; color: var(--text-body); }
+.gate-steps__word { overflow-wrap: anywhere; }
+.gate-steps__item[data-state="done"] .gate-steps__mark { border-color: var(--status-ok); color: var(--status-ok); }
+.gate-steps__item[data-state="current"] .gate-steps__mark { border-width: 2px; border-color: var(--gt-warn); color: var(--gt-warn); }
+.gate-steps__item[data-state="stopped"] .gate-steps__mark { border-radius: 2px; border-color: var(--gt-deny); color: var(--gt-deny); }
+.gate-steps__item[data-state="skipped"] .gate-steps__mark { border-style: dashed; }
+.gate-steps__item[data-state="current"] .gate-steps__name, .gate-steps__item[data-state="current"] .gate-steps__word { color: var(--text); font-weight: 700; }
+.gate-steps__item[data-state="stopped"] .gate-steps__word { color: var(--gt-deny); font-weight: 600; }
+.gate-steps__item[data-state="done"] .gate-steps__word { color: var(--text-body); }
+.gate-steps__summary { margin: 0; font-size: var(--font-size-sm); color: var(--text-body); }
+.gate-count { font-variant-numeric: tabular-nums; font-weight: 600; color: var(--gt-warn); white-space: nowrap; }
+.gate-count[data-expired="true"] { color: var(--gt-warn); }  /* a lapsed hold is not a refusal: it stays amber, and the word says "expired" */
+@media (min-width: 900px) {
+  .gstep > .gate-steps .gate-steps__list { grid-auto-flow: column; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .gstep > .gate-steps .gate-steps__item { grid-template-columns: 1fr; gap: 2px; justify-items: start; }
+}
+
+/* ---- Phones and narrow panes: 44px touch targets, notices and key-value rows collapse ---- */
+@media (max-width: 600px) {
+  .pick, .gate-flow button, .modal__card button, .raw > summary, .more > summary, .hops-grid summary,
+  .field input, .field select, input.otp, .modal__card input, .gate-flow input[type="number"] { min-height: 44px; }
+  .notice { grid-template-columns: 24px 1fr; }
+  /* In the dock the five-row list would push Approve below the fold on a phone: keep the one-line summary ("Step 3 of 5, Human: waiting"). The full list stays in Gate result. */
+  .modal__card .gate-steps__list { display: none; }
+}
+
+/* ---- Text is never under 13px: inline code, tags and the drag hint on this tab (app.css sets them to 12px for the other tabs) ---- */
+.gate-flow code, .modal__card code, .gate-flow .tag, .gate-flow .keys { font-size: var(--font-size-sm); }
+
+/* ---- Keyboard focus is a line you can see in both themes (the lab's own ring is a dark blue that vanishes on navy) ---- */
+.gate-flow :focus-visible, .gate-dock :focus-visible { outline-color: var(--gt-focus); }
+.gate-dock { --status-warn: var(--gt-warn); --focus: var(--gt-focus); }
+
+/* ---- The approval dock sits BESIDE the flow (the mock's .gate.is-docked), not over it ----
+   Wider than 900px: a 26rem column at the right edge under the shell bar (gateDock.js places it); the page reserves the column.
+   At 900px and below: a bottom sheet of at most 62dvh, centred, and the page is padded so the flow can still be scrolled clear of it. */
+.gate-flow[data-docked] { padding-right: calc(26rem + 16px); }
+.fd-panel.gate-dock[data-placement] { max-height: calc(100dvh - var(--fd-y) - 8px); }  /* under the shell bar the panel is shorter than the screen: its body scrolls */
+@media (max-width: 900px) {
+  .gate-flow[data-docked] { padding-right: 0; padding-bottom: 62dvh; }
+  .fd-panel.gate-dock[data-placement] { left: 0; right: 0; top: auto; bottom: 0; width: auto; max-width: 44rem; margin-inline: auto; height: auto; max-height: 62dvh; border-radius: 10px 10px 0 0; }
+}

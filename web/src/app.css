@@ -22,7 +22,6 @@ code { font-family: var(--font-mono); font-size: var(--font-size-2xs); }
 .page { max-width: 2200px; margin: 0 auto; padding: 4px 0 32px; }
 .page-head { margin: 12px 0; }
 .intro { margin: 0; max-width: 110ch; color: var(--th-text-muted); font-size: var(--font-size-sm); line-height: 1.45; }
-.chip { padding: 3px 10px; border-radius: var(--radius-pill); border: 1px solid var(--th-border-strong); background: var(--th-bg-inset); font-size: var(--font-size-2xs); }
 button { font: inherit; font-size: var(--font-size-sm); padding: 6px 12px; border-radius: var(--btn-radius); border: 1px solid var(--th-border-strong); background: var(--th-bg-card); color: var(--th-text); cursor: pointer; }
 button:not(.primary):hover { background: var(--th-bg-hover); }
 button:focus-visible { outline: 2px solid var(--th-status-info); outline-offset: 2px; }
@@ -52,9 +51,6 @@ label.inline { display: inline-flex; margin-top: 0; font-weight: 400; }
 .panel h2 { margin: 0 0 8px; font-size: var(--font-size-lg); }
 .panel h3 { margin: 12px 0 4px; font-size: var(--font-size-base); }
 .panel--warn { color: var(--th-status-warning-text); background: var(--th-status-warning-bg); border-color: var(--th-status-warning); margin: 0; }
-.seg { display: flex; flex-wrap: wrap; gap: 6px; }
-/* The picked scenario: a quiet tint plus the bar, the look the shared columns use, so the one solid red button on a page is the action (fleet UI standard, section 13). The in-flight "running" look (owner request 2026-11-19) is restated for .seg below, because this rule has more specificity than button.running. */
-.seg button[aria-pressed="true"] { background: var(--accent-soft); background-image: none; color: var(--th-text); border: 1px solid var(--th-accent); font-weight: 700; box-shadow: inset 0 -3px 0 var(--th-accent); }
 .lesson { margin: 10px 0 0; line-height: 1.5; }
 .json { margin: 4px 0; padding: 10px; background: var(--th-bg-inset); border-radius: var(--radius-md); font-family: var(--font-mono); font-size: var(--font-size-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
 .tag { display: inline-block; padding: 1px 8px; border-radius: var(--radius-pill); border: 1px solid var(--th-border-strong); background: var(--th-bg-inset); font-size: var(--font-size-2xs); font-weight: 600; }
@@ -62,10 +58,6 @@ label.inline { display: inline-flex; margin-top: 0; font-weight: 400; }
 .tag--warn { color: var(--th-status-warning-text); background: var(--th-status-warning-bg); border-color: var(--th-status-warning); }
 .facts { padding-left: 18px; line-height: 1.5; font-size: var(--font-size-sm); }
 .facts li { margin-bottom: 6px; }
-.verdict { border: 2px solid; border-radius: var(--radius-md); padding: 10px 14px; }
-.verdict--allow { color: var(--th-ok-text); background: var(--th-ok-bg); border-color: var(--th-ok); }
-.verdict--deny { color: var(--th-deny-text); background: var(--th-deny-bg); border-color: var(--th-deny); }
-.verdict__word { font-size: var(--font-size-xl); letter-spacing: 0.04em; }
 .verdict__reasons { margin: 8px 0 0; padding-left: 18px; font-size: var(--font-size-sm); line-height: 1.5; }
 .reason { font-weight: 700; font-family: var(--font-mono); }
 .tbl { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: var(--font-size-sm); }
@@ -74,7 +66,7 @@ label.inline { display: inline-flex; margin-top: 0; font-weight: 400; }
 .scroll { overflow-x: auto; }
 .kv { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 10px 0 0; font-size: var(--font-size-sm); }
 .kv dt { font-weight: 600; color: var(--th-text-muted); } .kv dd { margin: 0; overflow-wrap: anywhere; } .kv ul { margin: 4px 0 0; padding-left: 18px; }
-@media (max-width: 480px) { .kv { grid-template-columns: 1fr; gap: 0; } .kv dd { margin-bottom: 8px; } }
+@media (max-width: 600px) { .kv { grid-template-columns: 1fr; gap: 0; } .kv dd { margin-bottom: 8px; } }
 .field-error { color: var(--th-deny-text); background: var(--th-deny-bg); border: 1px solid var(--th-deny); border-radius: var(--radius-md); padding: 6px 10px; font-size: var(--font-size-sm); }
 details { margin: 6px 0; } summary { cursor: pointer; font-size: var(--font-size-sm); font-weight: 600; }
 .talk { padding-left: 22px; max-width: 80ch; } .talk h2 { font-size: var(--font-size-lg); margin: 14px 0 4px; } .talk p { margin: 0; line-height: 1.55; }
@@ -87,7 +79,7 @@ details { margin: 6px 0; } summary { cursor: pointer; font-size: var(--font-size
 .presenter-say { border: 1px solid var(--th-status-info); background: var(--th-status-info-bg); border-radius: var(--radius-md); padding: 8px 14px; margin-bottom: 12px; }
 .presenter-say p { margin: 4px 0; line-height: 1.5; }
 .pat__title { margin: 0 0 4px; font-size: var(--font-size-lg); }
-.app--presenter { font-size: 18px; } .app--presenter .panel h2 { font-size: var(--font-size-xl); } .app--presenter .lesson, .app--presenter .presenter-say, .app--presenter .verdict__reasons { font-size: var(--font-size-lg); }
+.app--presenter { font-size: 18px; } .app--presenter .panel h2, .app--presenter .gstep h2 { font-size: var(--font-size-xl); } .app--presenter .lesson, .app--presenter .presenter-say, .app--presenter .verdict__reasons { font-size: var(--font-size-lg); }
 .app--presenter .json, .app--presenter .tbl { font-size: var(--font-size-base); }
 
 /* Shelf button (owner request 2026-11-05): opens the demo shelf (launcher); URL from GET /api/shelf. Same look as the shared .shelf-link, on this app's tokens. */
@@ -112,76 +104,26 @@ details { margin: 6px 0; } summary { cursor: pointer; font-size: var(--font-size
 .hops-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; margin-top: 12px; }
 @media (max-width: 900px) { .duo, .hops-grid { grid-template-columns: 1fr; } }
 /* Transfer gate tab: one column, numbered top to bottom (pick, flow, token reel, result), the rest folded away. */
-.gate-flow { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
-.gate-step h2 { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.gate-step__n { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--accent-gradient); color: var(--on-accent); font: 800 var(--font-size-sm) var(--font-mono); }
-.gate-step h2 .muted { font-weight: 400; }
-.flow-now { margin: 0 0 8px; padding: 8px 12px; border: 1px solid var(--th-status-info); background: var(--th-status-info-bg); border-radius: var(--radius-md); font-size: var(--font-size-base); }
-.gate-more > summary { font-size: var(--font-size-base); }
-.gate-more[open] > summary { margin-bottom: 10px; }
+.gate-flow { display: grid; gap: 32px; grid-template-columns: minmax(0, 1fr); }
 .gate-more .gate { grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); }
 .gate-more .panel { background: var(--th-bg-inset); }
 /* Rule 27: the shared run-observability panel sits in one card under the Gate result; its note about what each lane holds follows it. */
 .gate-obs { min-width: 0; }
 .gate-obs .ro-lab-note { margin: 10px 0 0; }
 
-/* A call in flight (owner request 2026-11-19): the button that started it turns red and the
-   scenario chips for the running scenario follow. The primary action keeps the shared Ping Red
-   gradient (the UI standard); "running" holds the same red while the call is in flight.
-   Specificity (button.running, after the shared rules) replaces the shared primary colours
-   without forced overrides — this app forbids those. */
-button.running, button.primary.running { background: var(--accent-gradient); border-color: var(--primary-edge); color: var(--on-accent); font-weight: 700; }
-.seg button.running { background: var(--accent-gradient); border-color: var(--primary-edge); color: var(--on-accent); box-shadow: inset 0 -3px 0 var(--th-accent); } /* after the pressed rule above, same specificity: the running chip is red again */
 
 /* ---- Modals (owner request 2026-11-19): readable, roomier, distinct ----
    The action row gets its own tinted bar so Approve/Deny/Dismiss never sit on the
    same white as body text; cards get real spacing between blocks. Tokens only. */
 .modal__card { display: grid; gap: 14px; padding: 4px 2px; font-size: var(--font-size-base); }
 .modal__card > p { margin: 0; line-height: 1.55; }
-.modal__actions { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 12px 14px; background: var(--th-bg-inset); border: 1px solid var(--th-border); border-radius: var(--radius-md); }
-.modal__actions button:not(.link) { min-width: 108px; min-height: 38px; font-weight: 600; }
 .modal__card .muted { color: var(--th-text-muted); }
 
-/* ---- The mock phone (owner request 2026-11-19): the CIBA and PingID panels look like the
-   device they are supposed to be on. Chrome ported from AI-DEMO2's CibaApprovalPage phone
-   frame (320x600 dark rounded body, notch, home indicator, green approve). Tokens only. */
-.phone {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  width: min(300px, 100%);
-  min-height: 540px;
-  margin: 4px auto;
-  padding: 40px 18px 30px;
-  background: var(--box-dark);
-  color: var(--on-box);
-  border-radius: 44px;
-  border: 3px solid var(--box-grey);
-  box-shadow: 0 24px 64px var(--shadow-ink);
-}
-/* Status bar: a phone shows the time; sells the device (AI-DEMO2 keeps chrome only). */
-.phone::before {
-  content: "9:41";
-  position: absolute;
-  top: 10px; left: 24px;
-  font-size: var(--font-size-xs);
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  color: var(--on-box);
-}
-/* The notch. */
-.phone::after {
-  content: "";
-  position: absolute;
-  top: 10px; left: 50%;
-  transform: translateX(-50%);
-  width: 84px; height: 18px;
-  background: var(--box-grey);
-  border-radius: 0 0 12px 12px;
-}
+/* ---- The mock push panel (final UI standard): a plain card inside the dock, not a device frame. The CIBA and PingID phones are the
+   pinned Phone kit (.phone-screen rules below); only the push beat's in-page panel is .phone. Tokens only. */
+.phone { display: grid; gap: 12px; padding: 12px 16px; background: var(--surface-2); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius-lg); }
 .phone__msg { margin: 0; padding: 12px 14px; background: color-mix(in srgb, var(--box-blue) 30%, transparent); border: 1px solid var(--box-blue); border-radius: 14px; line-height: 1.5; font-size: var(--font-size-sm); }
-.phone-screen .muted { color: var(--on-box); opacity: 0.75; font-size: var(--font-size-xs); }
+.phone-screen .muted { color: var(--on-box); opacity: 0.75; font-size: var(--font-size-sm); }
 .phone-screen .modal__actions { background: transparent; border: 0; padding: 0; margin-top: auto; }
 .phone-screen .modal__actions button { flex: 1 1 100%; min-height: 46px; border-radius: 12px; border: 0; font-weight: 600; }
 /* Deny/expire are quiet ON THE DEVICE, which is fixed-dark in both themes: an outline in the shared --on-box token on the wallpaper, never the page theme's --surface-2 (light-on-light in the light theme). */
@@ -192,7 +134,7 @@ button.running, button.primary.running { background: var(--accent-gradient); bor
 .phone-screen .modal__actions button[data-testid$="-approve"] { background: var(--th-ok); color: var(--on-accent); font-size: var(--font-size-base); }
 .phone-screen .modal__actions button[data-testid="pingid-deny"] { background: var(--th-deny-bg); color: var(--th-deny-text); }
 .phone-screen input { color: var(--th-text); border-radius: 12px; }
-.phone__app { margin: 0 0 4px; font-size: var(--font-size-xs); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--on-box); opacity: 0.7; }
+.phone__app { margin: 0 0 4px; font-size: var(--font-size-sm); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--on-box); opacity: 0.7; }
 
 /* Animation layer on the diagram (ArrowAnimation): the packet that travels each arrow as it is drawn. Theme tokens only. */
 .flow-replay { margin: 0 0 8px; }

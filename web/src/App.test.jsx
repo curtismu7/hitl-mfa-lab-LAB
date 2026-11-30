@@ -92,6 +92,7 @@ function mockFetch() {
     }
     if (url === "/api/transfer" && override.transferFail) return json({ error: "internal_error" }, 500);
     if (url === "/api/transfer") {
+      if (override.transferHold) await override.transferHold; // a call in flight, for the "Running" chip
       const b = JSON.parse(opts.body);
       const priv = (n) => ({ n, from: "policy", to: "approver", label: "HELD: queued", request: "r", response: "HTTP 403" });
       if (b.step_up_method === "privilege") {
@@ -266,16 +267,18 @@ describe("transfer gate tab", () => {
     await waitFor(() => expect(screen.queryByTestId("ciba-modal")).toBeNull(), { timeout: 6000 });
     await waitFor(() => expect(screen.getByTestId("verdict")).toHaveTextContent("PERMITTED"), { timeout: 6000 });
   }, 20000);
-  // The three human beats are the shared FloatingDialog (movable title bar, modal), and Escape dismisses each one like Dismiss.
+  // The three human beats are the shared FloatingDialog (movable title bar), docked beside the flow without a backdrop (final UI standard:
+  // the page stays readable and clickable behind it), and Escape, with focus in the dialog, dismisses each one like Dismiss.
   it("the consent modal is a FloatingDialog and Escape dismisses it", async () => {
     await readyClosed();
     await userEvent.click(screen.getByTestId("call-run"));
     const d = await screen.findByTestId("consent-modal");
     expect(d).toHaveAttribute("role", "dialog");
-    expect(d).toHaveAttribute("aria-modal", "true");
+    expect(d).not.toHaveAttribute("aria-modal"); // docked, not modal: the flow behind it stays readable
+    expect(document.querySelector(".fd-backdrop")).toBeNull();
     expect(d).toHaveAccessibleName("Human approval required");
     expect(within(d).getByTestId("fd-titlebar")).toHaveTextContent("Human approval required");
-    fireEvent.keyDown(document.body, { key: "Escape" });
+    fireEvent.keyDown(d, { key: "Escape" });
     await waitFor(() => expect(screen.queryByTestId("consent-modal")).toBeNull());
   }, 15000);
   it("the MFA modal is a FloatingDialog and Escape dismisses it", async () => {
@@ -286,7 +289,7 @@ describe("transfer gate tab", () => {
     const d = await screen.findByTestId("mfa-modal");
     expect(d).toHaveAccessibleName("MFA step-up required");
     expect(within(d).getByTestId("fd-titlebar")).toHaveTextContent("MFA step-up required");
-    fireEvent.keyDown(document.body, { key: "Escape" });
+    fireEvent.keyDown(d, { key: "Escape" });
     await waitFor(() => expect(screen.queryByTestId("mfa-modal")).toBeNull());
   }, 15000);
   it("the CIBA modal is a FloatingDialog and Escape dismisses it", async () => {
@@ -296,7 +299,7 @@ describe("transfer gate tab", () => {
     const d = await screen.findByTestId("ciba-modal");
     expect(d).toHaveAccessibleName("CIBA: approval requested out-of-band");
     expect(within(d).getByTestId("fd-titlebar")).toHaveTextContent("CIBA: approval requested out-of-band");
-    fireEvent.keyDown(document.body, { key: "Escape" });
+    fireEvent.keyDown(d, { key: "Escape" });
     await waitFor(() => expect(screen.queryByTestId("ciba-modal")).toBeNull());
   }, 15000);
 });
@@ -867,5 +870,145 @@ describe("the mode modal on every tab, presenter mode and hosted mode (the old b
     override.info = () => ({ ok: true, status: 200, json: async () => ({ mode: "real", simulated: true, hosted: false, realAvailable: true }) });
     render(<App />);
     await waitFor(() => expect(screen.getByTestId("mode-modal")).toHaveAttribute("data-mode", "real"));
+  });
+});
+
+// Final UI standard (Transfer gate tab, tier-1 prototype): the visible hierarchy the mock pack shows, pinned so it cannot silently regress.
+describe("final UI standard on the Transfer gate tab", () => {
+  const openGate = async () => { render(<App />); toGate(); await screen.findByText("HITL: $300 needs human consent"); };
+  // A solid red primary that a visitor can see: not inside a closed <details>, not inside a dialog.
+  const idlePrimaries = () => [...document.querySelectorAll("button.primary")].filter((b) => !b.closest("details:not([open])") && !b.closest("[role=dialog]"));
+
+  it("idle: the status line is always there (chip word plus sentence), the verdict says no run yet, and no solid red primary is on screen", async () => {
+    await openGate();
+    const now = screen.getByTestId("flow-now");
+    expect(now).toHaveAttribute("role", "status");
+    expect(within(now).getByText("Idle")).toHaveAttribute("data-tone", "neutral");
+    expect(now).toHaveTextContent("Pick a scenario");
+    expect(screen.getByTestId("verdict-empty")).toHaveAttribute("data-verdict", "none");
+    expect(screen.getByTestId("verdict-empty")).toHaveTextContent("Pick a scenario to run it.");
+    expect(idlePrimaries()).toHaveLength(0);
+    expect(screen.getByTestId("reel-empty")).toHaveTextContent("No credentials yet");
+  });
+  it("the pick row is a chip row of .pick buttons; the picked one is aria-pressed; the title sits in its own element", async () => {
+    await openGate();
+    const group = screen.getByRole("group", { name: "Scenario" });
+    expect(group).toHaveClass("chiprow");
+    const picks = within(group).getAllByRole("button");
+    expect(picks).toHaveLength(4);
+    picks.forEach((b) => expect(b).toHaveClass("pick"));
+    await userEvent.click(screen.getByRole("button", { name: /DENY: \$2500/ }));
+    await waitFor(() => expect(screen.getByRole("button", { name: /DENY: \$2500/ })).toHaveAttribute("aria-pressed", "true"));
+    expect(screen.getByText("DENY: $2500 exceeds the hard limit").tagName).toBe("SPAN");
+  });
+  it("a pick in flight carries a Running chip (never a red fill), and every pick says why it is busy", async () => {
+    let release; override.transferHold = new Promise((r) => { release = r; });
+    await openGate();
+    await userEvent.click(screen.getByText("HITL: $300 needs human consent"));
+    const pick = await screen.findByRole("button", { name: /HITL: \$300/ });
+    await waitFor(() => expect(within(pick).getByText("Running")).toHaveAttribute("data-tone", "info"));
+    expect(pick).not.toHaveClass("running");
+    within(screen.getByRole("group", { name: "Scenario" })).getAllByRole("button").forEach((b) => { expect(b).toBeDisabled(); expect(b).toHaveAttribute("title", expect.stringMatching(/^Busy/)); });
+    expect(within(screen.getByTestId("flow-now")).getByText("Working")).toHaveAttribute("data-tone", "info");
+    release();
+    await waitFor(() => expect(within(screen.getByTestId("flow-now")).getByText("Held")).toHaveAttribute("data-tone", "wait"));
+    expect(within(pick).queryByText("Running")).toBeNull();
+  });
+  it("the verdict carries a shape and a tone: held is wait, refused is deny, permitted is allow", async () => {
+    await ready();
+    const v = screen.getByTestId("verdict");
+    expect(v).toHaveAttribute("data-verdict", "wait");
+    expect(v.querySelector("svg.verdict__mark")).not.toBeNull();
+    expect(within(v).getByText("PAUSED", { exact: false })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /DENY: \$2500/ }));
+    await waitFor(() => expect(screen.getByTestId("verdict")).toHaveAttribute("data-verdict", "deny"));
+    expect(within(screen.getByTestId("flow-now")).getByText("Stopped")).toHaveAttribute("data-tone", "deny");
+  });
+  it("steps are sections numbered by a neutral ring, not red cards", async () => {
+    await openGate();
+    for (const id of ["step-pick", "step-flow", "step-reel", "step-result"]) {
+      const el = screen.getByTestId(id);
+      expect(el).toHaveClass("gstep");
+      expect(el).not.toHaveClass("panel");
+      expect(el.querySelector("h2 .stepn")).not.toBeNull();
+    }
+  });
+  it("the token reel: a now card is a wait chip, MOCK is neutral, the card keeps aria-current", async () => {
+    await ready();
+    const card = screen.getByTestId("reel-challenge");
+    expect(card).toHaveAttribute("aria-current", "step");
+    expect(screen.getByTestId("reel-challenge-state")).toHaveAttribute("data-tone", "wait");
+    expect(screen.getByTestId("reel-bearer-state")).toHaveAttribute("data-tone", "ok");
+    expect(within(card).getAllByText("MOCK")[0]).toHaveAttribute("data-tone", "neutral");
+  });
+  it("the consent dock: the stepper sits at its top with Human current, exactly one red primary, deny is the danger button, no backdrop", async () => {
+    await ready();
+    const d = await screen.findByTestId("consent-modal");
+    const steps = within(d).getByTestId("gate-steps");
+    expect(within(steps).getAllByRole("listitem")).toHaveLength(5);
+    expect(within(d).getByTestId("gate-step-human")).toHaveAttribute("aria-current", "step");
+    expect(d.querySelectorAll("button.primary")).toHaveLength(1);
+    expect(within(d).getByTestId("consent-approve")).toHaveClass("primary");
+    expect(within(d).getByTestId("consent-deny")).toHaveClass("danger");
+    expect(document.querySelector(".fd-backdrop")).toBeNull();
+    // while the dock shows the stepper, the result section does not repeat it
+    expect(within(screen.getByTestId("step-result")).queryByTestId("gate-steps")).toBeNull();
+  });
+  it("after approval the dock closes and the same stepper moves into the Gate result, all five done", async () => {
+    await ready();
+    await userEvent.click(await screen.findByTestId("consent-approve"));
+    await waitFor(() => expect(screen.queryByTestId("consent-modal")).toBeNull());
+    await waitFor(() => expect(screen.getByTestId("verdict")).toHaveTextContent("PERMITTED"));
+    const steps = within(screen.getByTestId("step-result")).getByTestId("gate-steps");
+    ["request", "policy", "human", "receipt", "executed"].forEach((id) => expect(within(steps).getByTestId(`gate-step-${id}`)).toHaveAttribute("data-state", "done"));
+    expect(screen.getByTestId("verdict")).toHaveAttribute("data-verdict", "allow");
+  }, 15000);
+  it("the push dock shows the request window counting down from the server's 60 s", async () => {
+    await openGate();
+    await userEvent.click(screen.getByText("PUSH: $150 approved with a PingID push on the phone"));
+    const d = await screen.findByTestId("push-modal");
+    const count = await within(d).findByTestId("gate-count");
+    expect(count.textContent).toMatch(/^expires in (1:00|0:5\d)$/);
+    expect(within(d).getByTestId("push-approve")).toHaveClass("primary");
+    expect(within(d).getByTestId("push-deny")).toHaveClass("danger");
+  }, 15000);
+  it("the CIBA dock shows the 300 s window from bc-authorize", async () => {
+    await openGate();
+    await userEvent.selectOptions(await screen.findByTestId("call-declared"), "ciba");
+    await userEvent.click(screen.getByTestId("call-run"));
+    const d = await screen.findByTestId("ciba-modal");
+    const count = await within(d).findByTestId("gate-count");
+    expect(count.textContent).toMatch(/^expires in (5:00|4:5\d)$/);
+  }, 15000);
+  it("a dismissed dock leaves the stepper in the Gate result saying the approval was dismissed", async () => {
+    await ready();
+    const d = await screen.findByTestId("consent-modal");
+    fireEvent.keyDown(d, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByTestId("consent-modal")).toBeNull());
+    expect(within(screen.getByTestId("gate-step-human")).getByText(/dismissed/)).toBeInTheDocument();
+    expect(screen.getByTestId("gate-step-human")).toHaveAttribute("aria-current", "step");
+  });
+  it("a permitted verdict reads as one sentence (Story and the recorder read it) and drops the hold reason, which no longer applies", async () => {
+    await ready();
+    await userEvent.click(screen.getByTestId("call-run"));
+    await waitFor(() => expect(screen.getByTestId("consent-modal")).toBeInTheDocument());
+    await userEvent.click(screen.getByTestId("consent-approve"));
+    await waitFor(() => expect(screen.getByTestId("verdict")).toHaveTextContent("PERMITTED"));
+    const v = screen.getByTestId("verdict");
+    expect(v.textContent).toMatch(/PERMITTED\s+\u2014\s+the policy allows this transfer; it executed/);
+    expect(v.querySelector(".reason")).toBeNull();
+    expect(screen.getByTestId("receipt")).toBeInTheDocument();
+  }, 15000);
+  it("an open dock marks the flow as docked; closing it clears the mark and puts focus on the Gate result heading, not on the page body", async () => {
+    render(<App />); toGate();
+    // fireEvent, not userEvent: a pick is disabled while the call runs, so in the browser nothing holds focus when the dock opens (the verifier saw <body> after every close).
+    fireEvent.click(await screen.findByText("HITL: $300 needs human consent"));
+    const d = await screen.findByTestId("consent-modal");
+    expect(d).toHaveClass("gate-dock");
+    expect(document.querySelector(".gate-flow")).toHaveAttribute("data-docked", "true");
+    fireEvent.keyDown(d, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByTestId("consent-modal")).toBeNull());
+    expect(document.querySelector(".gate-flow")).not.toHaveAttribute("data-docked");
+    expect(document.activeElement).toBe(document.getElementById("res-h"));
   });
 });

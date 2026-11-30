@@ -4,10 +4,11 @@
 // inside the FloatingDialog: draggable, 8-way resizable, pop-out-able. All screen text is --on-box on the dark
 // wallpaper. See shared/phone/README.md.
 import Phone from "../phone/Phone.jsx";
+import { phoneSpot } from "../gateDock";
 
-export default function PhoneDialog({ isOpen, onClose, title = "Phone", testId, children, footer = null, singletonKey }) {
+export default function PhoneDialog({ isOpen, onClose, title = "Phone", testId, children, footer = null, singletonKey, besideDock = false }) {
   return (
-    <Phone open={isOpen} onClose={onClose} label={title} testId={testId ? `${testId}-phone` : undefined} singletonKey={singletonKey}>
+    <Phone open={isOpen} onClose={onClose} label={title} testId={testId ? `${testId}-phone` : undefined} singletonKey={singletonKey} {...(besideDock ? phoneSpot() : {})}>
       {children}
     </Phone>
   );

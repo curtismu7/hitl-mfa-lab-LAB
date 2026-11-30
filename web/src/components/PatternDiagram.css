@@ -15,7 +15,7 @@
 .pat-edge--dim { opacity: 0.3; }
 .pat-reset { margin: 4px 0 8px; }
 .pat-json { margin: 8px 0 0; padding: 10px; background: var(--th-bg-inset); border-radius: var(--radius-md); font-family: var(--font-mono); font-size: var(--font-size-sm); }
-@media (max-width: 480px) { .pat-canvas { height: 540px; } }
+@media (max-width: 600px) { .pat-canvas { height: 540px; } }
 /* React Flow ships light-only label and control colours; follow the theme tokens in dark mode too. */
 .pat-canvas .react-flow__controls { box-shadow: none; border: 1px solid var(--th-border-strong); border-radius: var(--radius-md); overflow: hidden; }
 .pat-canvas .react-flow__controls-button { background: var(--th-bg-card); color: var(--th-text); border-bottom: 1px solid var(--th-border); }
@@ -29,4 +29,4 @@
 .pat-node.dk-open .dk-passport { font-weight: 400; }
 /* Live (Transfer gate tab): a shorter canvas, same boxes. */
 .pat--compact .pat-canvas { height: 470px; }
-@media (max-width: 480px) { .pat--compact .pat-canvas { height: 440px; } }
+@media (max-width: 600px) { .pat--compact .pat-canvas { height: 440px; } }

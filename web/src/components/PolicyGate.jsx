@@ -6,10 +6,14 @@ import LiveFlow from "./LiveFlow";
 import GatewayTrace from "../gateway-trace/GatewayTrace.jsx";
 import RunObs from "./RunObs";
 import TokenReel from "./TokenReel";
+import GateIcon from "./GateIcon";
+import GateSteps from "./GateSteps";
+import { gateSteps } from "../gateSteps";
 import { nextTrail, realRun, reelCards } from "../liveFlow";
 import { callRealPrivilege, getJson, decidePrivilege, getPrivilegeQueue, runTool, getPolicy, setPolicy as postPolicy, startMfa, verifyMfa, startRealOtp, selectRealOtpDevice, verifyRealOtp, pollRealOtp, bcAuthorize, pollCiba, respondCiba, expireCiba, respondConsent, startPush, pollPush, respondPush } from "../api";
 import { visible } from "../safeText";
 import PingIdSetup from "./PingIdSetup";
+import { dockProps } from "../gateDock";
 
 const STATUS_CLASS = { measured: "tag tag--ok", inferred: "tag", UNVERIFIED: "tag tag--warn" };
 const DEMO_OTP = "123123"; // labelled demo bypass, shown in the MFA card
@@ -31,21 +35,36 @@ export function Hops({ hops, traceId }) {
   );
 }
 
+// decision -> [tone, word, why]. Held is "wait" (amber, a shape, not red): a hold is not a refusal. The words PERMITTED / PAUSED / DENIED are read by tests and the recorder.
 const WORDS = {
-  PERMIT: ["allow", "PERMITTED — the policy allows this transfer; it executed"],
-  HITL: ["deny", "PAUSED — the policy requires human consent before the transfer runs"],
-  STEP_UP: ["deny", "PAUSED — the policy requires a human beat (MFA or out-of-band approval) first"],
-  REFUSED: ["deny", "REFUSED — the real gateway neither held nor ran the call"],
-  DENY: ["deny", "DENIED — the transfer exceeds the hard limit; no approval can clear it"],
+  PERMIT: ["allow", "PERMITTED", "the policy allows this transfer; it executed"],
+  HITL: ["wait", "PAUSED", "the policy requires human consent before the transfer runs"],
+  STEP_UP: ["wait", "PAUSED", "the policy requires a human beat (MFA or out-of-band approval) first"],
+  REFUSED: ["deny", "REFUSED", "the real gateway neither held nor ran the call"],
+  DENY: ["deny", "DENIED", "the transfer exceeds the hard limit; no approval can clear it"],
 };
+const VERDICT_ICON = { allow: "ok", wait: "wait", deny: "deny", none: "info" };
+const ANSWERED_NO = ["consent_denied", "push_denied", "ciba_denied", "approval_rejected"]; // the human said no: the verdict turns from wait to deny
 
-export function Verdict({ run }) {
-  if (!run) return <p className="muted" data-testid="verdict-empty">Pick a scenario to run it.</p>;
-  const [cls, word] = WORDS[run.decision] || ["deny", run.decision];
+export function Verdict({ run, running = false }) {
+  if (!run) {
+    return (
+      <div className="verdict" data-verdict="none" data-testid="verdict-empty">
+        <GateIcon name="info" className="ic verdict__mark" />
+        <span className="verdict__word">{running ? "Deciding" : "No run yet"}</span>
+        <span className="verdict__why">{running ? "The verdict lands when the last hop does." : "Pick a scenario to run it."}</span>
+      </div>
+    );
+  }
+  const [tone0, word, why] = WORDS[run.decision] || ["deny", run.decision, ""];
+  const tone = ANSWERED_NO.includes(run.error) ? "deny" : tone0;
+  const spentReceipt = Boolean(run.receipt) && run.decision === "PERMIT"; // the hold reason ("requires human consent") is history once the receipt ran the call
   return (
-    <div className={`verdict verdict--${cls}`} data-testid="verdict" role="status">
-      <strong className="verdict__word">{word}</strong>
-      {run.reason && <p className="reason" data-reason="bands">{visible(run.reason)}</p>}
+    <div className="verdict" data-verdict={tone} data-testid="verdict" role="status">
+      <GateIcon name={VERDICT_ICON[tone]} className="ic verdict__mark" />
+      {/* One line of text, "PERMITTED — the policy allows ...": Story (textContent) and the video recorder (innerText, first line) read it as one sentence. */}
+      <p className="verdict__head"><strong className="verdict__word">{word}</strong>{" — "}<span className="verdict__why">{why}</span></p>
+      {run.reason && !spentReceipt && <p className="reason" data-reason="bands">{visible(run.reason)}</p>}
       {run.receipt && <p data-testid="receipt">Receipt <code>{visible(run.receipt)}</code> presented — single-use, amount-bound{run.receiptKind === "ciba" ? " (CIBA approval)" : run.receiptKind === "stepUp" ? " (MFA credit)" : ""}.</p>}
       {run.error && <p data-testid="block">The agent is blocked: <code>{visible(run.error)}</code> — {visible(run.detail)}</p>}
     </div>
@@ -114,12 +133,17 @@ function AgentCall({ tools, onResult, onBlocked, onRunning, onNoRun, running = f
     <section className="panel" aria-labelledby="call-h" data-testid="agent-call">
       <h2 id="call-h">Call the transfer tool as the agent</h2>
       <p className="muted">One agent-originated tools/call: the gate measures the amount against the bands (and the agent context) BEFORE anything executes.</p>
-      <label htmlFor="call-tool">Tool</label>
-      <select id="call-tool" value={tool} onChange={(e) => setTool(e.target.value)}>
-        {tools.map((t) => <option key={t.name} value={t.name}>{t.name} ({t.tier})</option>)}
-      </select>
-      <label htmlFor="call-amount">Amount (USD)</label>
-      <input id="call-amount" type="number" min="0" max="1000000" value={amount} onChange={(e) => setAmount(e.target.value)} data-testid="call-amount" />
+      <div className="field">
+        <label htmlFor="call-tool">Tool</label>
+        <select id="call-tool" value={tool} onChange={(e) => setTool(e.target.value)}>
+          {tools.map((t) => <option key={t.name} value={t.name}>{t.name} ({t.tier})</option>)}
+        </select>
+      </div>
+      <div className="field">
+        <label htmlFor="call-amount">Amount (USD)</label>
+        <input id="call-amount" type="number" min="0" max="1000000" value={amount} onChange={(e) => setAmount(e.target.value)} data-testid="call-amount" />
+      </div>
+      <div className="field">
       <label htmlFor="call-declared">Declared step-up (UC7/UC22 trigger)</label>
       <select id="call-declared" value={declared} onChange={(e) => setDeclared(e.target.value)} data-testid="call-declared">
         <option value="">none (amount bands decide)</option>
@@ -128,16 +152,17 @@ function AgentCall({ tools, onResult, onBlocked, onRunning, onNoRun, running = f
         <option value="pingid-push">pingid-push (PingID push on the approver's phone, amount-independent)</option>
         <option value="privilege">privilege (Privilege gateway hold, PingID-confirmed approver)</option>
       </select>
+      </div>
       {/* ui-pattern: allow P9 never shown with the Real panel: while the scenario is Real this whole component is replaced by a note */}
-      <button type="button" className={`primary${running ? " running" : ""}`} disabled={running} onClick={run} data-testid="call-run">{running ? "Running…" : "Call as the agent"}</button>
-      {fail && <p className="field-error" role="alert">{fail}</p>}
+      <button type="button" className="primary" disabled={running} onClick={run} data-testid="call-run">{running ? "Running…" : "Call as the agent"}</button>
+      {fail && <p className="field-error errline" role="alert"><GateIcon name="deny" />{fail}</p>}
     </section>
   );
 }
 
 /** The HITL consent beat: a modal the agent "surfaces"; approving responds to the challenge
  * (which mints the single-use, amount-bound receipt) and the call auto-retries. */
-function ConsentModal({ open, amount, challengeId, onApproved, onDenied, onClose }) {
+function ConsentModal({ open, amount, challengeId, progress, onApproved, onDenied, onClose }) {
   const [deciding, setDeciding] = useState(false);
   if (!open) return null;
   const decide = async (decision) => {
@@ -150,16 +175,22 @@ function ConsentModal({ open, amount, challengeId, onApproved, onDenied, onClose
     else onDenied();
   };
   return (
-    <FloatingDialog isOpen placement="right" onClose={onClose} title="Human approval required" testId="consent-modal"
-      defaultWidth={560} defaultHeight={null} minHeight={240} footer={null}>
+    <FloatingDialog isOpen noBackdrop {...dockProps()} onClose={onClose} title="Human approval required" testId="consent-modal"
+       defaultHeight={null} minHeight={240} footer={null}>
       <div className="modal__card">
-        <p>The agent wants to transfer <strong data-testid="consent-amount">${amount}</strong>. The policy requires explicit human consent before it runs — the agent is paused.</p>
+        {progress}
+        <p>The agent wants to transfer <strong className="num" data-testid="consent-amount">${amount}</strong>. The policy requires explicit human consent before it runs — the agent is paused.</p>
+        <dl className="kv">
+          <dt>Amount</dt><dd className="num">${amount}</dd>
+          <dt>Challenge</dt><dd><code className="code-tag">{visible(challengeId || "(issuing...)")}</code> (mock)</dd>
+          <dt>Receipt</dt><dd>Single use, bound to <span className="num">${amount}</span></dd>
+        </dl>
         <div className="modal__actions">
-          <button type="button" data-testid="consent-approve" className="primary" disabled={deciding} onClick={() => decide("approved")}>Approve</button>
-          <button type="button" data-testid="consent-deny" disabled={deciding} onClick={() => decide("denied")}>Deny</button>
-          <button type="button" className="link" onClick={onClose}>Dismiss</button>
+          <button type="button" data-testid="consent-approve" className="primary withic" disabled={deciding} onClick={() => decide("approved")}><GateIcon name="check" />Approve</button>
+          <button type="button" data-testid="consent-deny" className="danger" disabled={deciding} onClick={() => decide("denied")}>Deny</button>
+          <button type="button" className="quiet" onClick={onClose}>Dismiss</button>
         </div>
-        <p className="muted">Approving mints a single-use, amount-bound receipt and the call is retried once. Denying leaves it paused.</p>
+        <p className="field-hint">Approving mints a single-use, amount-bound receipt and the call is retried once. Denying leaves it paused.</p>
       </div>
     </FloatingDialog>
   );
@@ -168,7 +199,7 @@ function ConsentModal({ open, amount, challengeId, onApproved, onDenied, onClose
 const PUSH_LATE_MS = 30000;   // silence after a push before the modal offers to send another
 
 /** The MFA beat: device challenge + the demo OTP. Verifying mints the TTL credit and auto-retries. */
-function MfaModal({ open, amount, onVerified, onClose, onIssued, method = null, title = "MFA step-up required" }) {
+function MfaModal({ open, amount, progress, onVerified, onClose, onIssued, method = null, title = "MFA step-up required" }) {
   const [challengeId, setChallengeId] = useState(null);
   const [otp, setOtp] = useState("");
   const [msg, setMsg] = useState(null);
@@ -266,7 +297,7 @@ function MfaModal({ open, amount, onVerified, onClose, onIssued, method = null, 
   };
   const lateNote = pushLate && (
     <div data-testid="mfa-push-late">
-      <p className="field-error">No answer yet. If no push arrived, open the PingID app on the phone (and check Focus and Background App Refresh), then send another.</p>
+      <p className="field-error errline"><GateIcon name="deny" />No answer yet. If no push arrived, open the PingID app on the phone (and check Focus and Background App Refresh), then send another.</p>
       <div className="modal__actions">
         <button type="button" data-testid="mfa-push-resend" disabled={realOtp.resending || verifying} onClick={resend}>Send another push</button>
       </div>
@@ -289,9 +320,10 @@ function MfaModal({ open, amount, onVerified, onClose, onIssued, method = null, 
     else setMsg(r.body.detail || "Verification failed.");
   };
   return (
-    <FloatingDialog isOpen placement="right" onClose={onClose} title={title} testId="mfa-modal"
-      defaultWidth={560} defaultHeight={null} minHeight={240} footer={null}>
+    <FloatingDialog isOpen noBackdrop {...dockProps()} onClose={onClose} title={title} testId="mfa-modal"
+       defaultHeight={null} minHeight={240} footer={null}>
       <div className="modal__card">
+        {progress}
         <p>The policy requires device MFA for <strong>${amount}</strong>. The agent cannot satisfy it — a human must.</p>
         {(challengeId || realOtp) ? (
           <>
@@ -308,7 +340,7 @@ function MfaModal({ open, amount, onVerified, onClose, onIssued, method = null, 
                     </button>
                   ))}
                 </div>
-                {!realOtp.devices.some(deviceFits) && <p className="field-error" role="alert" data-testid="real-otp-no-device">
+                {!realOtp.devices.some(deviceFits) && <p className="field-error errline" role="alert" data-testid="real-otp-no-device"><GateIcon name="deny" />
                   {pushBeat ? "This user has no PingID app device to push to. Pair one in the PingID wizard." : "This user has no text-message or email device for the one-time code. Add one in PingOne."}</p>}
                 <p className="muted">The credit is amount-bound to ${realOtp.amount}: it discharges this call only.</p>
               </>
@@ -327,28 +359,29 @@ function MfaModal({ open, amount, onVerified, onClose, onIssued, method = null, 
                 {realOtp.push && <p data-testid="mfa-pingid-number-hint"><strong>Real:</strong> PingOne sent a push to the PingID app. Approve it there (this page carries on by itself), or type the number it shows.</p>}
                 {realOtp.push && lateNote}
                 <label htmlFor="mfa-otp">One-time code — <strong>real</strong>: it was sent to the device you picked. Type it and Verify.</label>
-                <input id="mfa-otp" type="text" inputMode="numeric" maxLength={8} value={otp} onChange={(e) => setOtp(e.target.value)} data-testid="mfa-otp" />
+                <input id="mfa-otp" className="otp" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={8} value={otp} onChange={(e) => setOtp(e.target.value)} aria-invalid={msg ? "true" : undefined} data-testid="mfa-otp" />
                 <div className="modal__actions">
-                  <button type="button" data-testid="mfa-verify" disabled={verifying || !otp.trim()} onClick={verify}>Verify</button>
-                  <button type="button" onClick={onClose}>Dismiss</button>
+                  <button type="button" className="primary" data-testid="mfa-verify" disabled={verifying || !otp.trim()} onClick={verify}>Verify</button>
+                  <button type="button" className="quiet" onClick={onClose}>Dismiss</button>
                   <button type="button" data-testid="mfa-restart" disabled={verifying} onClick={restart}>Wrong number? Start over</button>
                 </div>
               </>
               )
             ) : (
               <>
-                <label htmlFor="mfa-otp">One-time code (no PingOne configured — the demo OTP is <code>{DEMO_OTP}</code>)</label>
-                <input id="mfa-otp" type="text" inputMode="numeric" maxLength={6} value={otp} onChange={(e) => setOtp(e.target.value)} data-testid="mfa-otp" />
+                <label htmlFor="mfa-otp">One-time code</label>
+                <input id="mfa-otp" className="otp" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={otp} onChange={(e) => setOtp(e.target.value)} aria-invalid={msg ? "true" : undefined} aria-describedby="mfa-otp-hint" data-testid="mfa-otp" />
+                <p className="field-hint" id="mfa-otp-hint">No PingOne configured: the demo code is <code className="code-tag">{DEMO_OTP}</code>, a labelled demo bypass, never a real PingOne MFA code.</p>
                 <div className="modal__actions">
-                  <button type="button" data-testid="mfa-verify" disabled={verifying} onClick={verify}>Verify</button>
-                  <button type="button" onClick={onClose}>Dismiss</button>
+                  <button type="button" className="primary withic" data-testid="mfa-verify" disabled={verifying} onClick={verify}><GateIcon name="key" />Verify</button>
+                  <button type="button" className="quiet" onClick={onClose}>Dismiss</button>
                 </div>
               </>
             )}
           </>
         ) : <p className="muted">{msg || "Starting the challenge..."}</p>}
-        {msg && (challengeId || realOtp) && <p className="field-error" role="alert">{msg}</p>}
-        <p className="muted">Verifying mints a step-up credit with a 5-minute TTL, and the call is retried once. The credit is single-use and amount-bound. {realOtp ? "The code is a real PingOne MFA code, delivered to the device you picked." : "This beat is simulated: the OTP is a labelled demo bypass, never a real PingOne MFA code."}</p>
+        {msg && (challengeId || realOtp) && <p className="field-error errline" role="alert"><GateIcon name="deny" />{msg}</p>}
+        <p className="field-hint">Verifying mints a step-up credit with a 5-minute TTL, and the call is retried once. The credit is single-use and amount-bound. {realOtp ? "The code is a real PingOne MFA code, delivered to the device you picked." : "This beat is simulated: the OTP is a labelled demo bypass, never a real PingOne MFA code."}</p>
       </div>
     </FloatingDialog>
   );
@@ -369,11 +402,11 @@ function PushModal(props) {
     return () => { stop = true; };
   }, [open]);
   if (!open || real === null) return null;
-  if (real) return <MfaModal open amount={props.amount} onIssued={props.onIssued} onVerified={props.onVerified} onClose={props.onClose} method="pingid-push" title="PingID push approval required" />;
+  if (real) return <MfaModal open amount={props.amount} progress={props.progress} onIssued={props.onIssued} onVerified={props.onVerified} onClose={props.onClose} method="pingid-push" title="PingID push approval required" />;
   return <MockPushModal {...props} />;
 }
 
-function MockPushModal({ open, amount, onVerified, onDenied, onClose, onIssued }) {
+function MockPushModal({ open, amount, progress, onVerified, onDenied, onClose, onIssued }) {
   const [challengeId, setChallengeId] = useState(null);
   const [msg, setMsg] = useState(null);
   const [binding, setBinding] = useState(null);
@@ -389,7 +422,7 @@ function MockPushModal({ open, amount, onVerified, onDenied, onClose, onIssued }
       if (stop) return;
       if (r.ok) {
         setChallengeId(r.body.challenge.id); setBinding(r.body.challenge.bindingMessage || null); setFired(true);
-        if (callbacks.current.onIssued) callbacks.current.onIssued({ id: r.body.challenge.id, bindingMessage: r.body.challenge.bindingMessage });
+        if (callbacks.current.onIssued) callbacks.current.onIssued({ id: r.body.challenge.id, bindingMessage: r.body.challenge.bindingMessage, expiresIn: r.body.challenge.expiresInSeconds });
       } else setMsg(r.body.detail || "Could not send the PingID push.");
     }, () => { if (!stop) setMsg("Could not send the PingID push."); });
     return () => { stop = true; };
@@ -418,27 +451,28 @@ function MockPushModal({ open, amount, onVerified, onDenied, onClose, onIssued }
     // The agent's next poll picks the answer up; the dialog stays until then.
   };
   return (
-    <FloatingDialog isOpen placement="right" onClose={onClose} title="PingID push approval required" testId="push-modal"
-      defaultWidth={560} defaultHeight={null} minHeight={240} footer={null}>
+    <FloatingDialog isOpen noBackdrop {...dockProps()} onClose={onClose} title="PingID push approval required" testId="push-modal"
+       defaultHeight={null} minHeight={240} footer={null}>
       <div className="modal__card">
+        {progress}
         <p>The policy requires a PingID push for <strong data-testid="push-amount">${amount}</strong>. A <strong>simulated</strong> push was sent to the in-page mock phone (this standalone beat never calls PingID; the PRIVILEGE scenario's approval push is the real one); the agent is polling for the answer.</p>
         {binding && <p className="muted">Binding message on the push: <code>{binding}</code></p>}
         {challengeId && (
           <div className="phone" data-testid="push-phone" aria-label="The approver's phone (mock)">
             <p className="phone__msg"><strong>PingID (mock phone)</strong> — Are you trying to sign on?</p>
             <div className="modal__actions">
-              <button type="button" data-testid="push-approve" disabled={answered} onClick={() => answer("approved")}>Approve</button>
-              <button type="button" data-testid="push-deny" disabled={answered} onClick={() => answer("denied")}>No, it's not me</button>
+              <button type="button" className="primary" data-testid="push-approve" disabled={answered} onClick={() => answer("approved")}>Approve</button>
+              <button type="button" className="danger" data-testid="push-deny" disabled={answered} onClick={() => answer("denied")}>No, it's not me</button>
             </div>
           </div>
         )}
-        <p data-testid="push-wait" className={msg ? "field-error" : "muted"} role={msg ? "alert" : undefined}>
-          {msg || "Waiting for the answer on the phone..."}
+        <p data-testid="push-wait" className={msg ? "field-error errline" : "muted"} role={msg ? "alert" : undefined}>
+          {msg && <GateIcon name="deny" />}{msg || "Waiting for the answer on the phone..."}
         </p>
         <div className="modal__actions">
-          <button type="button" onClick={onClose}>Dismiss</button>
+          <button type="button" className="quiet" onClick={onClose}>Dismiss</button>
         </div>
-        <p className="muted">Approving mints a single-use, amount-bound credit and the call is retried once. This beat is simulated: the in-page phone stands in for PingID here, while the PRIVILEGE scenario's real approval push goes to the approvers through the tenant. See the PingID setup wizard for your own environment.</p>
+        <p className="field-hint">Approving mints a single-use, amount-bound credit and the call is retried once. This beat is simulated: the in-page phone stands in for PingID here, while the PRIVILEGE scenario's real approval push goes to the approvers through the tenant. See the PingID setup wizard for your own environment.</p>
       </div>
     </FloatingDialog>
   );
@@ -446,7 +480,7 @@ function MockPushModal({ open, amount, onVerified, onDenied, onClose, onIssued }
 
 /** The CIBA beat: the agent's bc-authorize request, the phone panel (the human's own device),
  * and the agent polling. Approving on the phone mints the amount-bound receipt and auto-retries. */
-function CibaModal({ open, amount, onApproved, onDenied, onClose, onIssued }) {
+function CibaModal({ open, amount, progress, onApproved, onDenied, onClose, onIssued }) {
   const [authReqId, setAuthReqId] = useState(null);
   const [binding, setBinding] = useState(null);
   const [msg, setMsg] = useState(null);
@@ -465,7 +499,7 @@ function CibaModal({ open, amount, onApproved, onDenied, onClose, onIssued }) {
       if (!r.ok) { setMsg(r.body.detail || "Could not start the CIBA request."); return; }
       setAuthReqId(r.body.auth_req_id);
       setBinding(r.body.binding_message);
-      if (callbacks.current.onIssued) callbacks.current.onIssued({ id: r.body.auth_req_id, bindingMessage: r.body.binding_message });
+      if (callbacks.current.onIssued) callbacks.current.onIssued({ id: r.body.auth_req_id, bindingMessage: r.body.binding_message, expiresIn: r.body.expires_in });
       // The agent polls (every 2 s); the visitor decides on the phone panel.
       intervalId = setInterval(async () => {
         const p = await pollCiba(r.body.auth_req_id).catch(() => null);
@@ -487,12 +521,13 @@ function CibaModal({ open, amount, onApproved, onDenied, onClose, onIssued }) {
     // The agent's next poll picks it up; the modal stays until then.
   };
   return (
-    <FloatingDialog isOpen placement="right" onClose={onClose} title="CIBA: approval requested out-of-band" testId="ciba-modal"
-      defaultWidth={600} defaultHeight={null} minHeight={260} footer={null}>
+    <FloatingDialog isOpen noBackdrop {...dockProps()} onClose={onClose} title="CIBA: approval requested out-of-band" testId="ciba-modal"
+       defaultHeight={null} minHeight={260} footer={null}>
       <div className="modal__card">
+        {progress}
         <p>The agent has no browser to prompt in. The policy requested decoupled approval for <strong>${amount}</strong> — triggered by the agent context and the sensitivity of the action, not by the amount.</p>
         {authReqId ? (
-          <PhoneDialog isOpen onClose={onClose} title="Your phone — CIBA approval" testId="ciba" singletonKey="ciba-phone">
+          <PhoneDialog isOpen onClose={onClose} title="Your phone — CIBA approval" testId="ciba" singletonKey="ciba-phone" besideDock>
             <p className="phone__app">Banking</p>
             <p className="phone__msg">{visible(binding)}</p>
             <p className="muted">auth_req_id: <code>{visible(authReqId)}</code></p>
@@ -503,9 +538,9 @@ function CibaModal({ open, amount, onApproved, onDenied, onClose, onIssued }) {
             </div>
           </PhoneDialog>
         ) : <p className="muted">{msg || "Requesting approval (bc-authorize)..."}</p>}
-        {msg && authReqId && <p className="field-error" role="alert">{msg}</p>}
-        <p className="muted">The agent polls for the decision. Approving mints a single-use, amount-bound receipt and the call is retried once.</p>
-        <button type="button" className="link" onClick={onClose}>Dismiss</button>
+        {msg && authReqId && <p className="field-error errline" role="alert"><GateIcon name="deny" />{msg}</p>}
+        <p className="field-hint">The agent polls for the decision. Approving mints a single-use, amount-bound receipt and the call is retried once.</p>
+        <div className="modal__actions"><button type="button" className="quiet" onClick={onClose}>Dismiss</button></div>
       </div>
     </FloatingDialog>
   );
@@ -513,7 +548,7 @@ function CibaModal({ open, amount, onApproved, onDenied, onClose, onIssued }) {
 
 /** The Privilege beat: the approver's side of a held call. Shows the request in HITL Requests (mock); Approve makes PingID ask the approver
  * to confirm (a push, or the app's passcode) and only then is the approval issued. Reject needs no PingID. The agent retries with the id. */
-function PrivilegeModal({ open, amount, requestId, onApproved, onRejected, onClose }) {
+function PrivilegeModal({ open, amount, requestId, progress, onApproved, onRejected, onClose }) {
   const [row, setRow] = useState(null);
   const [stage, setStage] = useState("list"); // list | pingid
   const [code, setCode] = useState("");
@@ -534,9 +569,10 @@ function PrivilegeModal({ open, amount, requestId, onApproved, onRejected, onClo
     else setMsg(r.body.detail || "The gateway did not accept that decision.");
   };
   return (
-    <FloatingDialog isOpen placement="right" onClose={onClose} title="Privilege HITL Requests: approval needed" testId="privilege-modal"
-      defaultWidth={620} defaultHeight={null} minHeight={260} footer={null}>
+    <FloatingDialog isOpen noBackdrop {...dockProps()} onClose={onClose} title="Privilege HITL Requests: approval needed" testId="privilege-modal"
+       defaultHeight={null} minHeight={260} footer={null}>
       <div className="modal__card">
+        {progress}
         <p>The Privilege gateway held the agent's <strong>${amount}</strong> transfer (403 <code>pending_approval</code>). In Mock mode you are the approver, in this page's mock of the console's <strong>HITL Requests</strong>; in Real mode the approval is yours in the real Privilege console, confirmed with a real PingID push.</p>
         <table className="tbl" data-testid="privilege-queue">
           <caption>Awaiting a decision</caption>
@@ -545,13 +581,13 @@ function PrivilegeModal({ open, amount, requestId, onApproved, onRejected, onClo
         </table>
         {stage === "list" && (
           <div className="modal__actions">
-            <button type="button" data-testid="privilege-approve" className="primary" disabled={busy} onClick={() => { setMsg(null); setStage("pingid"); }}>Approve</button>
-            <button type="button" data-testid="privilege-reject" disabled={busy} onClick={() => decide({ decision: "reject" }, () => onRejected())}>Reject</button>
-            <button type="button" className="link" onClick={onClose}>Dismiss</button>
+            <button type="button" data-testid="privilege-approve" className="primary withic" disabled={busy} onClick={() => { setMsg(null); setStage("pingid"); }}><GateIcon name="check" />Approve</button>
+            <button type="button" data-testid="privilege-reject" className="danger" disabled={busy} onClick={() => decide({ decision: "reject" }, () => onRejected())}>Reject</button>
+            <button type="button" className="quiet" onClick={onClose}>Dismiss</button>
           </div>
         )}
         {stage === "pingid" && (
-          <PhoneDialog isOpen onClose={() => { setStage("list"); setMsg(null); }} title="PingID — the approver's phone" testId="pingid" singletonKey="pingid-phone">
+          <PhoneDialog isOpen onClose={() => { setStage("list"); setMsg(null); }} title="PingID — the approver's phone" testId="pingid" singletonKey="pingid-phone" besideDock>
             <p className="phone__app">PingID</p>
             <p className="phone__msg">Are you trying to sign on? (approving this request)</p>
             <div className="modal__actions">
@@ -566,8 +602,8 @@ function PrivilegeModal({ open, amount, requestId, onApproved, onRejected, onClo
             </div>
           </PhoneDialog>
         )}
-        {msg && <p className="field-error" role="alert" data-testid="privilege-msg">{msg}</p>}
-        <p className="muted">Approving needs PingID; rejecting does not. The approval covers one transaction, and the agent retries with it inside 90 seconds. A decided request cannot be changed.</p>
+        {msg && <p className="field-error errline" role="alert" data-testid="privilege-msg"><GateIcon name="deny" />{msg}</p>}
+        <p className="field-hint">Approving needs PingID; rejecting does not. The approval covers one transaction, and the agent retries with it inside 90 seconds. A decided request cannot be changed.</p>
       </div>
     </FloatingDialog>
   );
@@ -584,6 +620,8 @@ export default function PolicyGate({ story, vertical = "retail", mode = "mock", 
   const [trail, setTrail] = useState([]); // the arrows the flow diagram has walked
   const [flowGen, setFlowGen] = useState(0); // bumped for each fresh run, so the flow animation starts over even when the new run walks the same arrows
   const [issued, setIssued] = useState({}); // what the human beats minted: { challenge, receipt }
+  const [humanAt, setHumanAt] = useState(null); // when the open request window (push 60 s, CIBA 300 s) ends, epoch ms: the countdown on the Human step
+  const [receiptAt, setReceiptAt] = useState(null); // when the receipt just minted lapses, epoch ms (client clock, the mock's 5-minute default)
   const [pattern, setPattern] = useState(null);
   const [realEx, setRealEx] = useState([]); // Real: the exchanges the shared "What Privilege did" panel shows
   const [realBusy, setRealBusy] = useState(false);
@@ -612,7 +650,7 @@ export default function PolicyGate({ story, vertical = "retail", mode = "mock", 
   useEffect(() => { loadBands(); }, [loadBands, resetSignal]);
 
   // A fresh call starts the flow and the reel over; the retry after a human beat continues them.
-  const showFresh = useCallback((body) => { setFlowGen((g) => g + 1); setObsGen((g) => g + 1); setObsNoRun(false); setObsAfterReset(false); setRun(body); setTrail((t) => nextTrail(t, body, true)); const cid = body.challengeId || body.approval?.instruction_id; setIssued(cid ? { challenge: { id: cid, ...(body.approval ? { approval: body.approval } : {}) } } : {}); }, []);
+  const showFresh = useCallback((body) => { setFlowGen((g) => g + 1); setHumanAt(null); setReceiptAt(null); setObsGen((g) => g + 1); setObsNoRun(false); setObsAfterReset(false); setRun(body); setTrail((t) => nextTrail(t, body, true)); const cid = body.challengeId || body.approval?.instruction_id; setIssued(cid ? { challenge: { id: cid, ...(body.approval ? { approval: body.approval } : {}) } } : {}); }, []);
   const showRetry = useCallback((body) => { setRun(body); setTrail((t) => nextTrail(t, body, false)); }, []);
 
   // Run a shipped scenario: set its bands, then make the call — exactly what the gate measures.
@@ -644,20 +682,22 @@ export default function PolicyGate({ story, vertical = "retail", mode = "mock", 
     } else { setRun(null); setTrail([]); setIssued({}); setObsNoRun(true); setObsAfterReset(false); setFail(`Could not evaluate (${res.body.detail || res.body.error || res.status}).`); }
   }, [story, showFresh, isReal]);
 
-  useEffect(() => { setRun(null); setBeat(null); setTrail([]); setIssued({}); setObsNoRun(false); setObsAfterReset(false); }, [resetSignal]);
+  useEffect(() => { setRun(null); setBeat(null); setTrail([]); setIssued({}); setHumanAt(null); setReceiptAt(null); setObsNoRun(false); setObsAfterReset(false); }, [resetSignal]);
   // No auto-run: the visitor makes the agent call themselves. Switching chips only selects; the
   // run starts on their click. A chip switch clears the previous run instead of starting a new one.
   const lastId = useRef(id);
   useEffect(() => {
     if (lastId.current === id) return;
     lastId.current = id;
-    setRun(null); setBeat(null); setTrail([]); setIssued({}); setObsNoRun(false); setObsAfterReset(false);
+    setRun(null); setBeat(null); setTrail([]); setIssued({}); setHumanAt(null); setReceiptAt(null); setObsNoRun(false); setObsAfterReset(false);
   }, [id]);
 
   const onResult = useCallback((r) => showFresh(r), [showFresh]);
   const onBlocked = useCallback((kind, payload, challengeId) => setBeat({ kind, payload, challengeId }), []);
-  const onIssued = useCallback((challenge) => setIssued((i) => ({ ...i, challenge })), []);
-  const onMinted = useCallback((receipt) => setIssued((i) => ({ ...i, receipt: typeof receipt === "string" ? { id: receipt } : receipt })), []);
+  // `expiresIn` (seconds, from the server) is the request window: it feeds the countdown, not the reel card.
+  const onIssued = useCallback(({ expiresIn, ...challenge }) => { setIssued((i) => ({ ...i, challenge })); if (Number(expiresIn) > 0) setHumanAt(Date.now() + Number(expiresIn) * 1000); }, []);
+  const MOCK_RECEIPT_TTL_MS = 5 * 60 * 1000; // the mock gate's default receipt life; the server reports it only for some beats
+  const onMinted = useCallback((receipt, ttlMs) => { setIssued((i) => ({ ...i, receipt: typeof receipt === "string" ? { id: receipt } : receipt })); setReceiptAt(Date.now() + (ttlMs ?? receipt?.ttlMs ?? MOCK_RECEIPT_TTL_MS)); }, []);
   // After a human beat is satisfied, retry the EXACT call that was blocked — the beat stores
   // the full payload (tool, amount, step_up_method), so the visitor's manual amount is what
   // the human approved and what the retry repeats.
@@ -732,6 +772,21 @@ export default function PolicyGate({ story, vertical = "retail", mode = "mock", 
   }, [heldId, heldExpires, realWait?.stopped]);
 
   const cards = reelCards(run, issued);
+  // The progress of this call (derived, no new flow state). It shows in the approval dock while one is open, and in the Gate result otherwise.
+  const dockOpen = Boolean(beat) && !realActive;
+  // When a dock closes (approved, denied, dismissed) focus would fall to <body>: park it on the Gate result heading, where the outcome is.
+  const hadDock = useRef(false);
+  useEffect(() => {
+    if (hadDock.current && !dockOpen) {
+      const a = document.activeElement;
+      if (!a || a === document.body) document.getElementById("res-h")?.focus({ preventScroll: true });
+    }
+    hadDock.current = dockOpen;
+  }, [dockOpen]);
+  const privilegeExpires = run?.error === "pending_approval" ? Date.parse(run.approval?.expires_at || "") : NaN;
+  const progressModel = gateSteps({ run, beat: dockOpen ? beat : null, issued, realLapsed: Boolean(realWait?.lapsed) });
+  const progressDeadlines = { human: Number.isFinite(privilegeExpires) ? privilegeExpires : humanAt, receipt: receiptAt };
+  const progress = run ? <GateSteps model={progressModel} deadlines={progressDeadlines} /> : null;
   // The phone is off camera: when the retry comes back executed with an approval id, the PingID push was approved on a real
   // phone. A small confirmation modal records the moment (the lab only sees that the approval landed, not who approved).
   const [pushConfirmed, setPushConfirmed] = useState(null); // { id }
@@ -745,33 +800,36 @@ export default function PolicyGate({ story, vertical = "retail", mode = "mock", 
   }, [run?.real, run?.receipt]);
 
   return (
-    <div className="gate-flow">
-      <section className="panel gate-step" aria-labelledby="sc-h" data-testid="step-pick">
-        <h2 id="sc-h"><span className="gate-step__n">1</span> Pick a scenario</h2>
-        <div className="seg" role="group" aria-label="Scenario">
+    <div className="gate-flow" data-docked={dockOpen ? "true" : undefined}>
+      <section className="gstep" aria-labelledby="sc-h" data-testid="step-pick">
+        <h2 id="sc-h"><span className="stepn" aria-hidden="true">1</span>Pick a scenario</h2>
+        <div className="chiprow picks" role="group" aria-label="Scenario">
           {story.scenarios.map((s) => (
             <button key={s.id} type="button" data-scenario={s.id} aria-pressed={s.id === id}
-              className={running && s.id === id ? "running" : undefined}
+              className="pick"
               disabled={running}
-              onClick={() => { setBeat(null); setId(s.id); if (onSelect) onSelect(s.id); runScenario(s.id); }}>{s.title}</button>
+              title={running ? "Busy: the flow is drawing. Picks work again when it lands." : undefined}
+              onClick={() => { setBeat(null); setId(s.id); if (onSelect) onSelect(s.id); runScenario(s.id); }}>
+              <span>{s.title}</span>{running && s.id === id && <span className="chip" data-tone="info">Running</span>}
+            </button>
           ))}
         </div>
         <p className="lesson" data-testid="lesson">{scenario.lesson}</p>
       </section>
 
-      <section className="panel gate-step" aria-labelledby="flow-h" data-testid="step-flow">
-        <h2 id="flow-h"><span className="gate-step__n">2</span> Watch the flow</h2>
-        <LiveFlow pattern={pattern} trail={trail} run={run} resetSignal={resetSignal} runKey={flowGen} />
+      <section className="gstep" aria-labelledby="flow-h" data-testid="step-flow">
+        <h2 id="flow-h"><span className="stepn" aria-hidden="true">2</span>Watch the flow</h2>
+        <LiveFlow pattern={pattern} trail={trail} run={run} resetSignal={resetSignal} runKey={flowGen} running={running} />
       </section>
 
-      <section className="panel gate-step" aria-labelledby="reel-h" data-testid="step-reel">
-        <h2 id="reel-h"><span className="gate-step__n">3</span> Token reel <span className="muted">credentials in the order they appear</span></h2>
+      <section className="gstep" aria-labelledby="reel-h" data-testid="step-reel">
+        <h2 id="reel-h"><span className="stepn" aria-hidden="true">3</span>Token reel <span className="gstep__aside">credentials in the order they appear</span></h2>
         <TokenReel cards={cards} />
       </section>
 
-      <section className="panel gate-step" aria-labelledby="res-h" data-testid="step-result">
-        <h2 id="res-h"><span className="gate-step__n">4</span> Gate result</h2>
-        {fail && <p className="field-error" role="alert">{fail}</p>}
+      <section className="gstep" aria-labelledby="res-h" data-testid="step-result">
+        <h2 id="res-h" tabIndex={-1}><span className="stepn" aria-hidden="true">4</span>Gate result</h2>
+        {fail && <p className="field-error errline" role="alert"><GateIcon name="deny" />{fail}</p>}
         {realActive && (
           <div className="panel panel--real" data-testid="real-panel">
             <h3>Real: your Privilege gateway <span className="tag tag--warn">REAL</span></h3>
@@ -815,7 +873,7 @@ export default function PolicyGate({ story, vertical = "retail", mode = "mock", 
                 <button type="button" data-testid="real-retry" disabled={realBusy || !approvalInput.trim()} onClick={() => realCall(approvalInput.trim())}>I approved it: retry with this id</button>
               </>
             )}
-            {realMsg && <p className="field-error" role="alert" data-testid="real-msg">{realMsg}</p>}
+            {realMsg && <p className="field-error errline" role="alert" data-testid="real-msg"><GateIcon name="deny" />{realMsg}</p>}
             {pushConfirmed && (
               <FloatingDialog isOpen placement="right" onClose={() => setPushConfirmed(null)}
                 title="PingID push approved" testId="pingid-confirmed-modal" defaultWidth={520} defaultHeight={null} minHeight={200} footer={null}>
@@ -833,7 +891,8 @@ export default function PolicyGate({ story, vertical = "retail", mode = "mock", 
             )}
           </div>
         )}
-        <Verdict run={run} />
+        {!dockOpen && progress}
+        <Verdict run={run} running={running} />
         {realActive
           ? (realEx.length ? <GatewayTrace exchanges={realEx} source="real" hot={["error"]} basisNote="This is your real gateway. A real gateway reports a status and a body, not a per-check breakdown: each decision below is observed in the response or inferred from the outcome, and the PingID step is never reported." /> : <p className="muted" data-testid="real-empty">Nothing has been sent yet. Press "Send the real call".</p>)
           : run && <Hops hops={run.hops} traceId={run.traceId} />}
@@ -843,7 +902,7 @@ export default function PolicyGate({ story, vertical = "retail", mode = "mock", 
         <RunObs mode={mode} hasRun={realActive ? realEx.length > 0 : Boolean(run)} noRun={obsNoRun} afterReset={obsAfterReset} simulatedInReal={mode === "real" && !realActive} gen={obsGen} beat={beat} />
       </div>
 
-      <details className="panel gate-more" data-testid="step-try">
+      <details className="more gate-more" data-testid="step-try">
         <summary>Try your own call, or change the bands</summary>
         <div className="gate">
           {bands && <BandsEditor current={bands} onSaved={(b) => { setBandsState(b); if (!beat) runScenario(id, { applyBands: false }); }} />}
@@ -853,7 +912,7 @@ export default function PolicyGate({ story, vertical = "retail", mode = "mock", 
         </div>
       </details>
 
-      <details className="panel gate-more" data-testid="step-pingid">
+      <details className="more gate-more" data-testid="step-pingid">
         <summary>PingID for real: configure a user who does not have PingID yet</summary>
         {realActive
           ? <p className="muted">In Real mode the PRIVILEGE scenario's approval push is the tenant's own — no mock here. If a user does not have PingID yet, walk the measured enrolment chain in your PingOne environment.</p>
@@ -862,27 +921,27 @@ export default function PolicyGate({ story, vertical = "retail", mode = "mock", 
       </details>
       <PingIdSetup open={pingidOpen} onClose={() => setPingidOpen(false)} resetSignal={resetSignal} />
 
-      <ConsentModal open={beat?.kind === "hitl"} amount={beat?.payload?.amount} challengeId={beat?.challengeId}
+      <ConsentModal open={beat?.kind === "hitl"} amount={beat?.payload?.amount} challengeId={beat?.challengeId} progress={progress}
         onApproved={(receipt) => { onMinted(receipt); setBeat(null); retrySame(); }}
         onDenied={() => { setBeat(null); setRun((r) => r && { ...r, error: "consent_denied", detail: "The human denied the request; the transfer stays paused." }); }}
         onClose={() => setBeat(null)} />
-      <PrivilegeModal open={beat?.kind === "privilege" && !realActive} amount={beat?.payload?.amount} requestId={beat?.challengeId}
-        onApproved={(a) => { onMinted({ id: a.id, method: a.method }); setBeat(null); retrySame({ approvalId: a.id }); }}
+      <PrivilegeModal open={beat?.kind === "privilege" && !realActive} amount={beat?.payload?.amount} requestId={beat?.challengeId} progress={progress}
+        onApproved={(a) => { onMinted({ id: a.id, method: a.method }, 90000); setBeat(null); retrySame({ approvalId: a.id }); }}
         onRejected={() => { setBeat(null); setRun((r) => r && { ...r, error: "approval_rejected", detail: "The approver rejected the request; nothing ran and no approval was issued." }); }}
         onClose={() => setBeat(null)} />
-      <MfaModal open={beat?.kind === "mfa" && beat?.payload?.step_up_method !== "pingid-push"} amount={beat?.payload?.amount} onIssued={onIssued}
+      <MfaModal open={beat?.kind === "mfa" && beat?.payload?.step_up_method !== "pingid-push"} amount={beat?.payload?.amount} onIssued={onIssued} progress={progress}
         onVerified={(receipt) => { onMinted(receipt); setBeat(null); retrySame(); }}
         onClose={() => setBeat(null)} />
-      <PushModal open={beat?.kind === "mfa" && beat?.payload?.step_up_method === "pingid-push" && !realActive} amount={beat?.payload?.amount} onIssued={onIssued}
+      <PushModal open={beat?.kind === "mfa" && beat?.payload?.step_up_method === "pingid-push" && !realActive} amount={beat?.payload?.amount} onIssued={onIssued} progress={progress}
         onVerified={(receipt) => { onMinted(receipt); setBeat(null); retrySame(); }}
         onDenied={() => { setBeat(null); setRun((r) => r && { ...r, error: "push_denied", detail: "The push was denied on the phone; the transfer stays paused." }); }}
         onClose={() => setBeat(null)} />
-      <CibaModal open={beat?.kind === "ciba"} amount={beat?.payload?.amount} onIssued={onIssued}
+      <CibaModal open={beat?.kind === "ciba"} amount={beat?.payload?.amount} onIssued={onIssued} progress={progress}
         onApproved={(receiptId) => { onMinted(receiptId); setBeat(null); retrySame(); }}
         onDenied={() => { setBeat(null); setRun((r) => r && { ...r, error: "ciba_denied", detail: "The user denied out-of-band; the transfer stays paused." }); }}
         onClose={() => setBeat(null)} />
 
-      <details className="panel gate-more" data-testid="step-evidence">
+      <details className="more gate-more" data-testid="step-evidence">
         <summary>Scenario (decoded) and what we know, and how well</summary>
         <p className="tag tag--warn">{story.tokenLabel}</p>
         <Json value={{ bands: scenario.bands, call: scenario.call, declaredStepUp: scenario.declaredStepUp, expected: scenario.expected }} label="Scenario input" testId="scenario-prefs" hot={["expected", "amount", "declaredStepUp"]} />
