@@ -299,7 +299,7 @@ def main():
                 show_slide(SLIDES["sample_note"], extra=2.0, name="sample_note", cap=16.0)
             # No opening title card (owner, 2026-11-28): the film starts straight on the lab page.
             page.evaluate("() => window.__cm.clear()")
-            page.goto(APP + "/"); page.wait_for_selector("[data-testid=mode-badge]"); page.wait_for_timeout(1200)
+            page.goto(APP + "/#gate"); page.wait_for_selector("[data-testid=mode-badge]"); page.wait_for_selector("[data-testid=step-pick]"); page.wait_for_timeout(1200)
             badge = page.inner_text("[data-testid=mode-badge]").strip()
             banner = page.inner_text("[data-testid=banner]").strip()
             log("mode badge:", badge, "| banner:", banner[:120])
