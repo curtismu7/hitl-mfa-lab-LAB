@@ -112,10 +112,17 @@ export function createPrivilegeReal({ env = process.env, fetchImpl = (...a) => g
   const cfgView = () => { const c = realConfigFrom(env); return c.ok ? { ok: true, host: c.host, origin: c.origin, tool: c.tool, url: `${c.origin}${new URL(c.url).pathname}` } : { ok: false, problem: c.problem }; };
   return {
     configView: cfgView,
-    /** One real call. `approvalId` makes it the retry. Never throws the key; throws RealError for refusals the route maps to JSON. */
-    async call({ approvalId = null } = {}) {
+    /** One real call. `approvalId` makes it the retry. `tool` must match the configured tool; `args` replaces HMLAB_REAL_ARGS for this call.
+     * Never throws the key; throws RealError for refusals the route maps to JSON. */
+    async call({ approvalId = null, tool = null, args = null } = {}) {
       const cfg = realConfigFrom(env);
       if (!cfg.ok) throw new RealError('real_not_configured', cfg.problem, 409);
+      if (tool !== null && tool !== cfg.tool) throw new RealError('bad_tool', `this door is configured for tool ${cfg.tool}, not ${String(tool).slice(0, 64)}`, 409);
+      let callArgs = cfg.args;
+      if (args !== null && args !== undefined) {
+        if (args === null || typeof args !== 'object' || Array.isArray(args)) throw new RealError('bad_args', 'args must be a JSON object', 400);
+        callArgs = args;
+      }
       if (approvalId !== null && !(typeof approvalId === 'string' && APPROVAL_RE.test(approvalId))) throw new RealError('bad_approval_id', 'the approval id must be 1-64 letters, digits or _ . : -', 400);
       if (inFlight) throw new RealError('busy', 'a real call is already in flight', 429);
       inFlight = true; // everything after this is inside the try below, so the flag always resets
@@ -137,7 +144,7 @@ export function createPrivilegeReal({ env = process.env, fetchImpl = (...a) => g
         tp = formatTraceparent(trace.traceId, trace.span());
         shownUrl = `${cfg.origin}${new URL(cfg.url).pathname}`;
         authorization = bearerForDisplay('kept-on-server', () => key);
-        rpc = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: cfg.tool, arguments: cfg.args } };
+        rpc = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: cfg.tool, arguments: callArgs } };
         {
           const init = await send('initialize', { jsonrpc: '2.0', id: 0, method: 'initialize', params: { protocolVersion: PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: 'hitl-mfa-lab', version: '0.1.0' } } });
           setup.push({ label: 'initialize', status: init.status });

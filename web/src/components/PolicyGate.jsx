@@ -594,8 +594,9 @@ export default function PolicyGate({ story, vertical = "retail", mode = "mock", 
   const [obsGen, setObsGen] = useState(0); // rule 27: bumped when a new run starts, so the panel never shows the previous run's record as the new one
   const [obsNoRun, setObsNoRun] = useState(false); // the last attempt began no run (the server refused it before any decision)
   const [obsAfterReset, setObsAfterReset] = useState(false); // a real reply came back after Reset: the server wrote it to stdout only
-  // Real mode (owner-run) makes ONE scenario real: the PRIVILEGE hold. Every other scenario stays simulated.
-  const isReal = useCallback((sid) => mode === "real" && sid === "privilege-pingid", [mode]);
+  // Real mode (owner-run) makes EVERY scenario real: each chip's call goes to the configured door with its real amount.
+  // The human beats (OTP, push, CIBA, consent receipts) stay simulated in every mode and are labelled as such.
+  const isReal = useCallback((sid) => mode === "real", [mode]);
   const [pingidOpen, setPingidOpen] = useState(false);
   const scenario = story.scenarios.find((s) => s.id === id) || story.scenarios[0];
 
@@ -677,9 +678,9 @@ export default function PolicyGate({ story, vertical = "retail", mode = "mock", 
   useEffect(() => { if (realActive && run?.real && run?.error === "pending_approval") setApprovalInput(run.approval?.instruction_id || ""); }, [realActive, run]);
   // One real call. approvalId makes it the retry the owner sends after approving in their own console.
   // quiet = an automatic retry while the hold is pending: a still-held answer only counts the try (no new trace row, no message).
-  const realCall = async (approvalId = null, { quiet = false } = {}) => {
+  const realCall = async (approvalId = null, { quiet = false, tool, amount } = {}) => {
     if (!quiet) { setRealBusy(true); setRealMsg(null); }
-    const r = await callRealPrivilege(approvalId).catch(() => ({ ok: false, status: 0, body: {} }));
+    const r = await callRealPrivilege(approvalId, { tool, amount }).catch(() => ({ ok: false, status: 0, body: {} }));
     if (!quiet) setRealBusy(false);
     const title = approvalId ? `tools/call retried with ${approvalId}` : "tools/call";
     if (quiet && r.ok && r.body.outcome === "held") { setRealWait((w) => ({ ...(w || {}), tries: ((w && w.tries) || 0) + 1 })); if (r.body.trace) setRealEx((e) => { const next = [...e]; if (next.length) next[next.length - 1] = { ...next[next.length - 1], tries: (((next[next.length - 1] || {}).tries) || 0) + 1 }; return next; }); return; }
@@ -705,6 +706,9 @@ export default function PolicyGate({ story, vertical = "retail", mode = "mock", 
   };
   const realCallRef = useRef(realCall);
   realCallRef.current = realCall;
+  // The call this workspace's real run is retrying: set by the first "Send the real call", so the auto-retry loop and the
+  // manual retry repeat exactly the same call (same tool, same amount) while the hold is pending.
+  const [realCallCtx, setRealCallCtx] = useState(null);
   // Real: once the gateway holds the call, PRIVILEGE sends the PingID push to the approvers (tenant MFA on). The lab never talks to PingID: it
   // retries the same call with the instruction id every few seconds (a still-held call answers the same hold) until it runs, is refused or lapses.
   const heldId = realActive && run?.real && run?.error === "pending_approval" ? run.approval?.instruction_id || null : null;
@@ -718,6 +722,7 @@ export default function PolicyGate({ story, vertical = "retail", mode = "mock", 
     if (!heldId) { pushPhoneSeen.current = null; setPushPhoneOpen(false); }
   }, [heldId]);
   useEffect(() => { setRealWait(null); }, [heldId]);
+  useEffect(() => { if (!heldId) setRealCallCtx(null); }, [heldId]);
   useEffect(() => {
     if (!heldId || realWait?.stopped) return undefined;
     const lapse = Date.parse(heldExpires || "");
@@ -726,7 +731,7 @@ export default function PolicyGate({ story, vertical = "retail", mode = "mock", 
       if (busy) return;
       if (Number.isFinite(lapse) && Date.now() > lapse) { setRealWait((w) => ({ ...(w || {}), stopped: true, lapsed: true })); return; }
       busy = true;
-      try { await realCallRef.current(heldId, { quiet: true }); } finally { busy = false; }
+      try { await realCallRef.current(heldId, { quiet: true, ...(realCallCtx || {}) }); } finally { busy = false; }
     }, 3000);
     return () => clearInterval(timer);
   }, [heldId, heldExpires, realWait?.stopped]);
@@ -777,7 +782,7 @@ export default function PolicyGate({ story, vertical = "retail", mode = "mock", 
             <h3>Real: your Privilege gateway <span className="tag tag--warn">REAL</span></h3>
             <p className="muted">
               {realCfg?.ok ? <>Door <code>{realCfg.host}</code>, tool <code>{realCfg.tool}</code>. </> : null}
-              The call below really goes to your gateway with your agent key (kept on the server, never shown here). The approval is Privilege's and yours: Privilege sends the PingID push to the approvers' phones, you approve there, and this lab never talks to PingID. It only sends the call, waits, and retries; what it shows of the approval it observes or infers.
+              Every scenario now runs its call for real: this scenario's call ({scenario.call.tool}, ${scenario.call.amount}) really goes to your gateway with your agent key (kept on the server, never shown here), and the gateway's own policy decides — hold, refuse or run. The human beats this lab shows besides the call (the OTP screen, the mock phone, the consent and CIBA panels) stay simulated in every mode and are labelled. The approval is Privilege's and yours: Privilege sends the PingID push to the approvers' phones, you approve there, and this lab never talks to PingID. It only sends the call, waits, and retries; what it shows of the approval it observes or infers.
             </p>
             <h4>PingID through Privilege (the real path)</h4>
             <p className="muted">Privilege itself asks PingID; this lab only sends the call and waits. Check these in your Privilege console first:</p>
@@ -788,7 +793,9 @@ export default function PolicyGate({ story, vertical = "retail", mode = "mock", 
             </ol>
             <p className="muted">Then press <strong>Send the real call</strong>. Expect a hold (<code>pending_approval</code> with an instruction id). Privilege then sends the PingID push to the approvers' phones: approve it there. The lab retries by itself every 3 seconds until the call runs, is refused or the hold lapses. If no push arrives (tenant MFA off), approve in <strong>HITL Requests</strong>; the retry still picks it up.</p>
             {/* ui-pattern: allow P9 only shown while the scenario is Real, when the mock AgentCall (the other primary) is not rendered */}
-            <button type="button" className="primary" data-testid="real-call" disabled={realBusy} onClick={() => realCall(null)}>Send the real call</button>
+            <button type="button" className="primary" data-testid="real-call" disabled={realBusy} onClick={() => { setRealCallCtx({ tool: realCfg?.tool, amount: scenario.call.amount }); realCall(null, { tool: realCfg?.tool, amount: scenario.call.amount }); }}>
+              Send the real call{scenario.call.amount !== undefined ? ` (${scenario.call.tool}, $${scenario.call.amount})` : ""}
+            </button>
             {heldId && !realWait?.lapsed && !realWait?.stopped && pushPhoneOpen && (
               <PhoneDialog isOpen onClose={() => setPushPhoneOpen(false)} title="PingID — the approver's phone (illustrative)" testId="real-push-phone" singletonKey="real-push-phone">
                 <p className="phone__app">PingID</p>
@@ -812,7 +819,7 @@ export default function PolicyGate({ story, vertical = "retail", mode = "mock", 
               <>
                 <label htmlFor="real-approval">Approval id to retry with (UNVERIFIED that it equals the instruction id: edit it if your console shows another)</label>
                 <input id="real-approval" type="text" maxLength={64} value={approvalInput} onChange={(e) => setApprovalInput(e.target.value)} data-testid="real-approval" />
-                <button type="button" data-testid="real-retry" disabled={realBusy || !approvalInput.trim()} onClick={() => realCall(approvalInput.trim())}>I approved it: retry with this id</button>
+                <button type="button" data-testid="real-retry" disabled={realBusy || !approvalInput.trim()} onClick={() => realCall(approvalInput.trim(), realCallCtx || { tool: realCfg?.tool, amount: scenario.call.amount })}>I approved it: retry with this id</button>
               </>
             )}
             {realMsg && <p className="field-error" role="alert" data-testid="real-msg">{realMsg}</p>}
@@ -848,7 +855,7 @@ export default function PolicyGate({ story, vertical = "retail", mode = "mock", 
         <div className="gate">
           {bands && <BandsEditor current={bands} onSaved={(b) => { setBandsState(b); if (!beat) runScenario(id, { applyBands: false }); }} />}
           {realActive
-            ? <p className="muted panel" data-testid="try-disabled">Not available while this scenario is Real: a call from here would run the simulated gate, not your gateway. Pick another scenario, or switch the header toggle to Mock.</p>
+            ? <p className="muted panel" data-testid="try-disabled">Not available in Real mode: every scenario's call goes to your gateway, so a call from here is unnecessary and would bypass the real answer. Use the real call button above, or switch the header toggle to Mock.</p>
             : <AgentCall tools={story.tools} onResult={onResult} onBlocked={onBlocked} onRunning={setRunning} onNoRun={() => setObsNoRun(true)} running={running} />}
         </div>
       </details>

@@ -536,9 +536,8 @@ describe("Real mode (owner-run)", () => {
     await realReady();
     await waitFor(() => expect(screen.getByTestId("mode-modal")).toHaveAttribute("data-mode", "real"));
     expect(screen.getByTestId("mode-modal")).toHaveTextContent(/REAL/);
-    expect(screen.getByTestId("mode-modal")).toHaveTextContent(/Only the PRIVILEGE scenario is real: it sends a real tools\/call/);
-    expect(screen.getByTestId("mode-modal")).toHaveTextContent(/Every other scenario stays simulated/);
-    expect(screen.getByTestId("mode-modal")).toHaveTextContent(/in-page mock phone stays simulated/);
+    expect(screen.getByTestId("mode-modal")).toHaveTextContent(/Every scenario is real in Real mode/);
+    expect(screen.getByTestId("mode-modal")).toHaveTextContent(/stay simulated/);
     expect(screen.queryByTestId("banner")).toBeNull();
     expect(screen.getByTestId("real-empty")).toBeInTheDocument();
     expect(calls.some((c) => c.url === "/api/transfer" && JSON.parse(c.opts.body).step_up_method === "privilege")).toBe(false);
@@ -552,7 +551,7 @@ describe("Real mode (owner-run)", () => {
     expect(screen.getByTestId("reel-challenge-state")).toHaveTextContent("pending_approval (observed)");
     expect(screen.getByTestId("real-approval").value).toBe("ins_real1");
     expect(screen.getByText(/What Privilege did/i)).toBeInTheDocument();
-    expect(JSON.parse(calls.filter((c) => c.url === "/api/privilege/real/call")[0].opts.body)).toEqual({});
+    expect(JSON.parse(calls.filter((c) => c.url === "/api/privilege/real/call")[0].opts.body)).toEqual({ tool: "IndexMappingTool", amount: 150 });
   }, 15000);
   it("when the retry executes, a modal confirms the PingID push was approved on the phone (the phone is off camera)", async () => {
     await realReady();
@@ -580,7 +579,7 @@ describe("Real mode (owner-run)", () => {
     await userEvent.click(screen.getByTestId("real-call"));
     await userEvent.click(await screen.findByTestId("real-retry"));
     await waitFor(() => expect(screen.getByTestId("flow-now")).toHaveTextContent(/lab can only infer/));
-    expect(JSON.parse(calls.filter((c) => c.url === "/api/privilege/real/call").at(-1).opts.body)).toEqual({ approvalId: "ins_real1" });
+    expect(JSON.parse(calls.filter((c) => c.url === "/api/privilege/real/call").at(-1).opts.body)).toEqual({ approvalId: "ins_real1", tool: "IndexMappingTool", amount: 150 });
     expect(screen.getByTestId("reel-pingid-state")).toHaveTextContent("approver confirmed (inferred)");
     expect(screen.getByTestId("reel-receipt-state")).toHaveTextContent("used on retry");
   }, 15000);
@@ -606,7 +605,7 @@ describe("Real mode (owner-run)", () => {
     await userEvent.click(screen.getByTestId("real-call"));
     expect(await screen.findByTestId("real-waiting")).toHaveTextContent(/Privilege has sent the PingID push to the approvers/);
     await waitFor(() => expect(screen.getByTestId("reel-receipt-state")).toHaveTextContent("used on retry"), { timeout: 9000 });
-    expect(JSON.parse(calls.filter((c) => c.url === "/api/privilege/real/call").at(-1).opts.body)).toEqual({ approvalId: "ins_real1" });
+    expect(JSON.parse(calls.filter((c) => c.url === "/api/privilege/real/call").at(-1).opts.body)).toEqual({ approvalId: "ins_real1", tool: "IndexMappingTool", amount: 150 });
     expect(screen.queryByTestId("real-waiting")).toBeNull();
   }, 20000);
   it("while the gateway still answers the same hold, the lab keeps waiting and counts the tries; Stop waiting ends it", async () => {
@@ -627,12 +626,12 @@ describe("Real mode (owner-run)", () => {
     expect(screen.getByTestId("try-disabled")).toBeInTheDocument();
     expect(screen.queryByTestId("call-run")).toBeNull();
   }, 15000);
-  it("the other scenarios stay simulated in Real mode", async () => {
+  it("in Real mode every scenario's call carries its tool and amount", async () => {
     await realReady();
     await userEvent.click(screen.getByText("HITL: $300 needs human consent"));
-    // The click runs the scenario (mock flow) and the consent beat opens; the Real panel is gone.
-    await waitFor(() => expect(screen.queryByTestId("real-panel")).toBeNull());
-    await waitFor(() => expect(screen.getByTestId("consent-modal")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTestId("real-call")).toHaveTextContent(/\$300/));
+    await userEvent.click(screen.getByTestId("real-call"));
+    expect(JSON.parse(calls.filter((c) => c.url === "/api/privilege/real/call").at(-1).opts.body)).toEqual({ tool: "IndexMappingTool", amount: 300 });
   }, 15000);
 });
 
@@ -673,13 +672,11 @@ describe("run observability (rule 27) on the Transfer gate tab", () => {
     expect(screen.queryByTestId("ro-table")).toBeNull();
   }, 20000);
 
-  it("Real: a simulated scenario says it is simulated even in Real and asks for nothing; the real scenario reads the Real record, tagged response, and the lab says it has no logs to re-read", async () => {
+  it("Real: before a run the panel is empty and asks for nothing; the real call reads the Real record, tagged response, and the lab says it has no logs to re-read", async () => {
     override.runObs = () => ({ ok: true, status: 200, json: async () => ROWS("real", "response") });
     await realReady();
-    expect(await screen.findByTestId("ro-simulated-in-real")).toBeInTheDocument();
-    expect(reads().length).toBe(0);
-    await userEvent.click(screen.getByText("PRIVILEGE: $150 held for PingID approval"));
     expect(screen.getByTestId("ro-empty")).toBeInTheDocument();
+    expect(reads().length).toBe(0);
     await userEvent.click(screen.getByTestId("real-call"));
     expect(await screen.findByTestId("ro-table")).toBeInTheDocument();
     expect(document.querySelector('tr[data-origin="response"]')).toBeTruthy();
