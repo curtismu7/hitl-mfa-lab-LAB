@@ -34,6 +34,7 @@ export function amountAt(bands, pos) {
 
 export function positionOf(bands, amount) {
   const b = bandOf(bands, amount);
+  if (b.hi === b.lo) return bands.indexOf(b) * SEG; // a zero-width band (MFA edge == ceiling) has no inside to measure
   return Math.round(bands.indexOf(b) * SEG + (SEG * (amount - b.lo)) / (b.hi - b.lo));
 }
 

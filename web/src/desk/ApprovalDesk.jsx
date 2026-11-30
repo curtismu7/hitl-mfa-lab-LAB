@@ -80,10 +80,12 @@ export default function ApprovalDesk({ mode = "mock", resetSignal = 0 }) {
   const [now, setNow] = useState(Date.now());
   const panelRef = useRef(null);
   const firstRun = useRef(true);
+  const gen = useRef(0); // bumped by reset, so an answer that comes back after "Start over" is ignored
+  const [pos, setPos] = useState(null); // the slider's own position; null = derive it from the amount (a preset or the first load)
   const [log, setLog] = useState([{ t: clock(), tone: "muted", text: "Ready. Pick an amount and send the agent's request." }]);
 
   const add = useCallback((tone, text) => setLog((l) => [{ t: clock(), tone, text }, ...l].slice(0, 40)), []);
-  const reset = useCallback(() => { setPhase("draft"); setReq(null); setReceipt(null); setWhy(""); setError(""); setOtp(""); }, []);
+  const reset = useCallback(() => { gen.current += 1; setBusy(false); setPos(null); setPhase("draft"); setReq(null); setReceipt(null); setWhy(""); setError(""); setOtp(""); }, []);
 
   useEffect(() => {
     getPolicy().then((p) => { const b = bandsFrom(p.bands); setBands(b); setAmount((a) => a ?? Math.round((b[1].lo + b[1].hi) / 2 / 5) * 5); }, (e) => setLoadError(e.message));
@@ -94,7 +96,8 @@ export default function ApprovalDesk({ mode = "mock", resetSignal = 0 }) {
     if (firstRun.current) { firstRun.current = false; return; }
     if (phase !== "draft") panelRef.current?.focus();
   }, [phase, receipt?.id, receipt?.used]);
-  useEffect(() => { const id = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(id); }, []);
+  const ticking = phase === "granted" && !!receipt && !receipt.used;
+  useEffect(() => { if (!ticking) return undefined; setNow(Date.now()); const id = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(id); }, [ticking]);
 
   if (loadError) return <Card className="desk p-5">Could not load the policy bands ({loadError}). Is the lab server running?</Card>;
   if (!bands || amount === null) return <div className="desk text-muted-foreground">Loading policy…</div>;
@@ -116,10 +119,11 @@ export default function ApprovalDesk({ mode = "mock", resetSignal = 0 }) {
 
   // One call through the transfer gate. `blockedWhy` is the sentence to show if a retry is sent back to a person.
   async function call(amt, { retry = false, blockedWhy = "" } = {}) {
-    setBusy(true); setError("");
+    const g = gen.current; setBusy(true); setError("");
     try {
       add("muted", `Agent calls create_transfer for ${fmt(amt)}${retry ? " (retry with its receipt)" : ""}.`);
       const res = await runTool({ tool: "create_transfer", amount: amt, ...(method !== "amount" ? { step_up_method: method } : {}) }, { retry }).catch(() => GONE);
+      if (g !== gen.current) return;
       const b = res.body || {};
       if (res.status === 0) { setError("The lab server did not answer."); return; }
       if (res.status === 200 && b.decision === "PERMIT") {
@@ -136,18 +140,21 @@ export default function ApprovalDesk({ mode = "mock", resetSignal = 0 }) {
         if (blockedWhy) add("consent", blockedWhy);
       } else if (res.status === 428 && b.error === "ciba_required") {
         const c = await bcAuthorize({ amount: amt }).catch(() => GONE);
+        if (g !== gen.current) return;
         if (!c.body?.auth_req_id) { setError("Could not start the CIBA request."); return; }
         setReq({ amount: amt, gate: "ciba", challengeId: c.body.auth_req_id, binding: c.body.binding_message }); setReceipt(null); setWhy(blockedWhy); setPhase("pending");
         add("mfa", `CIBA: ${b.reason} Call held; the approval request went to the phone.`);
         if (blockedWhy) add("mfa", blockedWhy);
       } else if (res.status === 428 && b.error === "mcp_step_up_required" && b.step_up_method === "pingid-push") {
         const c = await startPush({ amount: amt }).catch(() => GONE);
+        if (g !== gen.current) return;
         if (!c.body?.challenge?.id) { setError("Could not send the PingID push."); return; }
         setReq({ amount: amt, gate: "push", challengeId: c.body.challenge.id, binding: c.body.challenge.bindingMessage }); setReceipt(null); setWhy(blockedWhy); setPhase("pending");
         add("mfa", `PUSH: ${b.reason} Call held; a push went to the phone.`);
         if (blockedWhy) add("mfa", blockedWhy);
       } else if (res.status === 428 && b.error === "mcp_step_up_required") {
         const c = await startMfa({ amount: amt }).catch(() => GONE);
+        if (g !== gen.current) return;
         if (!c.body?.challenge?.id) { setError("Could not open the MFA challenge."); return; }
         setReq({ amount: amt, gate: "mfa", challengeId: c.body.challenge.id }); setReceipt(null); setWhy(blockedWhy); setOtp(""); setPhase("pending");
         add("mfa", `STEP_UP: ${b.reason} Call held.`);
@@ -158,43 +165,49 @@ export default function ApprovalDesk({ mode = "mock", resetSignal = 0 }) {
 
   // The approver's yes. Consent and MFA mint the receipt in the answer; a push mints it on the agent's next poll; CIBA mints it on approve.
   async function approve() {
-    setBusy(true); setError("");
+    const g = gen.current; setBusy(true); setError("");
     try {
       let id = null;
       if (req.gate === "push") {
         const a = await respondPush(req.challengeId, "approved").catch(() => GONE);
+        if (g !== gen.current) return;
         if (!a.ok) { setError(a.body?.detail || "The push could not be answered."); if (a.status === 409) { setPhase("lapsed"); add("deny", a.body?.detail || "The push is no longer open."); } return; }
         const p = await pollPush(req.challengeId).catch(() => null);
+        if (g !== gen.current) return;
         id = p?.status === "verified" ? p.receipt?.id : null;
       } else if (req.gate === "ciba") {
         const a = await respondCiba({ authReqId: req.challengeId, decision: "approved" }).catch(() => GONE);
+        if (g !== gen.current) return;
         if (a.body?.status === "expired") { setPhase("lapsed"); add("deny", "The CIBA request expired before it was approved."); return; }
         id = a.body?.status === "approved" ? a.body.receiptId : null;
       } else {
         const r = req.gate === "mfa"
           ? await verifyMfa({ challengeId: req.challengeId, otp }).catch(() => GONE)
           : await respondConsent({ challengeId: req.challengeId, decision: "approved" }).catch(() => GONE);
+        if (g !== gen.current) return;
         if (!r.ok) { setError(r.body?.detail || "The approval was not accepted."); return; }
         id = r.body?.receipt?.id;
       }
       if (!id) { setError("The approval was not accepted."); return; }
-      setReceipt({ id, amount: req.amount, issuedAt: Date.now(), used: false });
+      const t = Date.now(); setNow(t); setReceipt({ id, amount: req.amount, issuedAt: t, used: false });
       setPhase("granted"); setWhy("");
       add("permit", `Approver approved ${fmt(req.amount)}. Receipt ${id} issued, good for one use, 5 minutes.`);
     } finally { setBusy(false); }
   }
 
   async function refuse() {
+    const g = gen.current; setError("");
     if (req.gate === "consent") await respondConsent({ challengeId: req.challengeId, decision: "denied" }).catch(() => GONE);
     if (req.gate === "push") await respondPush(req.challengeId, "denied").catch(() => GONE);
     if (req.gate === "ciba") await respondCiba({ authReqId: req.challengeId, decision: "denied" }).catch(() => GONE);
+    if (g !== gen.current) return;
     setPhase("refused"); add("deny", `Approver denied ${fmt(req.amount)}. The agent gets a refusal.`);
   }
 
   // Demo knob (the lab's own): retire a pending CIBA request now instead of waiting out its five minutes.
   async function lapse() {
-    setBusy(true);
-    try { await expireCiba(req.challengeId).catch(() => GONE); setPhase("lapsed"); add("deny", "The CIBA request expired with no answer. The agent's call stays held."); } finally { setBusy(false); }
+    const g = gen.current; setBusy(true); setError("");
+    try { await expireCiba(req.challengeId).catch(() => GONE); if (g !== gen.current) return; setPhase("lapsed"); add("deny", "The CIBA request expired with no answer. The agent's call stays held."); } finally { setBusy(false); }
   }
 
   function execute(raise = 0) {
@@ -238,8 +251,8 @@ export default function ApprovalDesk({ mode = "mock", resetSignal = 0 }) {
                 <div className="grid h-full grid-cols-4" aria-hidden="true">
                   {bands.map((b) => <div key={b.id} className={cn("border-r border-border last:border-r-0", b.id === band.id && BOX[b.id].split(" ")[1])} />)}
                 </div>
-                <Slider className="absolute inset-0 h-full" trackClassName="bg-transparent" thumbClassName="h-9 w-1.5 rounded-sm border-0 shadow-[0_0_0_3px_var(--color-card)]" min={0} max={SLIDER_MAX} step={1} value={[positionOf(bands, amount)]} disabled={locked}
-                  onValueChange={([p]) => setAmount(amountAt(bands, p))} thumbProps={{ "aria-label": "Transfer amount", "aria-valuetext": fmt(amount) }} />
+                <Slider className="absolute inset-0 h-full" trackClassName="bg-transparent" thumbClassName="h-9 w-1.5 rounded-sm border-0 shadow-[0_0_0_3px_var(--color-card)]" min={0} max={SLIDER_MAX} step={1} value={[pos ?? positionOf(bands, amount)]} disabled={locked}
+                  onValueChange={([p]) => { setPos(p); setAmount(amountAt(bands, p)); }} thumbProps={{ "aria-label": "Transfer amount", "aria-valuetext": fmt(amount) }} />
               </div>
               <div className="mt-1.5 grid grid-cols-4">
                 {bands.map((b) => (
@@ -253,7 +266,7 @@ export default function ApprovalDesk({ mode = "mock", resetSignal = 0 }) {
             </div>
             <div className="grid grid-cols-2 gap-2">
               {presets.map((p) => (
-                <button key={p.what} type="button" disabled={locked} onClick={() => setAmount(p.amount)}
+                <button key={p.what} type="button" disabled={locked} onClick={() => { setPos(null); setAmount(p.amount); }}
                   className={cn("flex flex-col items-start rounded-md border px-3 py-2 text-left transition disabled:opacity-40", amount === p.amount ? "border-foreground bg-muted" : "border-input bg-card hover:bg-muted")}>
                   <span className="mono text-[13px] font-medium">{fmt(p.amount)}</span>
                   <span className="text-xs text-muted-foreground">{p.what}</span>
@@ -273,7 +286,7 @@ export default function ApprovalDesk({ mode = "mock", resetSignal = 0 }) {
             <div className="h-px w-full bg-border" />
             <div className="flex flex-wrap items-center gap-2">
               <Button onClick={() => call(amount)} disabled={locked || busy}><ArrowRight />Send request</Button>
-              <Button variant="ghost" onClick={reset} disabled={phase === "draft"}><RefreshCw />Start over</Button>
+              <Button variant="ghost" onClick={reset} disabled={phase === "draft" && !busy}><RefreshCw />Start over</Button>
             </div>
           </CardContent>
         </Card>

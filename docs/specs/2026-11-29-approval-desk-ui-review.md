@@ -220,3 +220,22 @@ The auditors could not find these files or checks, although other documents cite
 
 - Workflow journal (every agent's full return value, including each skeptic's reasoning): `/Users/cmuir/.claude/projects/-Users-cmuir-Development-AI-DEMO-Standalone/4171ca02-c688-4ab2-b458-8e345b5800ab/subagents/workflows/wf_ef58add9-eca/journal.jsonl`.
 - The audit collected as one JSON file (standards checklist, inventory, all verdicts and votes): `/private/tmp/claude-502/-Users-cmuir-Development-AI-DEMO-Standalone/4171ca02-c688-4ab2-b458-8e345b5800ab/scratchpad/wf-final.json`. It is in a temporary folder and may be cleared; the journal above is the durable copy.
+
+## Appendix B. Independent code review of the diff (2026-11-29)
+
+An independent `/code-review` (high) of the branch diff, handed the diff and not this document, reported 10 findings. Fixed in the commit that adds this appendix; each of the first four has a test that fails without the fix and passes with it.
+
+| # | Finding | Result |
+|---|---------|--------|
+| 1 | A zero-width MFA band (MFA edge = ceiling) made the slider position NaN | Fixed: `positionOf` guards a zero-width band; test in `bands.test.js` |
+| 2 | In a band narrower than 250 dollars the slider thumb got stuck (several steps map to one amount) | Fixed: the slider keeps its own position; keyboard test with a $50 band |
+| 3 | An answer arriving after "Start over" landed on an approved view with no request, and Execute threw | Fixed: a generation counter makes reset discard late answers; test holds the response, resets, then releases it |
+| 4 | Deny and "let it expire" left a stale wrong-code alert showing | Fixed: both clear the error; test |
+| 5 | Idle 1-second ticker re-rendered the desk all the time | Fixed: it runs only while a live receipt exists |
+| 6 | Card used a raw-colour shadow | Fixed: shadow removed |
+| 7 | Push approve is not safe to retry after a partial failure (answered, then poll fails, then 409 shown as expired) | Open, nit: needs a decision on how the mock reports an already-answered push |
+| 8 | Method selector has radio roles without arrow-key movement | Open, nit (already listed in section 6) |
+| 9 | Desk hard-codes the cast (payments-agent, Northwind Supplies, INV-2291) and ignores the vertical pack | Open, nit: other tabs use `{{castBrand}}` tokens; wire the cast pack when the Transfer gate migration is specced |
+| 10 | `desk.css` comment overstates specificity: the lab's `button:not(.primary):hover` beats the variants' hover classes, and `button{min-height:40px}` beats `h-8` | Open, nit: comment to correct, hover/size classes are dead weight |
+
+After the fixes: web 543 of 543, desk 28 of 28, production build passes, real-server browser flow passes (consent, replay, raise, wrong code, slider End, 375 px no overflow), `check-ui-standard.sh` OK.

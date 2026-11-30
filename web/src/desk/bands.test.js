@@ -31,5 +31,9 @@ describe("approval desk bands", () => {
   it("offers one example payment per band", () => {
     expect(presetsFor(bands).map((p) => bandOf(bands, p.amount).id)).toEqual(["permit", "consent", "mfa", "deny"]);
   });
+  it("keeps the slider position finite when the MFA edge equals the ceiling (a zero-width band)", () => {
+    const flat = bandsFrom({ confirmUsd: 250, mfaUsd: 1000, denyCeilingUsd: 1000 });
+    for (const a of [0, 500, 999, 1000, 1001, 1500]) expect(Number.isFinite(positionOf(flat, a))).toBe(true);
+  });
   it("formats dollars", () => { expect(fmt(1250)).toBe("$1,250"); });
 });

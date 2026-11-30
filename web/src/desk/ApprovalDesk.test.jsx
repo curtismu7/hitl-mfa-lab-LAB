@@ -190,6 +190,49 @@ describe("ApprovalDesk", () => {
     });
   });
 
+  describe("review fixes", () => {
+    it("ignores an answer that comes back after Start over, instead of landing on a half-empty approved view", async () => {
+      const user = await open();
+      api.runTool.mockResolvedValueOnce(held);
+      await user.click(screen.getByRole("button", { name: "Send request" }));
+      let release;
+      api.respondConsent.mockReturnValueOnce(new Promise((r) => { release = r; }));
+      await user.click(await screen.findByRole("button", { name: "Approve $375" }));
+      await user.click(screen.getByRole("button", { name: "Start over" }));
+      release({ ok: true, body: { receipt: { id: "late-rc" } } });
+      await waitFor(() => expect(screen.getByRole("button", { name: "Send request" })).toBeEnabled());
+      expect(screen.queryByText("Approved. The agent now holds a receipt.")).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /Execute/ })).not.toBeInTheDocument();
+    });
+
+    it("clears a stale wrong-code alert when the approver then denies", async () => {
+      const user = await open();
+      api.runTool.mockResolvedValueOnce({ ok: false, status: 428, body: { error: "mcp_step_up_required", reason: "step up" } });
+      api.startMfa.mockResolvedValueOnce({ ok: true, body: { challenge: { id: "mfa-1" } } });
+      api.verifyMfa.mockResolvedValueOnce({ ok: false, body: { detail: "wrong code" } });
+      api.respondConsent.mockResolvedValue({ ok: true, body: {} });
+      await user.click(screen.getByRole("button", { name: "$1,250 Payroll correction" }));
+      await user.click(screen.getByRole("button", { name: "Send request" }));
+      await user.type(await screen.findByLabelText("Device code"), "000000");
+      await user.click(screen.getByRole("button", { name: "Verify and approve" }));
+      await screen.findByRole("alert");
+      await user.click(screen.getByRole("button", { name: "Deny" }));
+      await screen.findByText(/You denied/);
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+
+    it("lets the keyboard walk through a band narrower than the slider's steps", async () => {
+      api.getPolicy.mockResolvedValue({ bands: { confirmUsd: 250, mfaUsd: 300, denyCeilingUsd: 2000 } });
+      const user = await open();
+      await user.click(screen.getByRole("button", { name: /Vendor invoice/ }));
+      const slider = screen.getByRole("slider", { name: "Transfer amount" });
+      const before = slider.getAttribute("aria-valuenow");
+      slider.focus();
+      await user.keyboard("{ArrowRight}{ArrowRight}{ArrowRight}");
+      expect(Number(slider.getAttribute("aria-valuenow"))).toBeGreaterThan(Number(before));
+    });
+  });
+
   describe("accessibility", () => {
     it("gives the amount slider an accessible name and a value text on the focusable thumb", async () => {
       await open();
