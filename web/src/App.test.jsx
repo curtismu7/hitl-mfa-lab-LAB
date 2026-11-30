@@ -981,7 +981,7 @@ describe("final UI standard on the Transfer gate tab", () => {
     expect(count.textContent).toMatch(/^expires in (5:00|4:5\d)$/);
   }, 15000);
   it("a dismissed dock leaves the stepper in the Gate result saying the approval was dismissed", async () => {
-    await ready();
+    await readyClosed(); // the Real-or-mock modal owns Escape while it is up, so close it first
     const d = await screen.findByTestId("consent-modal");
     fireEvent.keyDown(d, { key: "Escape" });
     await waitFor(() => expect(screen.queryByTestId("consent-modal")).toBeNull());
@@ -1000,6 +1000,7 @@ describe("final UI standard on the Transfer gate tab", () => {
     expect(screen.getByTestId("receipt")).toBeInTheDocument();
   }, 15000);
   it("an open dock marks the flow as docked; closing it clears the mark and puts focus on the Gate result heading, not on the page body", async () => {
+    sessionStorage.setItem("hmlab-mode-seen-mock", "1"); // the Real-or-mock modal owns Escape while it is up
     render(<App />); toGate();
     // fireEvent, not userEvent: a pick is disabled while the call runs, so in the browser nothing holds focus when the dock opens (the verifier saw <body> after every close).
     fireEvent.click(await screen.findByText("HITL: $300 needs human consent"));
