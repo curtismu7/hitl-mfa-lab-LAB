@@ -30,7 +30,7 @@ The lab must be running at **http://127.0.0.1:7680** (from the repo root: `HOST_
 
 ## The check-list before the real take (from SCRIPT.md, "Checks before recording")
 
-1. The banner and mode pill say Real, and only the PRIVILEGE scenario is real.
+1. The mode pill says Real (the Real-or-mock modal is pre-dismissed by the script), and only the PRIVILEGE scenario is real.
 2. The held call's answer shows on screen as 403 with `pending_approval` and an instruction id — the
    take verifies this from the gateway trace before captioning it.
 3. The PingID push arrives on the owner's phone (Real mode: Privilege sends it when the hold is minted;

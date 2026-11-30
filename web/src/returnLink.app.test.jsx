@@ -46,14 +46,13 @@ describe("hand-off from Customer Agent LAB", () => {
     expect(verticalFor({ vertical: "constructor" })).toBeNull();
   });
 
-  it("UC22 in banking: banner first, strip right below, header Back; ciba-150 and finance are preselected", async () => {
+  it("UC22 in banking: strip first in main, header Back; ciba-150 and finance are preselected", async () => {
     window.history.replaceState(null, "", "/?from=customer-agent&uc=UC22&vertical=banking");
     window.location.hash = "#gate"; render(<App />);
     const note = screen.getByRole("note", NOTE);
     expect(note.textContent).toContain("UC22");
-    expect(screen.getByTestId("banner").nextElementSibling).toBe(note);
     expect(document.querySelector("header.shell-bar .shell-right button.return-link--header")).not.toBeNull(); // header Back in the shell bar TopMenu
-    expect(document.querySelector("main").firstElementChild).toBe(screen.getByTestId("banner")); // shell bar first, then main with the banner first
+    expect(document.querySelector("main").firstElementChild).toBe(note); // shell bar first, then main with the return strip first (the modal is outside main)
     expect(screen.getAllByRole("button", { name: /Back to Customer Agent LAB/ })).toHaveLength(2);
     await waitFor(() => expect(screen.getByTestId("pg").textContent).toBe("ciba-150"));
     expect(calls).toContain("/api/scenarios?vertical=finance");

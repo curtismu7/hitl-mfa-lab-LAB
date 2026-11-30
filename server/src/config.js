@@ -54,5 +54,5 @@ export function modeFrom(env = process.env) {
   return m;
 }
 
-// HMLAB_HOSTED=1 marks the SE build: the banner says HOSTED SIMULATION. It changes wording only, except that a hosted build never allows Real (see realConfigFrom).
+// HMLAB_HOSTED=1 marks the SE build: the mode modal's Mock line says HOSTED SIMULATION. It changes wording only, except that a hosted build never allows Real (see realConfigFrom).
 export const hostedFrom = (env = process.env) => env.HMLAB_HOSTED === '1';
