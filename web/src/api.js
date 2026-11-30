@@ -8,7 +8,8 @@ export async function getJson(url) {
 
 // POST /api/policy: set this workspace's transfer-gate bands (the admin IS the visitor here).
 export async function setPolicy(payload) {
-  const r = await workspaceFetch("/api/policy", { method: "POST", body: JSON.stringify(payload) });
+  // The scenario's setup write is not a run of its own (Story waits for runs: one chip press is one run, the transfer): it still tells the run record to read again.
+  const r = await workspaceFetch("/api/policy", { method: "POST", body: JSON.stringify(payload), announce: false }).finally(announceStep);
   let body = {};
   try { body = await r.json(); } catch { /* not JSON */ }
   return { ok: r.ok, status: r.status, body };

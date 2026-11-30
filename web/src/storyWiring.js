@@ -7,6 +7,23 @@
 
 import { STEPS, SAMPLE_NOTE } from './storyScript.js';
 
+// Set a form control the way the page's own React handlers hear it: the native setter, then the event a viewer's input fires.
+function setValue(el, value, event, Ctor) {
+  const set = Object.getOwnPropertyDescriptor(Ctor.prototype, 'value').set;
+  set.call(el, value);
+  el.dispatchEvent(new Event(event, { bubbles: true }));
+}
+
+/** Open the Transfer gate tab and wait for its first target (the lab opens on Agent run). Resolves true when the page shows it, false after about tries x delayMs. */
+export async function openGateTab({ win = window, doc = document, tries = 40, delayMs = 100 } = {}) {
+  if (win.location.hash !== '#gate' && !win.location.hash.startsWith('#scenario-')) win.location.hash = 'gate';
+  for (let i = 0; i < tries; i += 1) {
+    if (doc.querySelector('[data-testid=step-pick]')) return true;
+    await new Promise((r) => setTimeout(r, delayMs));
+  }
+  return Boolean(doc.querySelector('[data-testid=step-pick]'));
+}
+
 const text = (el) => (el && el.textContent ? el.textContent.trim() : '');
 
 /** The first sentence, never cut mid-word (the video's first_sentence). */
@@ -47,10 +64,18 @@ export function createHost({ win = window, doc = document, mode = () => 'mock', 
     runStarted: (m) => runs.starts > m.starts,
     runInFlight: () => runs.starts > runs.ends,
     onRun: (cb) => { watchers.add(cb); return () => watchers.delete(cb); },
+    // A run ends when its fetch Response arrives, before the page has parsed and drawn it, and a viewer action can be two writes (the approver's decision, then
+    // the automatic retry). So a finished run resolves only after settleMs with no run in flight: the page has drawn what the next bubble points at.
     waitForRun(m, timeoutMs) {
       return new Promise((resolve) => {
-        const finish = (r) => { clearTimeout(t); timers.delete(t); waiters.delete(check); resolve(r); };
-        const done = (ok, reason) => finish(ok ? { ok: true } : { ok: false, reason: reason || 'The run failed. Press Next to carry on, or Exit.' });
+        let settle = null;
+        const finish = (r) => { clearTimeout(t); clearTimeout(settle); timers.delete(t); timers.delete(settle); waiters.delete(check); resolve(r); };
+        const done = (ok, reason) => {
+          if (!ok) { finish({ ok: false, reason: reason || 'The run failed. Press Next to carry on, or Exit.' }); return; }
+          clearTimeout(settle); timers.delete(settle);
+          settle = setTimeout(() => { timers.delete(settle); if (runs.starts > runs.ends) return; finish({ ok: true }); }, settleMs);   // another run began meanwhile: its end calls check again
+          timers.add(settle);
+        };
         const check = (ok, reason) => { if (reason || runs.ends > m.ends) done(ok, reason); };
         const t = setTimeout(() => finish({ ok: false, reason: 'The run did not finish in time. Press Next to carry on, or Exit.' }), timeoutMs);
         timers.add(t);
@@ -63,15 +88,25 @@ export function createHost({ win = window, doc = document, mode = () => 'mock', 
       const press = step.prompt?.press ?? step.press;
       if (!press) throw new Error('the step has no button to press');
       const sel = typeof press === 'string' ? press : press.selector;
-      // The page may still be rendering the panel that holds the button: give it a moment.
-      for (let i = 0; ; i += 1) {
-        const el = q(sel);
-        if (el && !el.disabled) { el.click(); return; }
-        if (i >= 20) throw new Error('the button is not available');
-        await sleep(100);
+      // The page may still be rendering what the press needs: wait for each element a moment.
+      const find = async (selector) => {
+        for (let i = 0; ; i += 1) {
+          const el = q(selector);
+          if (el && !el.disabled) return el;
+          if (i >= 20) throw new Error('the button is not available');
+          await sleep(100);
+        }
+      };
+      // What take.py does by hand before the press (open the panel, enter a value, pick an option), with the events a viewer's own input fires.
+      for (const a of (typeof press === 'object' && press.prepare) || []) {
+        if (a.open) { const d = await find(a.open); d.open = true; }
+        else if (a.fill) setValue(await find(a.fill), a.value, 'input', win.HTMLInputElement);
+        else if (a.select) setValue(await find(a.select), a.value, 'change', win.HTMLSelectElement);
       }
+      (await find(sel)).click();
     },
-    switchTab() { /* one page; nothing to switch */ },
+    // One page with tabs: the tab is the hash. A scenario hash (#scenario-x) is already the gate tab.
+    switchTab(tab) { const h = win.location.hash; if (tab && h !== `#${tab}` && !(tab === 'gate' && h.startsWith('#scenario-'))) win.location.hash = tab; },
     assetUrl: () => null,   // no screenshot ships; a slide is text-only
     dispose() { win.removeEventListener('hmlab:run-start', onStart); win.removeEventListener('hmlab:run-end', onEnd); win.removeEventListener('hmlab:reset', onReset); timers.forEach(clearTimeout); timers.clear(); waiters.clear(); watchers.clear(); },
     _sleep: sleep, _settleMs: settleMs,
@@ -100,7 +135,7 @@ function linesFor(doc, step) {
     case 'push': return () => ['the PingID push is on the approver\'s phone'];
     case 'approve': return () => ['tap Approve on the phone'];
     case 'retryId': return () => { const code = doc.querySelector('[data-testid=privilege-queue] td code') || doc.querySelector('[data-testid=real-approval]'); const v = code ? (code.value || code.textContent).trim() : ''; return v ? ['X-Procyon-Approval-Id: ' + v] : []; };
-    case 'verdict1': return () => { const v = firstSentence(text(doc.querySelector('[data-testid=verdict]'))); const receipt = text(doc.querySelector('[data-testid=receipt]')); return [v, ...(receipt ? ['receipt: ' + receipt.slice(0, 80)] : [])].filter(Boolean); };
+    case 'verdict1': return () => { const verdict = doc.querySelector('[data-testid=verdict]'); const v = firstSentence(text(verdict && verdict.querySelector('.verdict__word')) || text(verdict)); const receipt = text(doc.querySelector('[data-testid=receipt]')); return [v, ...(receipt ? ['receipt: ' + receipt.slice(0, 80)] : [])].filter(Boolean); };
     case 'boundary': return () => ['a higher call under the same approval: still held'];
     default: return undefined;
   }
@@ -113,8 +148,8 @@ export const NOT_YET = [];
 export function buildSteps({ captions, host, doc = document, win = window, script = STEPS, sampleNote = SAMPLE_NOTE, notYet = NOT_YET }) {
   const all = sampleNote ? [sampleNote, ...script] : script;
   return all.filter((s) => !notYet.includes(s.key)).map((s) => {
-    const step = { key: s.key, type: s.type, trigger: s.trigger, modes: s.modes, sampleKey: s.sampleKey, prefer: s.prefer, place: s.place, fixedSecs: s.fixedSecs, frameTimeoutMs: s.frameTimeoutMs };
-    if (s.prompt) step.prompt = s.prompt;
+    const step = { key: s.key, tab: s.tab, type: s.type, trigger: s.trigger, modes: s.modes, sampleKey: s.sampleKey, prefer: s.prefer, place: s.place, fixedSecs: s.fixedSecs, frameTimeoutMs: s.frameTimeoutMs };
+    if (s.prompt && (!s.prompt.modes || s.prompt.modes.includes(host.mode()))) step.prompt = s.prompt;
     if (s.type === 'bubble') {
       step.target = targetFor(doc, s.target, host);
       const lines = linesFor(doc, s);
