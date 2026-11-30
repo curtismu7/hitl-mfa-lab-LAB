@@ -119,7 +119,9 @@ export default function EvidenceColumn({
             {on && content(on)}
             {on && detail && <StepDetailPanel hops={shown} selected={selected} onSelect={onSelect} onClose={onCloseDetail} />}
             {on && !detail && shown.length > 0 && hint && <p className="ev-muted">{hint}</p>}
-            {on && on !== "reel" && shown.length > 0 && (
+            {/* The reel strip rides along only under the non-diagram views (topology, tokens): sequence and reel are
+               two views of the same run and the view chips switch between them (owner 2026-11-29: never both). */}
+            {on && on !== "reel" && on !== "sequence" && shown.length > 0 && (
               <aside className="reel-vertical" aria-label="Movie reel, one row">
                 <MovieReel hops={shown} selected={selected} onSelect={onSelect} />
               </aside>
