@@ -299,7 +299,7 @@ def main():
         try:
             if SAMPLE:
                 show_slide(SLIDES["sample_note"], extra=2.0, name="sample_note", cap=16.0)
-            show_slide(OPENING_SLIDE, extra=0.0, name="opening", cap=40.0)
+            # No opening title card (owner, 2026-11-28): the film starts straight on the lab page.
             page.evaluate("() => window.__cm.clear()")
             page.goto(APP + "/"); page.wait_for_selector("[data-testid=mode-badge]"); page.wait_for_timeout(1200)
             badge = page.inner_text("[data-testid=mode-badge]").strip()

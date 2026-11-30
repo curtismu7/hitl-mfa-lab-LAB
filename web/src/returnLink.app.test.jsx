@@ -1,6 +1,6 @@
 // Opened from Customer Agent LAB: the strip and the header button show, the mapped scenario and vertical are preselected.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
@@ -18,6 +18,8 @@ vi.mock("./components/PolicyGate", () => ({ default: ({ requestedId }) => <p dat
 vi.mock("./components/DiagramTab", () => ({ default: () => null }));
 vi.mock("./components/ShelfLink", () => ({ default: () => null }));
 import App from "./App";
+
+const toGate = () => { window.location.hash = "#gate"; fireEvent(window, new Event("hashchange")); };
 
 const NOTE = { name: "Opened from Customer Agent LAB" };
 afterEach(() => { cleanup(); calls.length = 0; window.history.replaceState(null, "", "/"); });
@@ -46,7 +48,7 @@ describe("hand-off from Customer Agent LAB", () => {
 
   it("UC22 in banking: strip first in main, header Back; ciba-150 and finance are preselected", async () => {
     window.history.replaceState(null, "", "/?from=customer-agent&uc=UC22&vertical=banking");
-    render(<App />);
+    window.location.hash = "#gate"; render(<App />);
     const note = screen.getByRole("note", NOTE);
     expect(note.textContent).toContain("UC22");
     expect(document.querySelector("header.shell-bar .shell-right button.return-link--header")).not.toBeNull(); // header Back in the shell bar TopMenu
@@ -58,7 +60,7 @@ describe("hand-off from Customer Agent LAB", () => {
 
   it("an unmapped use case: strip only, defaults kept", async () => {
     window.history.replaceState(null, "", "/?from=customer-agent&uc=UC27&vertical=airlines");
-    render(<App />);
+    window.location.hash = "#gate"; render(<App />);
     expect(screen.getByRole("note", NOTE)).toBeTruthy();
     await waitFor(() => expect(screen.getByTestId("pg").textContent).toBe("null"));
     expect(calls.filter((u) => u.startsWith("/api/scenarios")).every((u) => u.endsWith("retail"))).toBe(true);
@@ -67,7 +69,7 @@ describe("hand-off from Customer Agent LAB", () => {
   it("no from, an unknown from or a bad id: no strip, no button, defaults", async () => {
     for (const q of ["/", "/?from=elsewhere&uc=UC7", "/?from=customer-agent&uc=%3Cb%3E", "/?from=customer-agent&uc=UC7&vertical=a%20b"]) {
       window.history.replaceState(null, "", q);
-      render(<App />);
+      window.location.hash = "#gate"; render(<App />);
       expect(screen.queryByRole("button", { name: /Back to/ })).toBeNull();
       expect(screen.queryByRole("note")).toBeNull();
       await waitFor(() => expect(screen.getByTestId("pg").textContent).toBe("null"));

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, lazy, Suspense } from "react";
 import PolicyGate from "./components/PolicyGate";
 import DiagramTab from "./components/DiagramTab";
 import TalkTrack from "./components/TalkTrack";
+import AgentRunTab from "./AgentRunTab";
 import HelpDialog from "./help-dialog/HelpDialog";
 import { HELP_SECTIONS } from "./helpContent";
 import ShelfLink from "./components/ShelfLink";
@@ -20,6 +21,7 @@ const StoryRoot = lazy(() => import("./StoryRoot.jsx"));
 export const STORY_PREFIX = "hmlab";
 
 export const TABS = [
+  { id: "agent", label: "Agent run" },
   { id: "gate", label: "Transfer gate" },
   { id: "diagram", label: "Diagram" },
   { id: "talk", label: "Talk track" },
@@ -37,7 +39,7 @@ const hashParts = () => {
   const h = window.location.hash.replace("#", "");
   const m = /^scenario-([a-z0-9-]{1,40})$/.exec(h);
   if (m) return { tab: "gate", scenario: m[1] };
-  return { tab: TABS.some((t) => t.id === h) ? h : "gate", scenario: null };
+  return { tab: TABS.some((t) => t.id === h) ? h : "agent", scenario: null };
 };
 
 export default function App() {
@@ -140,9 +142,10 @@ export default function App() {
             <>
               {presenter && tab !== "talk" && (
                 <aside className="presenter-say" data-testid="presenter-say" aria-label="Talk track">
-                  {story.talkTrack.filter((t) => (tab === "gate" ? ["say-first", "bands", "precedence", "ciba", "receipts", "pingid", "unverified"] : ["say-first"]).includes(t.id)).map((t) => <p key={t.id}><strong>{t.title}.</strong> {t.say}</p>)}
+                  {story.talkTrack.filter((t) => (tab === "gate" || tab === "agent" ? ["say-first", "bands", "precedence", "ciba", "receipts", "pingid", "unverified"] : ["say-first"]).includes(t.id)).map((t) => <p key={t.id}><strong>{t.title}.</strong> {t.say}</p>)}
                 </aside>
               )}
+              {tab === "agent" && <AgentRunTab story={story} mode={info?.mode === "real" ? "real" : "mock"} resetSignal={resetSignal} />}
               {tab === "gate" && <PolicyGate key={vertical} vertical={vertical} mode={info?.mode === "real" ? "real" : "mock"} story={story} resetSignal={resetSignal} requestedId={requested} onSelect={pickScenario} />}
               {tab === "diagram" && <DiagramTab vertical={vertical} resetSignal={resetSignal} />}
               {tab === "talk" && <TalkTrack talk={story.talkTrack} />}
