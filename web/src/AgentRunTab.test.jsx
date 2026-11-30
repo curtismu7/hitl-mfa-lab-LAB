@@ -1,20 +1,49 @@
-// Agent run tab adoption (guide §11): default tab, old tabs and hashes, reply derived from the run.
+// Agent run tab adoption (guide §11): default tab, old tabs and hashes, reply derived from the run, plus the fixes of 2026-11-30:
+// the verdict comes from the HTTP status, Approve really clears each beat, a retry joins the same run, the box shows at the held hop,
+// the header counts "n of N hops", the tab is honestly the mock engine, and REPLAY / BOUND show their lesson (or are not offered).
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { replyOf } from "./AgentRunTab.jsx";
-import AgentRunTab from "./AgentRunTab.jsx";
-import { useRevealedHops } from "./agent-run/useRevealedHops.js";
+import { cleanup, fireEvent, render, screen, waitFor, act } from "@testing-library/react";
+import AgentRunTab, { replyOf } from "./AgentRunTab.jsx";
 
-vi.mock("./api", () => ({ runTool: vi.fn() }));
-import { runTool } from "./api";
+// The reveal hook is the vendored real one; this wrapper only records what the tab hands it and lets a test hold the reveal at a chosen point.
+const hookCalls = [];
+const force = { live: null };
+vi.mock("./agent-run/useRevealedHops.js", async (orig) => {
+  const m = await orig();
+  return { ...m, default: (args) => { hookCalls.push({ runKey: args.runKey, hops: args.hops }); const live = m.default(args); return force.live ? { ...live, ...force.live } : live; } };
+});
+vi.mock("./api", () => ({
+  runTool: vi.fn(), respondConsent: vi.fn(), startMfa: vi.fn(), verifyMfa: vi.fn(), startPush: vi.fn(), respondPush: vi.fn(), pollPush: vi.fn(),
+  bcAuthorize: vi.fn(), respondCiba: vi.fn(), decidePrivilege: vi.fn(),
+}));
+import { runTool, respondConsent, startMfa, verifyMfa, startPush, respondPush, pollPush, bcAuthorize, respondCiba, decidePrivilege } from "./api";
 
 const scenario = (id, title, call, declaredStepUp = null) => ({ id, title, call, declaredStepUp, expected: "PERMIT", lesson: "l", bands: "{}" });
-const story = { scenarios: [scenario("consent-hitl", "HITL: $300", { tool: "create_transfer", amount: 300 }), scenario("deny-ceiling", "DENY: $2500", { tool: "create_transfer", amount: 2500 })], banner: "b", intro: "i", talkTrack: [], verticals: ["retail"], hosted: false };
+const SC = {
+  consent: scenario("consent-hitl", "HITL: $300", { tool: "create_transfer", amount: 300 }),
+  mfa: scenario("mfa-step-up", "MFA: $600", { tool: "create_transfer", amount: 600 }),
+  push: scenario("pingid-push", "PUSH: $150", { tool: "create_transfer", amount: 150 }, "pingid-push"),
+  ciba: scenario("ciba-150", "CIBA: $150", { tool: "create_transfer", amount: 150 }, "ciba"),
+  priv: scenario("privilege-pingid", "PRIVILEGE: $150", { tool: "create_transfer", amount: 150 }, "privilege"),
+  deny: scenario("deny-ceiling", "DENY: $2500", { tool: "create_transfer", amount: 2500 }),
+  replay: scenario("receipt-replay", "REPLAY: spent receipt", { tool: "create_transfer", amount: 300, replay: true }),
+  bound: scenario("receipt-amount-bound", "BOUND: $300 is not $600", { tool: "create_transfer", amount: 600, reuseReceiptFor: 300 }),
+};
+const storyOf = (...cases) => ({ scenarios: cases, banner: "b", intro: "i", talkTrack: [], verticals: ["retail"], hosted: false });
 
 const hop = (n, kind, verdict = "ok") => ({ n, kind, from: "agent", to: "policy", label: `hop ${n}`, title: kind, narrative: `hop ${n}`, fact: "f", verdict, mock: true, request: { text: "r" }, response: { text: "s" }, spec: { refs: [] } });
+const held3 = [hop(1, "tool-call"), hop(2, "policy-check"), hop(3, "tool-held", "held")];
+const resolved4 = [hop(1, "tool-call"), hop(2, "policy-check"), hop(3, "tool-held"), hop(4, "tool-dispatched")];
+const blocked = (error, extra = {}, status = 428) => ({ ok: false, status, body: { decision: "STEP_UP", error, amount: 150, reason: "r", demoHops: held3, ...extra } });
+const permitted = { ok: true, status: 200, body: { decision: "PERMIT", amount: 150, receipt: "rcpt_1", demoHops: resolved4 } };
 
-beforeEach(() => { window.location.hash = ""; });
+beforeEach(() => { window.location.hash = ""; hookCalls.length = 0; force.live = null; });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
+
+const run = () => fireEvent.click(screen.getByTestId("composer-run"));
+const pick = (title) => fireEvent.click(screen.getByText(title));
+const approve = () => fireEvent.click(screen.getByTestId("approval-approve"));
+const mount = (...cases) => render(<AgentRunTab story={storyOf(...cases)} mode="mock" resetSignal={0} />);
 
 describe("replyOf derives the reply from the run", () => {
   it("DENY", () => {
@@ -27,28 +56,228 @@ describe("replyOf derives the reply from the run", () => {
   it("PERMIT with a receipt", () => {
     expect(replyOf({ decision: "PERMIT", amount: 300, receipt: "rcpt_1" })).toMatchObject({ outcome: "PERMIT" });
   });
+  it("ciba_required is a HOLD with an approval path, never ALLOWED or Done (SEQ-4)", () => {
+    const r = replyOf({ decision: "STEP_UP", error: "ciba_required", amount: 150 }, 428);
+    expect(r.outcome).toBe("HOLD");
+    expect(r.text).not.toMatch(/^Done/);
+    expect(r.text).toMatch(/phone|out-of-band/i);
+  });
+  it("a 4xx is never PERMIT, whatever else the body says (SEQ-4)", () => {
+    expect(replyOf({ decision: "STEP_UP", amount: 5 }, 428).outcome).not.toBe("PERMIT");
+    expect(replyOf({ error: "amount_required" }, 400).outcome).toBe("DENY");
+    expect(replyOf({}, 0).outcome).toBe("ERROR");
+    expect(replyOf({ decision: "PERMIT", amount: 5 }, 403).outcome).not.toBe("PERMIT");
+  });
 });
 
 describe("AgentRunTab", () => {
   it("renders the use-case picker, run composer and evidence column", async () => {
-    render(<AgentRunTab story={story} mode="mock" resetSignal={0} />);
+    mount(SC.consent, SC.deny);
     expect(screen.getByTestId("agent-column")).toBeTruthy();
     expect(screen.getByTestId("evidence-column")).toBeTruthy();
     expect(screen.getByText("DENY: $2500")).toBeTruthy();
   });
 
-  it("a run fills the evidence column with the run's demoHops", async () => {
+  it("a run fills the evidence column with the run's demoHops, counted n of N", async () => {
     runTool.mockResolvedValue({ ok: true, status: 200, body: { decision: "PERMIT", amount: 300, demoHops: [hop(1, "tool-call"), hop(2, "verdict")] } });
-    render(<AgentRunTab story={story} mode="mock" resetSignal={0} />);
-    fireEvent.click(screen.getByTestId("composer-run"));
-    await waitFor(() => expect(screen.getByTestId("evidence-count").textContent).toMatch(/2 hops/));
+    mount(SC.consent, SC.deny);
+    run();
+    await waitFor(() => expect(screen.getByTestId("evidence-count").textContent).toMatch(/2 of 2 hops/));
   });
 
   it("a hold pauses inside the turn and shows the approval card", async () => {
-    runTool.mockResolvedValue({ ok: false, status: 428, body: { decision: "STEP_UP", error: "mcp_step_up_required", reason: "needs MFA", demoHops: [hop(1, "step-up", "obligation")] } });
-    render(<AgentRunTab story={story} mode="mock" resetSignal={0} />);
-    fireEvent.click(screen.getByTestId("composer-run"));
+    runTool.mockResolvedValue(blocked("mcp_step_up_required", { step_up_method: "p1mfa" }));
+    mount(SC.mfa, SC.deny);
+    run();
     await waitFor(() => expect(screen.getByTestId("approval")).toBeTruthy());
     expect(screen.getByTestId("approval").textContent).toMatch(/Waiting for you/i);
+  });
+
+  it("the header counts n of N while the run is drawn, and says MOCK engine in both switch states (SEQ-9, SEQ-7)", async () => {
+    runTool.mockResolvedValue(blocked("mcp_hitl_required", { challengeId: "c1" }));
+    for (const mode of ["mock", "real"]) {
+      const { unmount } = render(<AgentRunTab story={storyOf(SC.consent)} mode={mode} resetSignal={0} />);
+      force.live = { revealed: 1, held: false, playing: true, done: false, shown: held3.slice(0, 1), last: held3[0] };
+      run();
+      await waitFor(() => expect(screen.getByTestId("evidence-count").textContent).toMatch(/1 of 3 hops/));
+      const text = screen.getByTestId("evidence-count").textContent;
+      expect(text).toMatch(/MOCK engine/);
+      expect(text).not.toMatch(/REAL/);
+      expect(text).toMatch(/HITL: \$300/);
+      unmount();
+      force.live = null;
+    }
+  });
+
+  it("the Approve and Decline box shows only when the reveal reaches the held hop, not when the response arrives (SEQ-6)", async () => {
+    runTool.mockResolvedValue(blocked("mcp_hitl_required", { challengeId: "c1" }));
+    const story = storyOf(SC.consent);
+    const { rerender } = render(<AgentRunTab story={story} mode="mock" resetSignal={0} />);
+    force.live = { revealed: 1, held: false, playing: true, done: false, shown: held3.slice(0, 1), last: held3[0] };
+    run();
+    await waitFor(() => expect(runTool).toHaveBeenCalledTimes(1));
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.queryByTestId("approval")).toBeNull();
+    force.live = { revealed: 3, held: true, playing: false, done: false, shown: held3, last: held3[2] };
+    rerender(<AgentRunTab story={{ ...story }} mode="mock" resetSignal={0} />);
+    await waitFor(() => expect(screen.getByTestId("approval")).toBeTruthy());
+  });
+
+  it("CIBA: the run is a HOLD with an approval box, never ALLOWED (SEQ-4)", async () => {
+    runTool.mockResolvedValue(blocked("ciba_required", { step_up_method: "ciba" }));
+    mount(SC.ciba);
+    run();
+    await waitFor(() => expect(screen.getByTestId("approval")).toBeTruthy());
+    const banner = screen.getByTestId("verdict-banner").textContent;
+    expect(banner).toMatch(/WAITING FOR APPROVAL/);
+    expect(banner).not.toMatch(/ALLOWED/);
+    expect(document.body.textContent).not.toMatch(/Done: the transfer/);
+  });
+
+  it("a 4xx answer without a decision is never ALLOWED (SEQ-4)", async () => {
+    runTool.mockResolvedValue({ ok: false, status: 400, body: { error: "amount_required", demoHops: [] } });
+    mount(SC.consent);
+    run();
+    await waitFor(() => expect(runTool).toHaveBeenCalled());
+    await act(async () => { await Promise.resolve(); });
+    expect(document.body.textContent).not.toMatch(/ALLOWED/);
+    expect(document.body.textContent).not.toMatch(/Done: the transfer/);
+  });
+});
+
+describe("Approve really clears the beat and the retry joins the same run (SEQ-3, SEQ-5)", () => {
+  const keyBeforeAndAfter = () => {
+    const keys = [...new Set(hookCalls.map((c) => c.runKey))];
+    return keys;
+  };
+
+  it("consent: respondConsent, then a retry on the same run key that draws the longer path", async () => {
+    runTool.mockResolvedValueOnce(blocked("mcp_hitl_required", { challengeId: "c1", amount: 300 })).mockResolvedValueOnce({ ...permitted, body: { ...permitted.body, amount: 300 } });
+    respondConsent.mockResolvedValue({ ok: true, status: 200, body: {} });
+    mount(SC.consent);
+    run();
+    await waitFor(() => expect(screen.getByTestId("approval")).toBeTruthy());
+    approve();
+    await waitFor(() => expect(runTool).toHaveBeenCalledTimes(2));
+    expect(respondConsent).toHaveBeenCalledWith({ challengeId: "c1", decision: "approved" });
+    expect(runTool.mock.calls[1][1]).toMatchObject({ retry: true });
+    await waitFor(() => expect(screen.getByTestId("evidence-count").textContent).toMatch(/4 of 4 hops/));
+    expect(keyBeforeAndAfter()).toHaveLength(2); // the initial empty run (key 0) and the one run (key 1): approving did not start a new run
+    expect(hookCalls.at(-1).hops).toHaveLength(4);
+  });
+
+  it("MFA: starts a challenge with the amount and verifies it with challengeId and otp", async () => {
+    runTool.mockResolvedValueOnce(blocked("mcp_step_up_required", { step_up_method: "p1mfa", amount: 600 })).mockResolvedValueOnce(permitted);
+    startMfa.mockResolvedValue({ ok: true, status: 200, body: { challenge: { id: "mfa-1" } } });
+    verifyMfa.mockResolvedValue({ ok: true, status: 200, body: {} });
+    mount(SC.mfa);
+    run();
+    await waitFor(() => expect(screen.getByTestId("approval")).toBeTruthy());
+    approve();
+    await waitFor(() => expect(runTool).toHaveBeenCalledTimes(2));
+    expect(startMfa).toHaveBeenCalledWith({ amount: 600 });
+    expect(verifyMfa).toHaveBeenCalledWith({ challengeId: "mfa-1", otp: "123123" });
+  });
+
+  it("PUSH: sends the push, answers it approved and polls so the credit is minted", async () => {
+    runTool.mockResolvedValueOnce(blocked("mcp_step_up_required", { step_up_method: "pingid-push" })).mockResolvedValueOnce(permitted);
+    startPush.mockResolvedValue({ ok: true, status: 200, body: { challenge: { id: "push-0001" } } });
+    respondPush.mockResolvedValue({ ok: true, status: 200, body: {} });
+    pollPush.mockResolvedValue({ status: "verified" });
+    mount(SC.push);
+    run();
+    await waitFor(() => expect(screen.getByTestId("approval")).toBeTruthy());
+    approve();
+    await waitFor(() => expect(runTool).toHaveBeenCalledTimes(2));
+    expect(startPush).toHaveBeenCalledWith({ amount: 150 });
+    expect(respondPush).toHaveBeenCalledWith("push-0001", "approved");
+    expect(pollPush).toHaveBeenCalledWith("push-0001");
+    expect(verifyMfa).not.toHaveBeenCalled();
+  });
+
+  it("CIBA: bc-authorize, then the phone approves the auth_req_id", async () => {
+    runTool.mockResolvedValueOnce(blocked("ciba_required", { step_up_method: "ciba" })).mockResolvedValueOnce(permitted);
+    bcAuthorize.mockResolvedValue({ ok: true, status: 200, body: { auth_req_id: "acr_1" } });
+    respondCiba.mockResolvedValue({ ok: true, status: 200, body: {} });
+    mount(SC.ciba);
+    run();
+    await waitFor(() => expect(screen.getByTestId("approval")).toBeTruthy());
+    approve();
+    await waitFor(() => expect(runTool).toHaveBeenCalledTimes(2));
+    expect(bcAuthorize).toHaveBeenCalledWith(expect.objectContaining({ amount: 150 }));
+    expect(respondCiba).toHaveBeenCalledWith({ authReqId: "acr_1", decision: "approved" });
+  });
+
+  it("Privilege: the approver decides in HITL Requests and the retry carries the instruction id", async () => {
+    runTool.mockResolvedValueOnce({ ok: false, status: 403, body: { decision: "STEP_UP", error: "pending_approval", step_up_method: "privilege", amount: 150, approval: { instruction_id: "ins_1" }, demoHops: held3 } }).mockResolvedValueOnce(permitted);
+    decidePrivilege.mockResolvedValue({ ok: true, status: 200, body: {} });
+    mount(SC.priv);
+    run();
+    await waitFor(() => expect(screen.getByTestId("approval")).toBeTruthy());
+    approve();
+    await waitFor(() => expect(runTool).toHaveBeenCalledTimes(2));
+    expect(decidePrivilege).toHaveBeenCalledWith("ins_1", { decision: "approve", pingid: { method: "push", result: "approved" } });
+    expect(runTool.mock.calls[1][1]).toMatchObject({ retry: true, approvalId: "ins_1" });
+  });
+
+  it("a retry that is held again keeps the Approve and Decline box (SEQ-5)", async () => {
+    runTool.mockResolvedValue(blocked("mcp_step_up_required", { step_up_method: "p1mfa", amount: 600 }));
+    startMfa.mockResolvedValue({ ok: true, status: 200, body: { challenge: { id: "mfa-1" } } });
+    verifyMfa.mockResolvedValue({ ok: false, status: 401, body: { error: "bad_otp" } });
+    mount(SC.mfa);
+    run();
+    await waitFor(() => expect(screen.getByTestId("approval")).toBeTruthy());
+    approve();
+    await waitFor(() => expect(runTool).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByTestId("approval-approve")).toBeTruthy());
+    expect(screen.getByTestId("approval-decline")).toBeTruthy();
+  });
+
+  it("Decline tells the gate it was refused, runs nothing, and the Run button works again", async () => {
+    runTool.mockResolvedValueOnce(blocked("mcp_hitl_required", { challengeId: "c1", amount: 300 }));
+    respondConsent.mockResolvedValue({ ok: true, status: 200, body: {} });
+    mount(SC.consent);
+    run();
+    await waitFor(() => expect(screen.getByTestId("approval")).toBeTruthy());
+    fireEvent.click(screen.getByTestId("approval-decline"));
+    await waitFor(() => expect(respondConsent).toHaveBeenCalledWith({ challengeId: "c1", decision: "denied" }));
+    expect(runTool).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.queryByTestId("approval")).toBeNull());
+    expect(screen.getByTestId("composer-run").disabled).toBe(false);
+  });
+});
+
+describe("REPLAY and BOUND on the Agent run tab (SEQ-10)", () => {
+  it("BOUND is not offered here (the lab's server cannot show amount binding); REPLAY is", () => {
+    mount(SC.consent, SC.replay, SC.bound);
+    expect(screen.queryByText(SC.bound.title)).toBeNull();
+    expect(screen.getByText(SC.replay.title)).toBeTruthy();
+  });
+
+  it("REPLAY: after the approved retry runs once, the same call is sent again and the spent receipt is challenged again", async () => {
+    runTool
+      .mockResolvedValueOnce(blocked("mcp_hitl_required", { challengeId: "c1", amount: 300 }))
+      .mockResolvedValueOnce({ ...permitted, body: { ...permitted.body, amount: 300 } })
+      .mockResolvedValueOnce(blocked("mcp_hitl_required", { challengeId: "c2", amount: 300 }));
+    respondConsent.mockResolvedValue({ ok: true, status: 200, body: {} });
+    mount(SC.replay);
+    pick(SC.replay.title);
+    run();
+    await waitFor(() => expect(screen.getByTestId("approval")).toBeTruthy());
+    approve();
+    await waitFor(() => expect(runTool).toHaveBeenCalledTimes(3));
+    expect(runTool.mock.calls[2][0]).toEqual({ tool: "create_transfer", amount: 300 });
+    expect(runTool.mock.calls[2][1]).toBeUndefined(); // a fresh call, not a retry that joins the run
+    await waitFor(() => expect(document.body.textContent).toMatch(/spent|already used|used once/i));
+    expect(respondConsent).toHaveBeenCalledTimes(1); // the replay is not approved for the viewer
+  });
+});
+
+describe("the tab is the mock engine and says so (SEQ-7)", () => {
+  it("states plainly that Real runs live on the Transfer gate tab", () => {
+    render(<AgentRunTab story={storyOf(SC.consent)} mode="real" resetSignal={0} />);
+    expect(document.body.textContent).toMatch(/mock engine/i);
+    expect(document.body.textContent).toMatch(/Transfer gate/);
+    expect(document.body.textContent).not.toMatch(/REAL gateway/);
   });
 });
