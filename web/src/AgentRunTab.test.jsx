@@ -66,6 +66,8 @@ describe("replyOf derives the reply from the run", () => {
     expect(replyOf({ decision: "STEP_UP", amount: 5 }, 428).outcome).not.toBe("PERMIT");
     expect(replyOf({ error: "amount_required" }, 400).outcome).toBe("DENY");
     expect(replyOf({}, 0).outcome).toBe("ERROR");
+    expect(replyOf({ error: "internal" }, 500).outcome).toBe("ERROR"); // a failure of the lab is not a policy refusal
+    expect(replyOf({ error: "rate" }, 429).outcome).toBe("ERROR");
     expect(replyOf({ decision: "PERMIT", amount: 5 }, 403).outcome).not.toBe("PERMIT");
   });
 });
@@ -224,7 +226,7 @@ describe("Approve really clears the beat and the retry joins the same run (SEQ-3
   it("a retry that is held again keeps the Approve and Decline box (SEQ-5)", async () => {
     runTool.mockResolvedValue(blocked("mcp_step_up_required", { step_up_method: "p1mfa", amount: 600 }));
     startMfa.mockResolvedValue({ ok: true, status: 200, body: { challenge: { id: "mfa-1" } } });
-    verifyMfa.mockResolvedValue({ ok: false, status: 401, body: { error: "bad_otp" } });
+    verifyMfa.mockResolvedValue({ ok: true, status: 200, body: {} });
     mount(SC.mfa);
     run();
     await waitFor(() => expect(screen.getByTestId("approval")).toBeTruthy());
@@ -232,6 +234,18 @@ describe("Approve really clears the beat and the retry joins the same run (SEQ-3
     await waitFor(() => expect(runTool).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.getByTestId("approval-approve")).toBeTruthy());
     expect(screen.getByTestId("approval-decline")).toBeTruthy();
+  });
+
+  it("a beat the lab refuses is said, nothing is retried and the box stays (review)", async () => {
+    runTool.mockResolvedValueOnce(blocked("mcp_step_up_required", { step_up_method: "p1mfa", amount: 600 }));
+    startMfa.mockResolvedValue({ ok: false, status: 500, body: {} });
+    mount(SC.mfa);
+    run();
+    await waitFor(() => expect(screen.getByTestId("approval")).toBeTruthy());
+    approve();
+    await waitFor(() => expect(document.body.textContent).toMatch(/did not go through/));
+    expect(runTool).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("approval-approve")).toBeTruthy();
   });
 
   it("Decline tells the gate it was refused, runs nothing, and the Run button works again", async () => {
@@ -245,6 +259,7 @@ describe("Approve really clears the beat and the retry joins the same run (SEQ-3
     expect(runTool).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(screen.queryByTestId("approval")).toBeNull());
     expect(screen.getByTestId("composer-run").disabled).toBe(false);
+    expect(screen.getByTestId("agent-status").textContent).not.toMatch(/held|waiting/i);
   });
 });
 

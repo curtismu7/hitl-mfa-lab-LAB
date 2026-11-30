@@ -27,6 +27,7 @@ export const replyOf = (body = {}, status = null) => {
   if (held === "pending_approval" || body.decision === "HOLD") return { who: "Policy", outcome: "HOLD", text: "I stopped before the tool call: the gateway held it for human approval." };
   if (held) return { who: "Policy", outcome: "HOLD", text: `I paused: ${body.reason || "this action needs a human beat first."}` };
   if (status === 0) return { who: "Gateway", outcome: "ERROR", text: "The lab did not answer, so nothing ran." };
+  if (status === 429 || (status !== null && status >= 500)) return { who: "Gateway", outcome: "ERROR", text: `The lab answered HTTP ${status}, so nothing is claimed about the call.` };
   if ((status !== null && status >= 400) || body.error) return { who: "Gateway", outcome: "DENY", text: `I could not complete that. The gateway answered ${status !== null ? `HTTP ${status}` : "with an error"}${body.error ? ` (${String(body.error).slice(0, 60)})` : ""}. Nothing reached the tool.` };
   if (body.decision !== "PERMIT") return { who: "Gateway", outcome: "ERROR", text: "The lab returned no decision, so nothing is claimed." };
   if (body.receipt || body.approval) return { who: "Agent", outcome: "PERMIT", text: `Done: the transfer of $${body.amount} executed after the human beat cleared it.` };
@@ -119,6 +120,11 @@ export default function AgentRunTab({ story, resetSignal }) {
     setTurns((t) => [...t, { id, you }]);
     const b = run.body || {};
     const beat = await answerBeat(b, approved);
+    if (approved && !beat.ok) {   // the lab refused the answer (or could not be reached): say so, retry nothing, keep the box so it can be tried again
+      setTurns((t) => t.map((x) => (x.id === id ? { id, you, result: { who: "Agent", outcome: "ERROR", text: "The approval did not go through (the lab refused it or did not answer), so I did not retry the call. It is still waiting for you." } } : x)));
+      setPending(pendingOf(b));
+      return;
+    }
     if (!approved) {
       setRun((r) => ({ ...r, declined: true }));
       setTurns((t) => t.map((x) => (x.id === id ? { id, you, result: { who: "Agent", outcome: "DENY", text: "The action was declined; nothing ran." } } : x)));
@@ -166,7 +172,7 @@ export default function AgentRunTab({ story, resetSignal }) {
     if (!t.result || (isLast && !reached)) return { ...base, working: true };
     return { ...base, ...t.result, ...(isLast && approval ? { extra: approval } : {}) };
   }), [turns, reached, pending, live.held]); // eslint-disable-line react-hooks/exhaustive-deps
-  const status = live.playing ? "running" : live.held ? "held" : reply ? (reply.outcome === "DENY" || reply.outcome === "ERROR" ? "refused" : "done") : "ready";
+  const status = live.playing ? "running" : run.declined ? "refused" : live.held ? "held" : reply ? (reply.outcome === "DENY" || reply.outcome === "ERROR" ? "refused" : "done") : "ready";
 
   return (
     <AgentRunLayout

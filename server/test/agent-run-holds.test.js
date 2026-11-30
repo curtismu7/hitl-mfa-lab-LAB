@@ -11,7 +11,7 @@ const client = (url) => {
   const ws = `w-agentrun-${process.pid}-${(seq += 1)}`;
   const call = (path, body, headers = {}) => fetch(`${url}${path}`, { method: body === undefined ? 'GET' : 'POST', headers: { 'content-type': 'application/json', origin: new URL(url).origin, 'x-workspace': ws, ...headers }, body: body === undefined ? undefined : JSON.stringify(body) })
     .then(async (r) => ({ status: r.status, body: await r.json() }));
-  return { call, ready: () => call('/api/policy', { bands: BANDS }) };
+  return { ws, call, ready: () => call('/api/policy', { bands: BANDS }) };
 };
 const heldIndexes = (hops) => hops.map((h, i) => (h.verdict === 'held' ? i : -1)).filter((i) => i >= 0);
 
@@ -72,7 +72,9 @@ for (const [name, spec] of Object.entries(CASES)) {
       assert.deepEqual(heldIndexes(again.body.demoHops), [at]);
 
       const headers = await spec.beat(c, first);
-      const retry = await c.call('/api/transfer', spec.payload, { 'X-Hmlab-Retry': '1', ...headers });
+      const retryRes = await fetch(`${url}/api/transfer`, { method: 'POST', headers: { 'content-type': 'application/json', origin: new URL(url).origin, 'x-workspace': c.ws, 'X-Hmlab-Retry': '1', ...headers }, body: JSON.stringify(spec.payload) });
+      const retry = { status: retryRes.status, body: await retryRes.json() };
+      const header = retryRes.headers.get('traceparent');
       assert.equal(retry.status, 200, `the retry executes (${retry.status} ${retry.body.error || ''})`);
       const hops = retry.body.demoHops;
       assert.deepEqual(heldIndexes(hops), [], 'the retry has no hold left, so the reveal resumes');
@@ -80,6 +82,9 @@ for (const [name, spec] of Object.entries(CASES)) {
       assert.ok(hops.length > at + 1, 'the retry adds hops after the hold');
       assert.match(hops[hops.length - 1].label, /^Receipt presented/);
       assert.deepEqual(hops.map((h) => h.n), hops.map((_, i) => i + 1), 'hops are numbered 1..N');
+      assert.equal(hops[0].traceparent, header, 'the first hop carries the response header\'s traceparent');
+      assert.equal(new Set(hops.map((h) => h.traceparent)).size, hops.length, 'every hop of the path has its own span id');
+      if (name !== 'privilege') assert.match(hops[1].response.text, new RegExp(`decision: ${name === 'consent' ? 'HITL' : 'STEP_UP'}`), 'the gate hop still says what the gate decided before the human beat');
     });
   });
 }
