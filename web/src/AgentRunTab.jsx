@@ -16,6 +16,7 @@ import { runTool, respondConsent, startMfa, verifyMfa, startPush, respondPush, p
 const DEMO_OTP = "123123"; // the labelled demo OTP the MFA beat shows (docs/talk-track.md)
 const HOLD_ERRORS = new Set(["pending_approval", "mcp_hitl_required", "mcp_step_up_required", "ciba_required"]);
 const heldKindOf = (body) => (body && HOLD_ERRORS.has(body.error) ? body.error : null);
+const pendingOf = (body) => (heldKindOf(body) ? { kind: heldKindOf(body), method: body.step_up_method || null } : null);
 
 // The reply comes from the evidence: the call's HTTP status, the run's decision and its error. Nothing the engine did not produce.
 // A 4xx answer is never PERMIT; a hold says it is a hold.
@@ -107,8 +108,7 @@ export default function AgentRunTab({ story, resetSignal }) {
     const body = res.body || {};
     setRun((r) => ({ hops: body.demoHops || [], key: r.key + 1, body, status: res.status }));
     finishTurn(id, you, body, res.status);
-    const kind = heldKindOf(body);
-    setPending(kind ? { kind } : null);
+    setPending(pendingOf(body));
   };
 
   // The hold answers inside the turn: the human-beat endpoints clear it, then the retry joins the same run (same key): the hops already drawn stay, the new ones draw.
@@ -128,9 +128,8 @@ export default function AgentRunTab({ story, resetSignal }) {
     const body = res.body || {};
     setRun((r) => ({ hops: body.demoHops?.length ? body.demoHops : r.hops, key: r.key, body, status: res.status }));
     finishTurn(id, you, body, res.status);
-    const kind = heldKindOf(body);
-    setPending(kind ? { kind } : null); // held again (the beat did not clear it): the box stays
-    if (!kind && ran.call?.replay && !replayed.current && body.decision === "PERMIT") setReplayDue(true);
+    setPending(pendingOf(body)); // held again (the beat did not clear it): the box stays
+    if (!heldKindOf(body) && ran.call?.replay && !replayed.current && body.decision === "PERMIT") setReplayDue(true);
   };
 
   // REPLAY: once the approved call has been drawn to the end, the same call is sent again. The receipt was spent by the first, so the gate challenges again.
@@ -146,14 +145,13 @@ export default function AgentRunTab({ story, resetSignal }) {
       const body = res.body || {};
       setRun((r) => ({ hops: body.demoHops || [], key: r.key + 1, body, status: res.status }));
       finishTurn(id, you, body, res.status, heldKindOf(body) ? { text: "I sent the same call again. The approval was single-use and is already spent, so the gate challenged it again." } : {});
-      const kind = heldKindOf(body);
-      setPending(kind ? { kind } : null);
+      setPending(pendingOf(body));
     })();
   }, [replayDue, live.done]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const approval = pending && live.held ? (
     <div className="approval" data-testid="approval">
-      <p><strong>Waiting for you.</strong> {pending.kind === "mcp_step_up_required" ? "Approve here to complete the mock device MFA and retry." : pending.kind === "pending_approval" ? "The gateway held the call. Approve as the approver in HITL Requests (mock) and the call is retried." : pending.kind === "ciba_required" ? "The policy asked for approval on your phone. Approve here to answer it out-of-band and retry." : "The policy needs a human beat before the call runs."}</p>
+      <p><strong>Waiting for you.</strong> {pending.kind === "mcp_step_up_required" ? (pending.method === "pingid-push" ? "Approve here to answer the PingID push on the mock phone and retry." : "Approve here to complete the mock device MFA (demo code) and retry.") : pending.kind === "pending_approval" ? "The gateway held the call. Approve as the approver in HITL Requests (mock) and the call is retried." : pending.kind === "ciba_required" ? "The policy asked for approval on your phone. Approve here to answer it out-of-band and retry." : "The policy needs a human beat before the call runs."}</p>
       <div className="approval__actions">
         <button type="button" className="primary" data-testid="approval-approve" onClick={() => decide(true)}>Approve</button>
         <button type="button" data-testid="approval-decline" onClick={() => decide(false)}>Decline</button>

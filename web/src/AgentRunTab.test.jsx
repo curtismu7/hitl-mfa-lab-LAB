@@ -187,6 +187,7 @@ describe("Approve really clears the beat and the retry joins the same run (SEQ-3
     mount(SC.push);
     run();
     await waitFor(() => expect(screen.getByTestId("approval")).toBeTruthy());
+    expect(screen.getByTestId("approval").textContent).toMatch(/PingID push/);
     approve();
     await waitFor(() => expect(runTool).toHaveBeenCalledTimes(2));
     expect(startPush).toHaveBeenCalledWith({ amount: 150 });
