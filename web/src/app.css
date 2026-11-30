@@ -192,3 +192,7 @@ button.running, button.primary.running { background: var(--accent-gradient); bor
 .phone-screen .modal__actions button[data-testid="pingid-deny"] { background: var(--th-deny-bg); color: var(--th-deny-text); }
 .phone-screen input { color: var(--th-text); border-radius: 12px; }
 .phone__app { margin: 0 0 4px; font-size: var(--font-size-xs); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--on-box); opacity: 0.7; }
+
+/* Animation layer on the diagram (ArrowAnimation): the packet that travels each arrow as it is drawn. Theme tokens only. */
+.flow-replay { margin: 0 0 8px; }
+.pat-packet { position: absolute; left: 0; top: 0; width: 16px; height: 16px; border-radius: 50%; background: var(--pk, var(--flow-info)); box-shadow: 0 0 0 5px color-mix(in srgb, var(--pk, var(--flow-info)) 25%, transparent), 0 0 16px 2px var(--pk, var(--flow-info)); opacity: 0; pointer-events: none; z-index: 5; }

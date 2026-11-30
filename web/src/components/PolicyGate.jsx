@@ -582,6 +582,7 @@ export default function PolicyGate({ story, vertical = "retail", mode = "mock", 
   const [fail, setFail] = useState(null);
   const [beat, setBeat] = useState(null); // { kind: 'hitl'|'mfa'|'ciba', amount }
   const [trail, setTrail] = useState([]); // the arrows the flow diagram has walked
+  const [flowGen, setFlowGen] = useState(0); // bumped for each fresh run, so the flow animation starts over even when the new run walks the same arrows
   const [issued, setIssued] = useState({}); // what the human beats minted: { challenge, receipt }
   const [pattern, setPattern] = useState(null);
   const [realEx, setRealEx] = useState([]); // Real: the exchanges the shared "What Privilege did" panel shows
@@ -611,7 +612,7 @@ export default function PolicyGate({ story, vertical = "retail", mode = "mock", 
   useEffect(() => { loadBands(); }, [loadBands, resetSignal]);
 
   // A fresh call starts the flow and the reel over; the retry after a human beat continues them.
-  const showFresh = useCallback((body) => { setObsGen((g) => g + 1); setObsNoRun(false); setObsAfterReset(false); setRun(body); setTrail((t) => nextTrail(t, body, true)); const cid = body.challengeId || body.approval?.instruction_id; setIssued(cid ? { challenge: { id: cid, ...(body.approval ? { approval: body.approval } : {}) } } : {}); }, []);
+  const showFresh = useCallback((body) => { setFlowGen((g) => g + 1); setObsGen((g) => g + 1); setObsNoRun(false); setObsAfterReset(false); setRun(body); setTrail((t) => nextTrail(t, body, true)); const cid = body.challengeId || body.approval?.instruction_id; setIssued(cid ? { challenge: { id: cid, ...(body.approval ? { approval: body.approval } : {}) } } : {}); }, []);
   const showRetry = useCallback((body) => { setRun(body); setTrail((t) => nextTrail(t, body, false)); }, []);
 
   // Run a shipped scenario: set its bands, then make the call — exactly what the gate measures.
@@ -760,7 +761,7 @@ export default function PolicyGate({ story, vertical = "retail", mode = "mock", 
 
       <section className="panel gate-step" aria-labelledby="flow-h" data-testid="step-flow">
         <h2 id="flow-h"><span className="gate-step__n">2</span> Watch the flow</h2>
-        <LiveFlow pattern={pattern} trail={trail} run={run} resetSignal={resetSignal} />
+        <LiveFlow pattern={pattern} trail={trail} run={run} resetSignal={resetSignal} runKey={flowGen} />
       </section>
 
       <section className="panel gate-step" aria-labelledby="reel-h" data-testid="step-reel">

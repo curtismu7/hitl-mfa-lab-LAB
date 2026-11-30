@@ -240,3 +240,17 @@ describe("Real mode runs", () => {
     expect(r.decision).toBe("PERMIT"); expect(r.receipt).toBeUndefined();
   });
 });
+
+import { toneOf as _toneOf } from "./liveFlow";
+describe("toneOf (animation colour)", () => {
+  it("maps a run to deny / wait / ok / none", () => {
+    expect(_toneOf(null)).toBe("");
+    expect(_toneOf({ decision: "DENY" })).toBe("deny");
+    expect(_toneOf({ error: "consent_denied" })).toBe("deny");
+    expect(_toneOf({ error: "mcp_step_up_required" })).toBe("wait");
+    expect(_toneOf({ decision: "PERMIT" })).toBe("ok");
+    expect(_toneOf({ decision: "REFUSED", error: "real_refused" })).toBe("deny");
+    expect(_toneOf({ error: "approval_rejected" })).toBe("deny");
+    expect(_toneOf({ error: "pending_approval" })).toBe("wait");
+  });
+});

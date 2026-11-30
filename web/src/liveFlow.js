@@ -22,6 +22,13 @@ export function beatOf(run) {
 /** A run that is stopped at a human beat (not denied by the gate, not yet permitted). */
 export const isPaused = (run) => !!run && ["mcp_hitl_required", "mcp_step_up_required", "ciba_required", "pending_approval"].includes(run.error);
 
+/** How the run is going, for colouring the animation: "deny" (refused, or the human said no), "wait" (stopped at a human beat), "ok" (carried on), "" (no run). */
+export function toneOf(run) {
+  if (!run) return "";
+  if (run.decision === "DENY" || run.decision === "REFUSED" || /denied|rejected/.test(run.error || "")) return "deny";
+  return isPaused(run) ? "wait" : "ok";
+}
+
 const shortLabel = (label) => String(label || "").split(":")[0].trim();
 
 /** The run's hops as arrows between diagram boxes. A hop that stays on one box (the gate evaluating) is not an arrow. */
