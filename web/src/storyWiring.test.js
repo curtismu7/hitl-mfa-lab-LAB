@@ -1,0 +1,159 @@
+// Story wiring (2026-11-30 fixes): the walk-through opens the Transfer gate tab, waits for the page to have DRAWN each run, announces one run per viewer action,
+// and turns every page action video/take.py makes between two bubbles into a prompt step.
+import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
+import { createHost, buildSteps, openGateTab } from "./storyWiring.js";
+import { STEPS } from "./storyScript.js";
+
+const CAPTIONS = { steps: { sample_closing_lead: { text: "l" }, sample_closing_bullet: { text: "b" } } };
+const fire = (name, detail) => window.dispatchEvent(new CustomEvent(name, { detail }));
+
+beforeEach(() => { document.body.innerHTML = ""; window.location.hash = ""; });
+afterEach(() => { vi.useRealTimers(); });
+
+describe("waitForRun resolves only after the page has drawn the run (STORY-2)", () => {
+  it("waits the settle time after the run ends", async () => {
+    vi.useFakeTimers();
+    const host = createHost({ settleMs: 400 });
+    const m = host.mark();
+    let done = null;
+    host.waitForRun(m, 60000).then((r) => { done = r; });
+    fire("hmlab:run-start"); fire("hmlab:run-end", { ok: true });
+    await vi.advanceTimersByTimeAsync(399);
+    expect(done).toBeNull();
+    await vi.advanceTimersByTimeAsync(2);
+    expect(done).toEqual({ ok: true });
+    host.dispose();
+  });
+
+  it("a run that begins while the page settles (the retry after an approval) is waited for too", async () => {
+    vi.useFakeTimers();
+    const host = createHost({ settleMs: 400 });
+    const m = host.mark();
+    let done = null;
+    host.waitForRun(m, 60000).then((r) => { done = r; });
+    fire("hmlab:run-start"); fire("hmlab:run-end", { ok: true });   // the approver's decision
+    await vi.advanceTimersByTimeAsync(100);
+    fire("hmlab:run-start");                                         // the retry starts
+    await vi.advanceTimersByTimeAsync(2000);                         // slow: past the first settle
+    expect(done).toBeNull();
+    fire("hmlab:run-end", { ok: true });
+    await vi.advanceTimersByTimeAsync(399);
+    expect(done).toBeNull();
+    await vi.advanceTimersByTimeAsync(2);
+    expect(done).toEqual({ ok: true });
+    host.dispose();
+  });
+
+  it("a failed run or a Reset still resolves at once, with its reason", async () => {
+    vi.useFakeTimers();
+    const host = createHost({ settleMs: 400 });
+    let done = null;
+    host.waitForRun(host.mark(), 60000).then((r) => { done = r; });
+    fire("hmlab:reset");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(done).toMatchObject({ ok: false });
+    host.dispose();
+  });
+});
+
+describe("one viewer action announces one run (STORY-2)", () => {
+  it("the scenario's setup write (POST /api/policy) is a step for the run record but not a run", async () => {
+    const { setPolicy } = await import("./api.js");
+    const events = [];
+    const on = (n) => window.addEventListener(n, () => events.push(n));
+    ["hmlab:run-start", "hmlab:run-end", "hmlab-step"].forEach(on);
+    window.fetch = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ bands: {} }) });
+    await setPolicy({ bands: {} });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(events.filter((e) => e === "hmlab:run-start")).toHaveLength(0);
+    expect(events.filter((e) => e === "hmlab:run-end")).toHaveLength(0);
+    expect(events.filter((e) => e === "hmlab-step")).toHaveLength(1);
+  });
+});
+
+describe("the gate tab (STORY-1)", () => {
+  it("switchTab sets the hash, and leaves a scenario hash on the gate tab alone", () => {
+    const host = createHost();
+    host.switchTab("gate");
+    expect(window.location.hash).toBe("#gate");
+    window.location.hash = "scenario-privilege-pingid";
+    host.switchTab("gate");
+    expect(window.location.hash).toBe("#scenario-privilege-pingid");
+    host.dispose();
+  });
+
+  it("every step that points at the gate carries tab gate and buildSteps passes it on", () => {
+    const gateTargets = STEPS.filter((s) => s.type === "bubble" && s.key !== "intro");
+    for (const s of gateTargets) expect(s.tab, s.key).toBe("gate");
+    const host = createHost();
+    const built = buildSteps({ captions: CAPTIONS, host });
+    for (const s of gateTargets) expect(built.find((b) => b.key === s.key).tab, s.key).toBe("gate");
+    host.dispose();
+  });
+
+  it("openGateTab opens the tab and resolves when the first target is on the page; it never hangs when it is not", async () => {
+    vi.useFakeTimers();
+    let ready = null;
+    openGateTab({ tries: 10, delayMs: 100 }).then((r) => { ready = r; });
+    expect(window.location.hash).toBe("#gate");
+    await vi.advanceTimersByTimeAsync(250);
+    expect(ready).toBeNull();
+    document.body.innerHTML = '<div data-testid="step-pick"></div>';
+    await vi.advanceTimersByTimeAsync(150);
+    expect(ready).toBe(true);
+    document.body.innerHTML = "";
+    let gaveUp = null;
+    openGateTab({ tries: 3, delayMs: 100 }).then((r) => { gaveUp = r; });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(gaveUp).toBe(false);
+  });
+});
+
+describe("every page action take.py makes between two bubbles is a prompt step (STORY-3)", () => {
+  const step = (k) => STEPS.find((s) => s.key === k);
+  it("Approve in HITL Requests, Approve on the phone and the boundary call are presses, in Mock", () => {
+    expect(step("instruction").prompt.press.selector).toBe("[data-testid=privilege-approve]");
+    expect(step("approve").prompt.press.selector).toBe("[data-testid=pingid-approve]");
+    expect(step("executed").prompt.press.selector).toBe("[data-testid=call-run]");
+    for (const k of ["instruction", "approve", "executed"]) expect(step(k).prompt.modes, k).toEqual(["mock"]);
+  });
+  it("the push bubble waits for the phone to appear", () => {
+    expect(step("push").trigger).toBe("frame");
+  });
+  it("Real keeps no press the page cannot make: the approval there is in the real console", () => {
+    const real = buildSteps({ captions: CAPTIONS, host: { ...createHost(), mode: () => "real" } });
+    for (const k of ["instruction", "approve", "executed"]) expect(real.find((s) => s.key === k).prompt, k).toBeUndefined();
+    const mock = buildSteps({ captions: CAPTIONS, host: createHost() });
+    for (const k of ["instruction", "approve", "executed"]) expect(mock.find((s) => s.key === k).prompt, k).toBeTruthy();
+  });
+
+  it("the boundary press opens the panel, enters 600, declares the Privilege step-up and presses Call", async () => {
+    document.body.innerHTML = `<details data-testid="step-try"><summary>Try</summary>
+      <input type="number" data-testid="call-amount" value="150" />
+      <select data-testid="call-declared"><option value="">none</option><option value="privilege">privilege</option></select>
+      <button data-testid="call-run">Call as the agent</button></details>`;
+    const seen = [];
+    const amount = document.querySelector("[data-testid=call-amount]");
+    amount.addEventListener("input", () => seen.push(["amount", amount.value]));
+    const sel = document.querySelector("[data-testid=call-declared]");
+    sel.addEventListener("change", () => seen.push(["declared", sel.value]));
+    document.querySelector("[data-testid=call-run]").addEventListener("click", () => seen.push(["click", `${amount.value}/${sel.value}/${document.querySelector("details").open}`]));
+    const host = createHost();
+    await host.send(step("executed"));
+    expect(seen).toEqual([["amount", "600"], ["declared", "privilege"], ["click", "600/privilege/true"]]);
+    host.dispose();
+  });
+});
+
+describe("the verdict bubble reads the heading, not the run-together text (STORY-7b)", () => {
+  it("verdict1 shows the heading line only, then the receipt", () => {
+    document.body.innerHTML = `<div data-testid="verdict"><strong class="verdict__word">PERMITTED — the policy allows this transfer; it executed</strong><p class="reason">amount-independent</p><p data-testid="receipt">Receipt <code>ins_1</code> presented — single-use.</p></div>`;
+    const host = createHost();
+    const built = buildSteps({ captions: CAPTIONS, host }).find((s) => s.key === "executed");
+    const lines = built.lines();
+    expect(lines[0]).toBe("PERMITTED — the policy allows this transfer; it executed");
+    expect(lines[0]).not.toMatch(/amount-independent|Receipt/);
+    expect(lines[1]).toMatch(/^receipt: Receipt/);
+    host.dispose();
+  });
+});
