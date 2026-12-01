@@ -75,9 +75,9 @@ async function answerBeat(body, approved) {
 }
 
 export default function AgentRunTab({ story, resetSignal }) {
-  // BOUND (an approval for $300 does not authorize $600) needs the server to bind a receipt to an amount across kinds, which it does not: a consent receipt can
-  // never discharge a device-MFA step-up. It stays on the Transfer gate tab as its lesson text and is not offered here.
-  const cases = useMemo(() => story.scenarios.filter((c) => !c.call?.reuseReceiptFor), [story]);
+  // Every scenario is opt-in and sends its own call. BOUND deliberately uses no receipt here: its $600 request must take
+  // its own MFA step-up. The Transfer gate additionally demonstrates that the smaller receipt cannot discharge it.
+  const cases = useMemo(() => story.scenarios, [story]);
   const [chosen, setChosen] = useState(cases[0]);
   const [ran, setRan] = useState(cases[0]); // frozen when Run is pressed (guide §15)
   const [run, setRun] = useState({ hops: [], key: 0 });
@@ -196,10 +196,10 @@ export default function AgentRunTab({ story, resetSignal }) {
   return (
     <AgentRunLayout
       agent={<AgentColumn
-        agent={{ initials: "AI", name: "Transfer agent", actingFor: "the account owner · retail" }}
+        agent={{ initials: "AI", name: "AirGuard Airline flight-recovery agent", actingFor: "a passenger · AirGuard Operations - Flight Irregularity Operations" }}
         now={nowOf(live)}
         status={status}
-        starter={{ title: "Transfer agent", blurb: "Pick a use case and press Run. The evidence column draws every hop the gate took." }}
+        starter={{ title: "Refund assistance with a human gate", blurb: "Pick one of the nine passenger-refund use cases and press Run. The same create_transfer engine decides each call; the evidence column draws every hop the gate took." }}
         turns={turnsForColumn}
         scrollKey={last?.id}
         chips={{ label: "Use cases", items: cases.map((c) => ({ id: c.id, text: c.title, pressed: c.id === chosen.id, onPick: () => setChosen(c) })) }}

@@ -86,19 +86,36 @@ test('GET /api/scenarios returns the filled story; customer.config.json is read 
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'hml-')), 'customer.config.json');
   await withServer(async (url) => {
     let j = await (await fetch(`${url}/api/scenarios`)).json();
-    assert.equal(j.scenarios.length, 8);
+    assert.equal(j.scenarios.length, 9);
+    assert.deepEqual(j.verticals, ['airlines', 'retail', 'health', 'finance']);
+    assert.match(j.title, /AirGuard Airline/);
+    assert.equal(j.scenarios.find((s) => s.id === 'permit-low-value').call.amount, 120);
+    assert.equal(j.scenarios.find((s) => s.id === 'permit-low-value').expected, 'PERMIT');
     assert.ok(!/\{\{/.test(JSON.stringify(j)), 'no unfilled token');
     assert.match(j.tokenLabel, /MOCK/);
     assert.ok(j.facts.some((f) => f.id === 'receipt-amount-bound' && f.status === 'measured'));
     assert.ok(j.tools.length >= 1, 'the tool list ships with the story');
     j = await (await fetch(`${url}/api/scenarios?vertical=finance`)).json();
-    assert.match(j.rule.appliesTo, /fabrikam/);
+    assert.match(j.rule.appliesTo, /airguard/);
+    assert.equal(j.title, "HITL & MFA: AirGuard TravelPay asks a person before issuing a refund");
     j = await (await fetch(`${url}/api/scenarios?vertical=__proto__`)).json();
-    assert.match(j.rule.appliesTo, /northwind/, 'unknown vertical keeps the default');
+    assert.match(j.rule.appliesTo, /airguard/, 'unknown vertical keeps the AirGuard default');
     fs.writeFileSync(file, JSON.stringify({ cast: { host: 'customhost' } }));
     j = await (await fetch(`${url}/api/scenarios`)).json();
     assert.match(j.rule.appliesTo, /customhost/);
   }, { configFile: file });
+});
+
+test('the opt-in $120 refund is a genuine PERMIT in the unchanged transfer engine', async () => {
+  await withServer(async (url) => {
+    const r = await fetch(`${url}/api/transfer`, { method: 'POST', headers: { 'content-type': 'application/json', origin: url }, body: JSON.stringify({ tool: 'create_transfer', amount: 120 }) });
+    assert.equal(r.status, 200);
+    const j = await r.json();
+    assert.equal(j.decision, 'PERMIT');
+    assert.equal(j.amount, 120);
+    assert.ok(!Object.hasOwn(j, 'receipt'), 'no approval receipt is invented for an ordinary permit');
+    assert.ok(j.demoHops.every((h) => h.verdict !== 'held'));
+  });
 });
 
 test('GET /api/policy returns the default bands; POST /api/policy reconfigures them live and a crossing edit falls back', async () => {

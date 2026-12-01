@@ -5,7 +5,7 @@ import App, { LINE_LOCAL } from "./App";
 import { labelOffsets } from "./components/PatternDiagram";
 
 const STORY = {
-  title: "t", intro: "intro text", banner: "SIMULATED: mock gate", tokenLabel: "MOCK policy decisions", hosted: false, verticals: ["retail", "health"],
+  title: "t", intro: "intro text", banner: "SIMULATED: mock gate", tokenLabel: "MOCK policy decisions", hosted: false, verticals: ["airlines", "retail", "health"],
   rule: { name: "Transfer gate bands (mock authorization policy)", appliesTo: "Agent gateway", note: "n", defaults: { confirmUsd: 250, mfaUsd: 500, denyCeilingUsd: 2000 } },
   tools: [{ name: "create_transfer", tier: "write", lesson: "l" }],
   scenarios: [
@@ -752,7 +752,7 @@ describe("diagram tab", () => {
     await ready();
     await userEvent.click(screen.getByRole("link", { name: "Diagram" }));
     expect(await screen.findByText("Transfer gate: amount bands")).toBeInTheDocument();
-    expect(calls.some((c) => c.url.startsWith("/api/diagram?vertical=retail"))).toBe(true);
+    expect(calls.some((c) => c.url.startsWith("/api/diagram?vertical=airlines"))).toBe(true);
     expect(screen.getByTestId("mode-modal")).toBeInTheDocument();
     expect(screen.getByLabelText("Walkthrough speed")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /simulate/i }));

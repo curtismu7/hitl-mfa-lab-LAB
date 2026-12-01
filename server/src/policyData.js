@@ -6,8 +6,8 @@
 export const BANNER = 'SIMULATED: a mock authorization policy, mock MFA step-up, a mock CIBA out-of-band approval, and a mock Privilege gateway hold confirmed by a mock PingID. Nothing here calls a real identity provider, gateway, policy engine or tenant.';
 export const HOSTED_BANNER = 'HOSTED SIMULATION: a mock authorization policy, mock MFA step-up, a mock CIBA out-of-band approval, and a mock Privilege gateway hold confirmed by a mock PingID. Nothing here calls a real identity provider, gateway, policy engine or tenant.';
 
-export const TITLE = "HITL & MFA: {{castBrand}}'s agent asks a human before money moves";
-export const INTRO = 'An agent attempts a transfer. The mock policy decides by amount band — PERMIT below the confirm bar, human consent in the confirm band, MFA step-up at the MFA bar, hard DENY above the ceiling — and CIBA requests out-of-band approval on the user\'s own device for a sensitive agent-initiated action, regardless of amount. Approval receipts are single-use and amount-bound.';
+export const TITLE = "HITL & MFA: {{castBrand}} asks a person before issuing a refund";
+export const INTRO = 'A {{castBrand}} flight-recovery agent attempts a refund in AirGuard Operations - Flight Irregularity Operations. The mock policy decides by amount band — PERMIT below the confirm bar, human consent in the confirm band, MFA step-up at the MFA bar, hard DENY above the ceiling — and CIBA requests out-of-band approval on the passenger\'s own device for a sensitive agent-initiated action, regardless of amount. Approval receipts are single-use and amount-bound. The tool stays create_transfer, so AirGuard TravelPay preserves the transfer story.';
 
 // status: measured = seen live in AI-DEMO2 (transfer gate + CIBA page); inferred = our reading; UNVERIFIED = not confirmed.
 export const FACTS = [
@@ -44,8 +44,17 @@ export const TOOLS = [
   { name: 'create_transfer', tier: 'write', lesson: 'The amount-bearing write tool every scenario drives.' },
 ];
 
-// Seven scenarios: the walkthrough of the gate (UC8, UC7, UC22, the Privilege + PingID hold, UC6-adjacent, receipts).
+// Nine scenarios: a low-value PERMIT, the gate walkthrough (UC8, UC7, UC22, the Privilege + PingID hold, UC6-adjacent), and receipts.
 export const SCENARIOS = [
+  {
+    id: 'permit-low-value',
+    title: 'ALLOW: $120 refund needs no human beat',
+    bands: { confirmUsd: 250, mfaUsd: 500, denyCeilingUsd: 2000 },
+    call: { tool: 'create_transfer', amount: 120 },
+    declaredStepUp: null,
+    expected: 'PERMIT',
+    lesson: 'The refund is below the confirm bar. The same create_transfer engine permits it immediately: no consent, receipt or step-up is invented.',
+  },
   {
     id: 'consent-hitl',
     title: 'HITL: $300 needs human consent',

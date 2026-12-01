@@ -8,11 +8,12 @@ const MAX_CAST = 40;
 const ID = /^[a-z0-9-]{1,40}$/;
 
 export const VERTICALS = {
-  retail: { castBrand: 'Northwind Retail', castAgentId: 'orders-agent', castClientId: 'orders-agent', castHost: 'northwind' },
-  health: { castBrand: 'Contoso Health', castAgentId: 'claims-agent', castClientId: 'claims-agent', castHost: 'contoso' },
-  finance: { castBrand: 'Fabrikam Bank', castAgentId: 'payments-agent', castClientId: 'payments-agent', castHost: 'fabrikam' },
+  airlines: { castBrand: 'AirGuard Airline', castAgentId: 'flight-recovery-agent', castClientId: 'flight-recovery-agent', castHost: 'airguard' },
+  retail: { castBrand: 'AirGuard Airline', castAgentId: 'flight-recovery-agent', castClientId: 'flight-recovery-agent', castHost: 'airguard' },
+  health: { castBrand: 'AirGuard Clinics', castAgentId: 'flight-recovery-agent', castClientId: 'flight-recovery-agent', castHost: 'airguard' },
+  finance: { castBrand: 'AirGuard TravelPay', castAgentId: 'flight-recovery-agent', castClientId: 'flight-recovery-agent', castHost: 'airguard' },
 };
-export const DEFAULT_VERTICAL = 'retail';
+export const DEFAULT_VERTICAL = 'airlines';
 export const DEFAULT_CAST = VERTICALS[DEFAULT_VERTICAL];
 
 export const unfilled = (text, cast) => [...String(text).matchAll(TOKEN)].map((m) => m[1]).filter((k) => !Object.hasOwn(cast, k));

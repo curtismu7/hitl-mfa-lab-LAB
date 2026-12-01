@@ -41,6 +41,7 @@ describe("hand-off from Customer Agent LAB", () => {
     expect(SCENARIOS.find((x) => x.id === UC_SCENARIO.UC8).title).toMatch(/consent/);
     expect(SCENARIOS.find((x) => x.id === UC_SCENARIO.UC22).title).toMatch(/CIBA/);
     for (const v of ["banking", "healthcare", "retail"]) expect(Object.keys(VERTICALS)).toContain(verticalFor({ vertical: v }));
+    expect(VERTICALS.airlines.castBrand).toBe("AirGuard Airline");
     expect(scenarioFor({ uc: "UC27" })).toBeNull();
     expect(scenarioFor({ uc: "toString" })).toBeNull();
     expect(verticalFor({ vertical: "constructor" })).toBeNull();
@@ -63,7 +64,7 @@ describe("hand-off from Customer Agent LAB", () => {
     window.location.hash = "#gate"; render(<App />);
     expect(screen.getByRole("note", NOTE)).toBeTruthy();
     await waitFor(() => expect(screen.getByTestId("pg").textContent).toBe("null"));
-    expect(calls.filter((u) => u.startsWith("/api/scenarios")).every((u) => u.endsWith("retail"))).toBe(true);
+    expect(calls.filter((u) => u.startsWith("/api/scenarios")).every((u) => u.endsWith("airlines"))).toBe(true);
   });
 
   it("no from, an unknown from or a bad id: no strip, no button, defaults", async () => {

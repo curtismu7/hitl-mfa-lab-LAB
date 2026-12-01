@@ -45,7 +45,7 @@ const hashParts = () => {
 export default function App() {
   // Opened from Customer Agent LAB: preselect the matching scenario and vertical (handoffMap.js), once, on load.
   const [handoff] = useState(() => readReturnContext(window.location.search));
-  const [vertical, setVertical] = useState(() => verticalFor(handoff) || "retail");
+  const [vertical, setVertical] = useState(() => verticalFor(handoff) || "airlines");
   const [story, setStory] = useState(null);
   const [info, setInfo] = useState(undefined); // undefined = loading, null = failed
   const [error, setError] = useState(null);

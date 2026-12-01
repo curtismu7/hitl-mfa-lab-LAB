@@ -1,6 +1,6 @@
 // Agent run tab adoption (guide §11): default tab, old tabs and hashes, reply derived from the run, plus the fixes of 2026-11-30:
 // the verdict comes from the HTTP status, Approve really clears each beat, a retry joins the same run, the box shows at the held hop,
-// the header counts "n of N hops", the tab is honestly the mock engine, and REPLAY / BOUND show their lesson (or are not offered).
+// the header counts "n of N hops", the tab is honestly the mock engine, and REPLAY / BOUND remain available with their own calls.
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, act } from "@testing-library/react";
 import AgentRunTab, { replyOf } from "./AgentRunTab.jsx";
@@ -28,6 +28,7 @@ const SC = {
   deny: scenario("deny-ceiling", "DENY: $2500", { tool: "create_transfer", amount: 2500 }),
   replay: scenario("receipt-replay", "REPLAY: spent receipt", { tool: "create_transfer", amount: 300, replay: true }),
   bound: scenario("receipt-amount-bound", "BOUND: $300 is not $600", { tool: "create_transfer", amount: 600, reuseReceiptFor: 300 }),
+  allow: scenario("permit-low-value", "ALLOW: $120 refund", { tool: "create_transfer", amount: 120 }),
 };
 const storyOf = (...cases) => ({ scenarios: cases, banner: "b", intro: "i", talkTrack: [], verticals: ["retail"], hosted: false });
 
@@ -78,6 +79,22 @@ describe("AgentRunTab", () => {
     expect(screen.getByTestId("agent-column")).toBeTruthy();
     expect(screen.getByTestId("evidence-column")).toBeTruthy();
     expect(screen.getByText("DENY: $2500")).toBeTruthy();
+  });
+
+  it("offers the approved low-value refund as a real opt-in PERMIT case, including BOUND", () => {
+    mount(SC.consent, SC.deny, SC.bound, SC.allow);
+    expect(screen.getByText("ALLOW: $120 refund")).toBeTruthy();
+    expect(screen.getByText("BOUND: $300 is not $600")).toBeTruthy();
+    expect(screen.getByText("AirGuard Airline", { exact: false })).toBeTruthy();
+  });
+
+  it("the BOUND case runs its own $600 step-up instead of silently substituting another scenario", async () => {
+    runTool.mockResolvedValue(blocked("mcp_step_up_required", { step_up_method: "p1mfa" }, 428));
+    mount(SC.consent, SC.bound);
+    pick("BOUND: $300 is not $600");
+    run();
+    await waitFor(() => expect(runTool).toHaveBeenCalledWith({ tool: "create_transfer", amount: 600 }));
+    expect(await screen.findByTestId("approval")).toBeTruthy();
   });
 
   it("a run fills the evidence column with the run's demoHops, counted n of N", async () => {
@@ -282,9 +299,9 @@ describe("Approve really clears the beat and the retry joins the same run (SEQ-3
 });
 
 describe("REPLAY and BOUND on the Agent run tab (SEQ-10)", () => {
-  it("BOUND is not offered here (the lab's server cannot show amount binding); REPLAY is", () => {
+  it("BOUND is offered as its own step-up; the smaller receipt arrives only from an earlier HITL run; REPLAY is offered", () => {
     mount(SC.consent, SC.replay, SC.bound);
-    expect(screen.queryByText(SC.bound.title)).toBeNull();
+    expect(screen.getByText(SC.bound.title)).toBeTruthy();
     expect(screen.getByText(SC.replay.title)).toBeTruthy();
   });
 
