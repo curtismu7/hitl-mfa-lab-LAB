@@ -1,12 +1,25 @@
-// Four tabs (Agent run first) are wider than a phone. On narrow screens the nav is full width, so it must wrap, or the page scrolls sideways (found in a 375px browser check).
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
-describe("shell nav on a phone", () => {
+// The nav lives in the shared TopMenu slot. The shared container query hides the
+// desktop nav below 600px and repeats it in the phone sheet; the app must override
+// its older red-pill and forced-wrapping styles, never the vendored package.
+describe("shell nav in the final-UI menu slot", () => {
   const css = readFileSync(path.join(process.cwd(), "src", "app.css"), "utf8");
-  const phone = css.split("@media (max-width: 600px)").slice(1).join("\n");
-  it("wraps its pills at 600px and below", () => {
-    expect(/\.shell-nav\s*\{[^}]*flex-wrap:\s*wrap/.test(phone)).toBe(true);
+
+  it("keeps one desktop row and does not force the nav to a second row on phones", () => {
+    expect(css).toContain(".shell-bar { position: sticky;");
+    expect(css).toContain("flex-wrap: nowrap;");
+    expect(css).not.toMatch(/\.shell-bar h1\s*\{[^}]*font-size/);
+    expect(css).not.toMatch(/\.shell-brand\s*\{[^}]*flex-wrap:\s*wrap/);
+    expect(css).not.toMatch(/\.shell-bar \.shell-nav a\[aria-current="page"\]\s*\{[^}]*background:\s*var\(--accent-gradient\)/);
+    expect(css).toMatch(/@container shell \(max-width: 599px\)[\s\S]*\.top-menu__row > \.shell-bar__nav\s*\{ display: none;/);
+  });
+
+  it("gives the repeated sheet nav readable stacked links", () => {
+    expect(css).toMatch(/\.shell-bar \.shell-nav \.shell-nav__list\s*\{[^}]*display:\s*flex/);
+    expect(css).toMatch(/@container shell \(max-width: 599px\)[\s\S]*\.shell-bar \.sheet \.shell-nav\s*\{[^}]*display:\s*grid/);
+    expect(css).toMatch(/@container shell \(max-width: 599px\)[\s\S]*\.shell-bar \.sheet \.shell-nav a\s*\{[^}]*min-height:\s*44px/);
   });
 });

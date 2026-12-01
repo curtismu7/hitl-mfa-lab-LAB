@@ -24,6 +24,16 @@ const STORY = {
   ],
   cast: { castHost: "northwind", castBrand: "Northwind Retail" },
 };
+const STORY_CAPTIONS = {
+  opening: { title: "HITL & MFA", header: "HITL MFA Lab", lead: "A guided story.", verdict: "Follow the agent's human beat.", colA: { heading: "Agent", lines: ["Asks."] }, colB: { heading: "Human", lines: ["Decides."] } },
+  closing: { title: "End", lead: "Finished.", verdict: "Done.", colA: { heading: "A", lines: ["Done."] }, colB: { heading: "B", lines: ["Done."] } },
+  slides: {
+    sample_note: { title: "A simulated story", header: "HITL MFA Lab", lead: "Mock decisions.", verdict: "Nothing is real.", colA: { heading: "A", lines: ["Mock."] }, colB: { heading: "B", lines: ["Simulated."] } },
+    real_vs_sim: { title: "Mock and Real", lead: "Two paths.", verdict: "Kept apart.", colA: { heading: "A", lines: ["Mock."] }, colB: { heading: "B", lines: ["Real."] } },
+    retry_rule: { title: "Retry", lead: "One receipt.", verdict: "One retry.", colA: { heading: "A", lines: ["Bound."] }, colB: { heading: "B", lines: ["Used."] } },
+  },
+  steps: Object.fromEntries([...Object.keys(STORY.slides || {}), "sample_intro", "sample_pick", "sample_hold", "sample_instruction", "sample_push", "sample_approve", "sample_retry", "sample_executed", "sample_boundary", "sample_audit", "consent_video", "mfa_video", "sample_closing_lead", "sample_closing_bullet"].map((key) => [key, { title: key, text: "Story text." }])),
+};
 const DIAGRAM = {
   title: "HITL & MFA", intro: "diagram intro",
   nodes: [{ id: "agent", label: "AI agent", kind: "actor", x: 0, y: 0 }, { id: "policy", label: "Transfer gate: amount bands", kind: "policy", x: 300, y: 0 }],
@@ -52,6 +62,7 @@ function mockFetch() {
     if (url.startsWith("/api/scenarios")) return override.scenarios ? override.scenarios() : json(STORY);
     if (url === "/api/info") return override.info ? override.info() : json({ mode: "mock", simulated: true, hosted: false });
     if (url === "/api/shelf") return json({ shelfUrl: "https://shelf.example:8443" });
+    if (url === "/api/story") return json(STORY_CAPTIONS);
     if (override.realOtp && url === "/api/mfa/real-otp/status") return json({ configured: true, inFlight: false });
     if (override.realOtp && url === "/api/mfa/real-otp/challenge") return json({ challenge: { id: "pingone-real", status: "devices" }, amount: 600, devices: [
       { id: "dev-pingid", type: "PINGID_MOBILE", nickname: "iPhone", delivery: "the PingID app (push, or OTP if enabled)", otpReady: true, numberMatching: override.numberMatching ?? false },
@@ -146,7 +157,7 @@ function mockFetch() {
     return json({}, 404);
   });
 }
-beforeEach(() => { override = {}; mockFetch(); window.location.hash = ""; });
+beforeEach(() => { override = {}; mockFetch(); window.location.hash = ""; localStorage.clear(); });
 
 // No auto-run (owner rule 2026-11-19: the page must not fire a prompt on load): the visitor's
 // first click on a scenario chip makes the agent call. `ready` performs that click.
@@ -161,8 +172,63 @@ const ready = async () => {
 const readyClosed = async () => { sessionStorage.setItem("hmlab-mode-seen-mock", "1"); await ready(); };
 
 describe("shell", () => {
+  it("uses the shared nav slot with the brand and AirGuard workspace", async () => {
+    override.info = () => ({ ok: true, status: 200, json: async () => ({ mode: "mock", simulated: true, hosted: false, realAvailable: false }) });
+    sessionStorage.setItem("hmlab-mode-seen-mock", "1");
+    render(<App />);
+    expect(await screen.findByRole("combobox", { name: "Business", exact: true })).toHaveValue("airlines");
+    expect(document.querySelector(".top-menu__row > .shell-bar__nav")).not.toBeNull();
+    expect(document.querySelector(".shell-brand__name")).toHaveTextContent("HITL MFA Lab");
+    expect(document.querySelector(".shell-brand__tag")).toHaveTextContent("AirGuard Operations - Flight Irregularity Operations");
+    expect(document.querySelector(".top-menu__row > [data-testid='shelf-link']")).not.toBeNull();
+    expect(screen.getByTestId("mode-badge")).toHaveTextContent("Mock");
+    await userEvent.click(screen.getByTestId("menu-button"));
+    const sheet = screen.getByTestId("menu-sheet");
+    expect(within(sheet).getByTestId("story-toggle-story")).toBeInTheDocument();
+    expect(within(sheet).getByRole("combobox", { name: "Business", exact: true })).toHaveValue("airlines");
+    expect(within(sheet).getByRole("link", { name: "Shelf", exact: true })).toBeInTheDocument();
+    expect(within(sheet).getByTestId("sheet-mode-mock")).toHaveAttribute("aria-pressed", "true");
+    expect(within(sheet).getByTestId("sheet-mode-real")).toHaveAttribute("aria-disabled", "true");
+    await userEvent.click(within(sheet).getByTestId("sheet-mode-real"));
+    expect(calls.some((c) => c.url === "/api/mode")).toBe(false);
+    await userEvent.click(within(sheet).getByRole("link", { name: "Transfer gate" }));
+    expect(screen.queryByTestId("menu-sheet")).toBeNull();
+    expect(window.location.hash).toBe("#gate");
+    await userEvent.click(screen.getByTestId("menu-button"));
+    const storySheet = screen.getByTestId("menu-sheet");
+    await userEvent.click(within(storySheet).getByTestId("story-toggle-story"));
+    await screen.findByTestId("story-exit");
+    expect(screen.queryByTestId("menu-sheet")).toBeNull();
+    expect(localStorage.getItem("hmlab.story.view")).toBe("story");
+    await userEvent.click(screen.getByTestId("story-exit"));
+    expect(screen.getByTestId("story-toggle-story")).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("restores and persists the one View menu's dark theme and large text", async () => {
+    sessionStorage.setItem("hmlab-mode-seen-mock", "1");
+    localStorage.setItem("hmlab.theme", "dark");
+    localStorage.setItem("hmlab.fontSize", "L");
+    const { unmount } = render(<App />);
+    await screen.findByRole("combobox", { name: "Business", exact: true });
+    expect(document.documentElement).toHaveAttribute("data-theme", "dark");
+    expect(document.documentElement.style.getPropertyValue("--fs")).toBe("18px");
+    await userEvent.click(screen.getByTestId("view-menu"));
+    expect(screen.getByTestId("view-font-L")).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(screen.getByTestId("view-theme-light"));
+    await userEvent.click(screen.getByTestId("view-font-M"));
+    expect(localStorage.getItem("hmlab.theme")).toBe("light");
+    expect(localStorage.getItem("hmlab.fontSize")).toBe("M");
+    unmount();
+    render(<App />);
+    expect(await screen.findByRole("combobox", { name: "Business", exact: true })).toHaveValue("airlines");
+    expect(document.documentElement).toHaveAttribute("data-theme", "light");
+    expect(document.documentElement.style.getPropertyValue("--fs")).toBe("16px");
+  });
+
   it("shows the Shelf button in the header, linking to the shelf URL from /api/shelf", async () => {
-    await ready();
+    sessionStorage.setItem("hmlab-mode-seen-mock", "1");
+    render(<App />);
+    await screen.findByRole("combobox", { name: "Business", exact: true });
     const link = await screen.findByRole("link", { name: "Shelf" });
     expect(link).toHaveAttribute("href", "https://shelf.example:8443");
   });

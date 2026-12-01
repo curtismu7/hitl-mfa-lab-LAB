@@ -1,10 +1,10 @@
 # Final UI conversion: hitl-mfa-lab-LAB
 
-Date: 2026-12-01 (updated through B2)  
-Standard: AI-DEMO-Standalone `docs/specs/2026-11-29-final-ui-standard.md` @ `55618516cc27ddd5fa74a993890eae7ff5c572d1`  
-Branch: `final-ui/hitl-pilot`  
-PR: PENDING — open only after the final implementation, verification and independent review.  
-Classification: agent run **runner** · business story **yes** · Story **yes** · recorder **yes**  
+Date: 2026-12-01 (updated through B3)
+Standard: AI-DEMO-Standalone `docs/specs/2026-11-29-final-ui-standard.md` @ `55618516cc27ddd5fa74a993890eae7ff5c572d1`
+Branch: `final-ui/hitl-pilot`
+PR: PENDING — open only after the final implementation, verification and independent review.
+Classification: agent run **runner** · business story **yes** · Story **yes** · recorder **yes**
 State at the end: **IN PROGRESS — checked rows only; no complete claim**
 
 ## Checklist
@@ -12,7 +12,7 @@ State at the end: **IN PROGRESS — checked rows only; no complete claim**
 - [x] **B0 Inventory, compatibility and safety:** `docs/specs/2026-12-01-final-ui-conversion.md` records the routes, test IDs, receipts, approvals, async ownership, Story and Real contracts. PR #94 is merged. Baseline passed **183 server tests, 773 web tests, build and doctor**. Baseline and commit `604690e`; prerequisite safety repairs in `dd19ba0`.
 - [x] **B1 Palette and shared packages:** 97 files vendored byte-for-byte from canonical origin/main at `55618516cc27ddd5fa74a993890eae7ff5c572d1`; 94 canonical package entries compared equal. Palette and `th-bridge` are present; `motion@14.14.0` is pinned; canonical `Beat`, Flow, evidence and diagram stepper are used without lab-vendored edits. **183 server tests, 773 web tests, 36 bridge/standalone tests, production build and doctor passed** at `ff7299a`. Known pre-existing UI-pattern advisories remain Diagram P9/T5. Pin and CSS checks pass; a recorder 10-second expectation was corrected to the owner's 15-second canonical cap, with only the app-owned test changed.
 - [x] **B2 AirGuard and nine-scenario runner:** airline is the default and four packs remain selectable. The committed spec's names are used: `AirGuard Airline`, `AirGuard Clinics`, `AirGuard TravelPay`, `flight-recovery-agent`, `airguard`, and `AirGuard Operations - Flight Irregularity Operations`. This is the measured `AirGuard Airline` spelling from the spec, next to the canonical pack's `AirGuard Airlines` name; recorded for owner review, not silently conflated. The engine/tool remains `create_transfer`; no Real identifier or gateway path changed. The ninth `$120 ALLOW` is a genuine engine PERMIT; BOUND is not filtered or substituted. Generated talk track and content pack updated.
-- [ ] **B3 Header:** compact one-row/shared `TopMenu`, brand and workspace, one View menu, moved selectors; browser evidence pending.
+- [x] **B3 Header:** app-owned compact one-row/shared `TopMenu`, AirGuard brand/workspace, one View menu, Shelf, Story and business-pack controls. Repeated compact Menu retains all functionality, closes on section/Story selection, and supplies the guarded Mode selector. Display choices persist in `hmlab.theme` / `hmlab.fontSize` with safe unavailable-storage defaults. **80 focused tests and build pass; nine-width isolated-Mock browser walk and stylesheet/Story pins pass.** No vendored file changed.
 - [ ] **B4 Mode dialog:** retained shared implementation; final title/workspaces and browser verification pending.
 - [ ] **B5 Agent run:** Flow default and docked approvals are implemented; focused runner tests passed. Six views, the extra Raw-event adapter (not a vendored edit), Swagger-shaped mock actions, Decisions, export/import and final browser checks remain pending.
 - [ ] **B6 Story:** current canonical package present. Invocation-time retry announcements and async fixes in `dd19ba0`; browser and recorder traversal remain pending.
@@ -32,9 +32,19 @@ State at the end: **IN PROGRESS — checked rows only; no complete claim**
 - `npm run content-pack` -> generated `content-pack.json`; validator reports **valid**, nine scenarios.
 - Failing-first record: original new expectations failed before implementation (server expected 9 vs 8 and runner lacked BOUND). The focused run also caught the incorrect new test assumption that a normal permit returns `receipt: null`; changed the test to assert no `receipt` field because that is the preserved API contract.
 
+## B3 evidence (2026-12-01)
+
+- `npx vitest run src/App.test.jsx src/shellNav.css.test.js src/shellPrefs.test.js src/returnLink.app.test.jsx` (from `web/`) -> **80 passed, 0 failed** across four files. Includes the compact Menu's tab/Story selection, unconfigured Real refusal, unavailable-storage preference defaults and test isolation.
+- `npm run build -w web` -> **passed**; existing over-500kB chunk warning remains.
+- Production app on isolated `127.0.0.1:7685` (isolated HOME and nonexistent env path) -> **9/9 widths passed**: 1792, 1600, 1440, 1400, 1280, 1024, 900, 768, 390. No horizontal page overflow or browser JavaScript errors; measured headers **57–63.15625px**. Compact Menu, tab/Story selection and exit, business-pack switch, and persisted dark/large preferences passed. Screenshots at 1280 and 390 inspected; the other widths were also captured. This is a fixture browser run, not owner visual approval.
+- The browser corrected two initial sheet issues: hidden-row overflow and a duplicate Story toggle notifying Demo on unmount. App code now reads the initial Story preference and uses the canonical toggle's explicit `story:view` event; vendored packages are unchanged.
+- `scripts/check-ui-standard.sh` with the explicit canonical stylesheet path -> **passed**, pinned and canonical. `node scripts/story-checkPin.mjs .` -> **story pin ok**. Targeted `detect.mjs` -> **no findings**.
+- General CSS scan retains the pre-existing vendored Story `!important` report; UI-pattern scan retains advisory P10/H1/T5 on gate/talk/agent, P9/P10/H1/T5 on diagram and S1 on gate. Full B11 review remains.
+- The isolated fixture supplies no Shelf URL, so no Shelf link is expected there; configured Shelf header/sheet composition is covered in the focused DOM test. No tenant or Real operation was used.
+
 ## Parked and unresolved
 
-- Visual approval: **PENDING**, needs owner screenshots/MP4 review. The initial builder browser check is still pending and must not be implied by passing unit tests.
+- Visual approval: **PENDING**, needs owner screenshots/MP4 review. B3 has measured builder browser evidence; complete app visual approval must not be implied by focused unit/browser checks.
 - Independent review: **PENDING**, on the actual final diff. Required to include unsuccessful Approve/Decline, generation-based Reset (including Replay/unmount), and invocation-time Story retry events.
 - Live Safari, measured axe, production-path limitations, native fullscreen and Real/SMTP/OTP setup: **PENDING or N/A only after verification**; no tenant/Real operation authorized.
 - Six evidence tabs versus canonical five: implement Raw event in an app-owned wrapper only; do not modify canonical evidence files. Swagger-shaped actions are UI descriptions of a mock/raw request, not new executable server calls.
