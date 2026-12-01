@@ -33,7 +33,9 @@ export const workspaceFetch = (url, { announce = true, ...opts } = {}) => {
   const p = fetch(url, { ...opts, headers: { "content-type": "application/json", ...(opts.headers || {}), "x-workspace": workspaceId() } });
   if (isRun) {
     p.then(announceStep, announceStep);
-    p.then(end, (error) => { end({ ok: false }); });
+    p.then(end, () => {
+      try { window.dispatchEvent(new CustomEvent("hmlab:run-end", { detail: { ok: false } })); } catch { /* no window */ }
+    });
   }
   return p;
 };

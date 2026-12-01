@@ -497,6 +497,8 @@ describe("six-view selected-run evidence", () => {
     fireEvent.change(screen.getByTestId("import-run"), { target: { files: [file] } });
     expect(await screen.findByTestId("import-notice")).toHaveTextContent("read-only");
     expect(screen.getByTestId("evidence-count")).toHaveTextContent("Imported");
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(screen.getByTestId("import-notice")).toHaveTextContent("read-only"); // effects must not erase the successful import notice
     expect(runTool).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId("composer-run")).toBeNull();
     expect(screen.getByTestId("verdict-banner")).toHaveTextContent("ALLOWED"); // this rich export contains the actual HTTP answer
@@ -523,6 +525,7 @@ describe("six-view selected-run evidence", () => {
     fireEvent.click(screen.getByTestId("leave-import"));
     expect(screen.queryByTestId("approval-approve")).toBeNull();
     expect(screen.getByTestId("evidence-count")).toHaveTextContent("nothing run yet");
+    expect(screen.queryByTestId("import-notice")).toBeNull();
     expect(startMfa).not.toHaveBeenCalled();
     expect(verifyMfa).not.toHaveBeenCalled();
     expect(runTool).toHaveBeenCalledTimes(1); // no stale retry, no silent success

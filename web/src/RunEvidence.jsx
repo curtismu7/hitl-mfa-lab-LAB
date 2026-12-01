@@ -65,7 +65,14 @@ export default function RunEvidence({ run, live, ran, turns, selected, onSelect,
   const [decisions, setDecisions] = useState(false);
   const [notice, setNotice] = useState(null);
   const importToken = useRef(0);
-  useEffect(() => { setDrawer(null); setDecisions(false); setNotice(null); }, [run.key, imported]);
+  const lastReset = useRef({ liveKey: run.liveKey ?? run.key, imported: Boolean(imported) });
+  const liveKey = live.runKey ?? run.liveKey ?? (imported ? lastReset.current.liveKey : run.key);
+  useEffect(() => {
+    const wasImported = lastReset.current.imported;
+    if ((lastReset.current.liveKey !== liveKey) || (wasImported && !imported)) setNotice(null);
+    if (lastReset.current.liveKey !== liveKey || lastReset.current.imported !== Boolean(imported)) { setDrawer(null); setDecisions(false); }
+    lastReset.current = { liveKey, imported: Boolean(imported) };
+  }, [liveKey, imported, run.key]);
   useEffect(() => () => { importToken.current += 1; }, []);
   const shown = imported ? run.hops : live.shown;
   const hops = run.hops || [];
