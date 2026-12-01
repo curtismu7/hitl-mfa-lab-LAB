@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { createOverlay } from "./story/overlay.js";
 import { createStory } from "./story/engine.js";
 import StoryBar from "./story/StoryBar.jsx";
-import { createHost, buildSteps } from "./storyWiring.js";
+import { createHost, buildSteps, openGateTab } from "./storyWiring.js";
 
 // Story mode, loaded only when the viewer turns Story on (the shell lazy-loads this file, so Demo mode never pays for it). It fetches the wording, builds
 // the engine from the script and the page host, starts the walk-through, and tears everything down when it is switched off. A Mock/Real switch reloads the
@@ -47,11 +47,14 @@ export default function StoryRoot({ mode, onExit, prefix = "hmlab" }) {
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps -- one story per time Story is switched on
 
+  // The lab opens on Agent run, but the walk-through points at the Transfer gate: open that tab and wait for its first target before the first step.
   const started = useRef(false);
+  const gone = useRef(false);   // Exit pressed (or the page left) while the tab was opening: do not start a story that was torn down
+  useEffect(() => { gone.current = false; return () => { gone.current = true; }; }, []);
   useEffect(() => {
     if (!story || started.current) return;
     started.current = true;
-    story.start();
+    openGateTab().then(() => { if (!gone.current) story.start(); });
   }, [story]);
 
   if (error) {

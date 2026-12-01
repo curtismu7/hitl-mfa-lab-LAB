@@ -8,31 +8,30 @@ export const catalog = JSON.parse(readFileSync(new URL('./vendor/hop-catalog.jso
 // Lab actor ids -> lane ids shared/evidence/lanes.js knows.
 const ACTOR = { agent: 'agent', policy: 'authorize', human: 'hitl', approver: 'hitl', pingid: 'idp', idp: 'idp', transfer: 'mcp' };
 
+// The hop where the run waits for a person: every beat the Agent run tab pauses on (consent, device MFA, the PingID push, the CIBA phone, the Privilege hold).
+// Its verdict is "held" so the reveal stops there; once the human beat has answered (run.resolved) the same hop reads "ok" and the reveal carries on.
+const isHold = (h) => h.label.includes('HITL_CONSENT') || h.label.startsWith('STEP_UP') || h.label.startsWith('PingID: a push') || h.label.startsWith('HELD:')
+  || h.label.startsWith('Out-of-band approval') || h.label.includes('held for human approval');
+
 // Decision + hop position -> a catalog kind. Same decisions, same text; nothing invented.
 function kindFor(h, run) {
   const last = run.hops[run.hops.length - 1];
   if (h === last) return run.decision === 'DENY' ? 'verdict' : 'tool-call';
   if (h.label.startsWith('Gate evaluates')) return 'policy-check';
-  if (h.label.includes('HITL_CONSENT')) return 'tool-held';
-  if (h.label.includes('held for human approval')) return 'tool-held';
+  if (h.label.startsWith('STEP_UP') || h.label.startsWith('PingID: a push')) return 'step-up';
+  if (isHold(h)) return 'tool-held';
   if (h.label.startsWith('PingID confirms')) return 'hitl-receipt';
   if (h.label.startsWith('CIBA: bc-authorize')) return 'ciba-authorize';
   if (h.label.startsWith('Agent polls')) return 'ciba-poll';
-  if (h.label.startsWith('STEP_UP')) return 'step-up';
+  if (h.label.startsWith('The approver answers') || h.label.startsWith('The human completes')) return 'hitl-receipt';
   if (h.label.startsWith('DENY outranks')) return 'verdict';
   if (h.label.startsWith('Receipt presented')) return 'tool-dispatched';
-  if (h.label.startsWith('PingID: a push')) return 'step-up';
-  if (h.label.startsWith('The approver answers')) return 'hitl-receipt';
   return 'tool-call';
 }
 
 function verdictFor(h, run) {
   if (run.decision === 'DENY' && h === run.hops[run.hops.length - 1]) return 'deny';
-  if (h.label.includes('HITL_CONSENT')) return 'held';
-  if (h.label.includes('held for human approval')) return 'held';
-  if (h.label.startsWith('STEP_UP')) return 'obligation';
-  if (h.label.startsWith('PingID: a push')) return 'obligation';
-  if (h.label.startsWith('The approver answers')) return 'ok';
+  if (isHold(h)) return run.resolved ? 'ok' : 'held';
   return 'ok';
 }
 

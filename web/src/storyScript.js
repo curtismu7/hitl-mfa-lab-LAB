@@ -4,7 +4,9 @@
 //
 //   target   a CSS selector | { selector } an element | { selector, check } only while the named page-state check holds
 //            A bubble whose target is not there is skipped.
-//   press    the page's own button the viewer (or Play) presses: { selector }
+//   press    the page's own button the viewer (or Play) presses: { selector, prepare? } (prepare: [{ open } | { fill, value } | { select, value }] done first)
+//   tab      the page's tab the step lives on: the host opens it
+//   prompt.modes  the modes the press applies to (default both)
 //   modes    ['mock'] / ['real']: shown only in that mode. sampleKey: the Mock wording key.
 //   lines    the name of a live value the page reads for the bubble's fact lines (the page wiring)
 // Hold times for Play for me are not here: they come from the wording and the shared hold.js (the video's own formulas), except `fixedSecs`.
@@ -14,19 +16,34 @@ const REAL_STEP = 'privilege-pingid';   // the PRIVILEGE scenario chip, the one 
 export const STEPS = [
   { key: 'intro', type: 'bubble', trigger: 'load', target: '[data-testid=mode-badge]', prefer: 'below', lines: 'mode1', sampleKey: 'sample_intro' },
 
+  // The gate steps all live on the Transfer gate tab (the lab's default tab is Agent run): `tab` makes the engine open it (the host sets the hash), and StoryRoot opens
+  // it before the first step. Every page action video/take.py makes between two bubbles is a prompt step here, so Next and Play for me never narrate a result the
+  // page does not show. A prompt belongs to the step whose hold ends with the press: Play presses at the end of that bubble, then the next step waits for the run.
+  // In Real the approval happens in the owner's own console, so `promptModes: ['mock']` keeps those presses to the Mock take.
+
   // the real take's prologue: two mock use cases on the page's own gate, shown in the film (and in a live Real Story walk) before the Privilege door
-  { key: 'consent_video', type: 'bubble', trigger: 'load', target: '[data-testid=consent-modal]', prefer: 'left', modes: ['real'] },
-  { key: 'mfa_video', type: 'bubble', trigger: 'load', target: '[data-testid=mfa-modal]', prefer: 'left', modes: ['real'] },
-  { key: 'pick', type: 'bubble', trigger: 'load', target: '[data-testid=step-pick]', prefer: 'below', lines: 'scenario', sampleKey: 'sample_pick',
-    prompt: { press: { selector: `[data-testid=step-pick] [data-scenario=privilege-pingid]` } }, fixedSecs: null },
-  { key: 'hold', type: 'bubble', trigger: 'run-done', target: { selector: '[data-testid=privilege-modal]', real: '[data-testid=gateway-trace] details.gw-ex' }, prefer: 'left', lines: 'hold', sampleKey: 'sample_hold' },
-  { key: 'instruction', type: 'bubble', trigger: 'run-done', target: { selector: '[data-testid=privilege-queue]', real: '[data-testid=real-approval]' }, prefer: 'left', lines: 'instructionId', sampleKey: 'sample_instruction' },
-  { key: 'push', type: 'bubble', trigger: 'load', target: { selector: '[data-testid=pingid-phone-screen]', real: '[data-testid=real-waiting]' }, prefer: 'left', lines: 'push', sampleKey: 'sample_push' },
-  { key: 'approve', type: 'bubble', trigger: 'run-done', target: { selector: '[data-testid=pingid-phone-screen]', real: '[data-testid=real-waiting]' }, prefer: 'left', lines: 'approve', sampleKey: 'sample_approve' },
-  { key: 'retry', type: 'bubble', trigger: 'run-done', target: { selector: '[data-testid=verdict]', real: '[data-testid=gateway-trace] details.gw-ex:last-of-type' }, prefer: 'below', lines: 'retryId', sampleKey: 'sample_retry' },
-  { key: 'executed', type: 'bubble', trigger: 'run-done', target: '[data-testid=verdict]', prefer: 'below', lines: 'verdict1', sampleKey: 'sample_executed' },
-  { key: 'boundary', type: 'bubble', trigger: 'run-done', target: '[data-testid=verdict]', prefer: 'below', lines: 'boundary', sampleKey: 'sample_boundary' },
-  { key: 'audit', type: 'bubble', trigger: 'load', target: { selector: '[data-testid=hops]', real: '[data-testid=gateway-trace]' }, prefer: 'below', sampleKey: 'sample_audit' },
+  { key: 'consent_video', tab: 'gate', type: 'bubble', trigger: 'load', target: '[data-testid=consent-modal]', prefer: 'left', modes: ['real'] },
+  { key: 'mfa_video', tab: 'gate', type: 'bubble', trigger: 'load', target: '[data-testid=mfa-modal]', prefer: 'left', modes: ['real'] },
+  { key: 'pick', tab: 'gate', type: 'bubble', trigger: 'frame', target: '[data-testid=step-pick]', prefer: 'below', lines: 'scenario', sampleKey: 'sample_pick',
+    prompt: { press: { selector: `[data-testid=step-pick] [data-scenario=${REAL_STEP}]` } }, fixedSecs: null },
+  { key: 'hold', tab: 'gate', type: 'bubble', trigger: 'run-done', target: { selector: '[data-testid=privilege-modal]', real: '[data-testid=gateway-trace] details.gw-ex' }, prefer: 'left', lines: 'hold', sampleKey: 'sample_hold' },
+  // take.py: after the instruction bubble it presses Approve in HITL Requests, which opens the PingID phone
+  { key: 'instruction', tab: 'gate', type: 'bubble', trigger: 'run-done', target: { selector: '[data-testid=privilege-queue]', real: '[data-testid=real-approval]' }, prefer: 'left', lines: 'instructionId', sampleKey: 'sample_instruction',
+    prompt: { press: { selector: '[data-testid=privilege-approve]' }, modes: ['mock'] } },
+  { key: 'push', tab: 'gate', type: 'bubble', trigger: 'frame', target: { selector: '[data-testid=pingid-phone-screen]', real: '[data-testid=real-waiting]' }, prefer: 'left', lines: 'push', sampleKey: 'sample_push' },
+  // take.py: it taps Approve on the mock phone after this bubble; the decision and the automatic retry are the two writes the next step waits for
+  { key: 'approve', tab: 'gate', type: 'bubble', trigger: 'load', target: { selector: '[data-testid=pingid-phone-screen]', real: '[data-testid=real-waiting]' }, prefer: 'left', lines: 'approve', sampleKey: 'sample_approve',
+    prompt: { press: { selector: '[data-testid=pingid-approve]' }, modes: ['mock'] } },
+  { key: 'retry', tab: 'gate', type: 'bubble', trigger: 'run-done', target: { selector: '[data-testid=verdict]', real: '[data-testid=gateway-trace] details.gw-ex:last-of-type' }, prefer: 'below', lines: 'retryId', sampleKey: 'sample_retry' },
+  // take.py: after the executed bubble it opens "try your own call", enters 600, declares the Privilege step-up and presses Call: the boundary run
+  { key: 'executed', tab: 'gate', type: 'bubble', trigger: 'run-done', target: '[data-testid=verdict]', prefer: 'below', lines: 'verdict1', sampleKey: 'sample_executed',
+    prompt: { press: { selector: '[data-testid=call-run]', prepare: [
+      { open: '[data-testid=step-try]' },
+      { fill: '[data-testid=call-amount]', value: '600' },
+      { select: '[data-testid=call-declared]', value: 'privilege' },
+    ] }, modes: ['mock'] } },
+  { key: 'boundary', tab: 'gate', type: 'bubble', trigger: 'run-done', target: '[data-testid=verdict]', prefer: 'below', lines: 'boundary', sampleKey: 'sample_boundary' },
+  { key: 'audit', tab: 'gate', type: 'bubble', trigger: 'load', target: { selector: '[data-testid=hops]', real: '[data-testid=gateway-trace]' }, prefer: 'below', sampleKey: 'sample_audit' },
 
   // the slides the video shows between the bubbles
   { key: 'real_vs_sim', type: 'slide', trigger: 'load' },

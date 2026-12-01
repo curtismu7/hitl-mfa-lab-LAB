@@ -110,3 +110,32 @@ export function buildHops({ trace, cast, decision, obligation, reason, tool, amo
   }
   return hops;
 }
+
+// The retry that a human beat cleared, as ONE path for the Agent run tab's evidence: the attempt, the gate, the hold, the human's answer and the call that ran.
+// The legacy `hops` of the retry stay the short three (see buildHops); this is the same story with the hold kept in place, so the page's reveal (same run key)
+// has already drawn everything up to the hold and carries on from there. `args` are buildHops' arguments for the retry, `gate` is what the gate decided
+// BEFORE the human beat (HITL or STEP_UP), `executed` is buildHops' result for the retry and `issued` the span ids it drew (in order), which the held leg
+// reuses so the hops the page already shows (and the response's traceparent header) keep their ids.
+export function resolvedHops(args, gate, executed, issued = []) {
+  if (args.privilege?.approval) return executed; // buildHops already walks this path: hold, PingID confirms, retry
+  const { receipt, amount, trace } = args;
+  const queue = [...issued];
+  const replay = { ...trace, span: () => (queue.length ? queue.shift() : trace.span()) };
+  const held = buildHops({ ...args, trace: replay, decision: gate, receipt: null, ciba: args.step_up_method === 'ciba' ? { status: 'approved', receiptId: receipt } : args.ciba });
+  const tp = (id) => formatTraceparent(trace.traceId, id);
+  const used = new Set(held.map((h) => h.traceparent));
+  // Every added hop gets a span id no other hop of the path uses.
+  const fresh = (hop) => {
+    let id = hop.traceparent;
+    if (used.has(id)) { id = tp(trace.span()); hop = { ...hop, request: hop.request.split(hop.traceparent).join(id), traceparent: id }; }
+    used.add(id);
+    return hop;
+  };
+  const humanBeat = gate === 'HITL'
+    ? [{ from: 'human', to: 'policy', label: 'The approver answers the consent prompt', request: 'POST /consent/respond (mock)\ndecision: approved', response: `receipt: ${receipt} (single-use, amount-bound to ${amount})` }]
+    : args.step_up_method === 'p1mfa' || !args.step_up_method
+      ? [{ from: 'human', to: 'policy', label: 'The human completes device MFA', request: 'POST /mfa/verify (mock)\ndemo OTP: 123123 (labelled demo bypass)', response: `credit: ${receipt} (TTL 5 min, amount-bound to ${amount})` }]
+      : [];
+  const withIds = humanBeat.map((hop) => { const id = tp(trace.span()); used.add(id); return { ...hop, traceparent: id, request: `${hop.request}\ntraceparent: ${id}` }; });
+  return [...held, ...withIds, fresh(executed[executed.length - 1])].map((h, i) => ({ ...h, n: i + 1 }));
+}
