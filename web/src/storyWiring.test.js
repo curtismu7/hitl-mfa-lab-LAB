@@ -90,6 +90,12 @@ describe("one viewer action announces one run (STORY-2)", () => {
       await Promise.resolve();
       expect(host.mark()).toMatchObject({ starts: 1, ends: 1 });
       expect(host.runInFlight()).toBe(false);
+    host.reset();
+    expect(host.runHops()).toEqual([]);
+    expect(host.mark()).toEqual({ starts: 0, ends: 0 });
+    fire("hmlab:run-end", { ok: true });
+    expect(host.runHops()).toEqual([]); // a sibling page's old answer cannot reopen the proof
+    expect(host.runInFlight()).toBe(false);
       await Promise.resolve();
       expect(host.mark().ends).toBe(1);
       host.dispose();
@@ -182,6 +188,79 @@ describe("every page action take.py makes between two bubbles is a prompt step (
     await host.send(step("executed"));
     expect(seen).toEqual([["amount", "600"], ["declared", "privilege"], ["click", "600/privilege/true"]]);
     host.dispose();
+  });
+});
+
+describe("the live Story effects describe the gate walk (S5)", () => {
+  it("proof reads the gate's own hops, hides after Reset and measures the shell header", async () => {
+    document.body.innerHTML = '<header></header><div data-testid="hops"></div>';
+    let detail = { hops: [{ id: "agent-policy", ran: true, decision: "refused", origin: "simulated" }] };
+    const host = createHost();
+    vi.spyOn(document.querySelector("header"), "getBoundingClientRect").mockReturnValue({ bottom: 64 });
+    fire("hmlab:gate-proof", detail);
+    expect(host.runHops()).toEqual(detail.hops);
+    expect(host.headerBottom()).toBe(64);
+    fire("hmlab-step");
+    expect(host.runHops()).toEqual(detail.hops);
+    host.reset();
+    expect(host.runHops()).toEqual([]);
+    expect(host.mark()).toEqual({ starts: 0, ends: 0 });
+    fire("hmlab:run-end", { ok: true });
+    expect(host.runHops()).toEqual([]); // a sibling answer cannot bring the previous run back
+    fire("hmlab:gate-proof", detail);
+    expect(host.runHops()).toEqual(detail.hops);
+    fire("hmlab:run-start");
+    expect(host.runHops()).toEqual([]);
+    fire("hmlab:gate-proof", detail);
+    fire("hmlab:run-end", { ok: true });
+    await Promise.resolve();
+    expect(host.runHops()).toEqual(detail.hops);
+    fire("hmlab:gate-proof", { hops: [] });
+    expect(host.runHops()).toEqual([]);
+    detail = { hops: [] };
+    fire("hmlab:gate-proof", detail);
+    expect(host.runHops()).toEqual(detail.hops);
+    fire("hmlab-reset");
+    expect(host.runHops()).toEqual([]);
+    host.dispose();
+    fire("hmlab:gate-proof", { hops: [1] });
+    expect(host.runHops()).toEqual([]);
+  });
+
+  it("the gate chapters are consecutive and selected bubbles use the live spotlight", () => {
+    const words = STEPS.filter((s) => s.type === "bubble").map((s) => s.scene?.label);
+    expect(words).toEqual(["Setup", "Setup", "Setup", "Setup", "Hold", "Action", "Action", "Action", "Decision", "Decision", "Decision", "Audit"]);
+    expect(STEPS.filter((s) => s.spot).map((s) => s.key)).toEqual(["pick", "hold", "push", "retry", "boundary"]);
+    const host = createHost({ doc: { querySelector: () => null } });
+    const steps = buildSteps({ captions: CAPTIONS, host });
+    for (const source of STEPS.filter((s) => s.spot)) expect(steps.find((s) => s.key === source.key).spot).toBe(true);
+    host.dispose();
+  });
+
+  it("an empty proof event and an Agent-run step cannot restore stale hops", () => {
+    document.body.innerHTML = '<div data-testid="hops"></div>';
+    const host = createHost();
+    fire("hmlab:gate-proof");
+    expect(host.runHops()).toEqual([]);
+    fire("hmlab:gate-proof", { hops: [{ id: "gate-1", ran: true, decision: null }] });
+    expect(host.runHops()).toHaveLength(1);
+    fire("hmlab-step", { hops: [{ id: "background", ran: false }] });
+    expect(host.runHops()).toHaveLength(1);
+    document.querySelector("[data-testid=hops]").remove();
+    expect(host.runHops()).toEqual([]);
+    host.dispose();
+  });
+
+  it("a missing gate leaves Story with an actionable error instead of presenting over the wrong tab", async () => {
+    const { startStoryOnGate } = await import("./StoryRoot.jsx");
+    const story = { start: vi.fn() };
+    const pending = startStoryOnGate(story, { tries: 2, delayMs: 1 });
+    await expect(pending).rejects.toThrow("Transfer gate did not open. Exit Story and try again.");
+    expect(story.start).not.toHaveBeenCalled();
+    const clean = vi.fn();
+    await expect(startStoryOnGate(story, { shouldStart: () => false, reset: clean, tries: 1, delayMs: 1 })).rejects.toThrow("Transfer gate did not open");
+    expect(clean).toHaveBeenCalledTimes(2); // ignore events before the tab switch and before the failed-start message
+    expect(story.start).not.toHaveBeenCalled();
   });
 });
 

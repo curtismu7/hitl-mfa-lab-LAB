@@ -79,6 +79,30 @@ describe("arrowPlayer", () => {
     expect(clean(t.paths[0])).toBe(true);
   });
 
+  it("a new run owns its arrows: a stale completion or continuation cannot erase or pulse the new run", async () => {
+    const t = setup({ edges: 1 });
+    const first = t.player.play({ from: 0, to: 0, steps, colorFor: () => "blue", dur: 0.5 });
+    await flush();
+    expect(t.runs).toHaveLength(1);
+    const second = t.player.play({ from: 0, to: 0, steps, colorFor: () => "red", dur: 0.5 });
+    await flush();
+    expect(t.runs).toHaveLength(2);
+    t.runs[1].opts.onUpdate(0.5);
+    expect(t.paths[0].style.strokeDashoffset).toBe("50");
+    expect(t.paths[0].style.stroke).toBe("red");
+    // The old motion's completion is a callback, not a cancel operation. It must not touch the newer run.
+    t.runs[0].opts.onComplete();
+    expect(t.paths[0].style.strokeDashoffset).toBe("50");
+    expect(t.paths[0].style.stroke).toBe("red");
+    expect(t.packet.style.opacity).toBe("1");
+    await flush();
+    expect(t.box.animate).not.toHaveBeenCalled();
+    t.runs[1].opts.onComplete();
+    await Promise.all([first, second]);
+    expect(clean(t.paths[0])).toBe(true);
+    expect(t.box.animate).toHaveBeenCalledTimes(1);
+  });
+
   it("follows hidePacket live, not the value the run started with", async () => {
     const t = setup();
     t.player.play({ from: 0, to: 1, steps, colorFor: () => "blue", dur: 0.5 });

@@ -111,6 +111,7 @@ export default function App() {
   const leaveStory = useCallback(() => {
     try { localStorage.setItem(storyKey(STORY_PREFIX), "demo"); } catch { /* storage blocked */ }
     try { const u = new URL(window.location.href); if (u.searchParams.has("story")) { u.searchParams.delete("story"); window.history.replaceState(null, "", u); } } catch { /* no address to tidy */ }
+    setStoryOn(false);
     setToggleKey((k) => k + 1);
   }, []);
 

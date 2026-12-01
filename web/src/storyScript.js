@@ -53,6 +53,18 @@ export const STEPS = [
   { key: 'closing', type: 'slide', trigger: 'load' },
 ];
 
+// Add the live spotlight and chapter fields here, not in the vendored engine (shared/story live-effects S5).
+const CHAPTERS = { setup: { key: 'setup', label: 'Setup' }, hold: { key: 'hold', label: 'Hold' }, action: { key: 'action', label: 'Action' }, decision: { key: 'decision', label: 'Decision' }, audit: { key: 'audit', label: 'Audit' } };
+const EFFECTS = {
+  intro: { scene: CHAPTERS.setup },
+  consent_video: { scene: CHAPTERS.setup }, mfa_video: { scene: CHAPTERS.setup },
+  pick: { scene: CHAPTERS.setup, spot: true }, hold: { scene: CHAPTERS.hold, spot: true },
+  instruction: { scene: CHAPTERS.action }, push: { scene: CHAPTERS.action, spot: true }, approve: { scene: CHAPTERS.action },
+  retry: { scene: CHAPTERS.decision, spot: true }, executed: { scene: CHAPTERS.decision }, boundary: { scene: CHAPTERS.decision, spot: true },
+  audit: { scene: CHAPTERS.audit },
+};
+for (const step of STEPS) Object.assign(step, EFFECTS[step.key] || {});
+
 // The sample take's first page: a slide a mode shows before the opening (rule 29: it carries the header too).
 export const SAMPLE_NOTE = { key: 'sample_note', type: 'slide', trigger: 'load', modes: ['mock'], before: 'opening' };
 

@@ -14,6 +14,16 @@ import PingIdSetup from "./PingIdSetup";
 const STATUS_CLASS = { measured: "tag tag--ok", inferred: "tag", UNVERIFIED: "tag tag--warn" };
 const DEMO_OTP = "123123"; // labelled demo bypass, shown in the MFA card
 
+/** The proof engine's per-hop record: a gate decision is a decision; a human hold is information, never a denial. */
+export function storyProofHops(run) {
+  return (run?.hops || []).map((hop) => ({
+    id: `gate-${hop.n}`,
+    ran: true,
+    decision: hop.from === "policy" && hop.to === "policy" ? (run.decision === "PERMIT" ? "allowed" : run.decision === "DENY" ? "refused" : null) : null,
+    origin: "simulated",
+  }));
+}
+
 export function Hops({ hops, traceId }) {
   return (
     <section aria-label="Mock hops with traceparent" data-testid="hops">
@@ -644,6 +654,12 @@ export default function PolicyGate({ story, vertical = "retail", mode = "mock", 
       else if (res.body.error === "mcp_hitl_required") setBeat({ kind: "hitl", payload, challengeId: res.body.challengeId });
     } else { setRun(null); setTrail([]); setIssued({}); setObsNoRun(true); setObsAfterReset(false); setFail(`Could not evaluate (${res.body.detail || res.body.error || res.status}).`); }
   }, [story, showFresh, isReal]);
+
+  useEffect(() => {
+    // Publish only application-shaped counts, not the raw trace. Every replaced run is a new proof, even when its decision is unchanged.
+    window.dispatchEvent(new CustomEvent("hmlab:gate-proof", { detail: { hops: storyProofHops(run) } }));
+  }, [run]);
+  useEffect(() => () => window.dispatchEvent(new CustomEvent("hmlab:gate-proof", { detail: { hops: [] } })), []);
 
   useEffect(() => { setRun(null); setBeat(null); setTrail([]); setIssued({}); setObsNoRun(false); setObsAfterReset(false); }, [resetSignal]);
   // No auto-run: the visitor makes the agent call themselves. Switching chips only selects; the

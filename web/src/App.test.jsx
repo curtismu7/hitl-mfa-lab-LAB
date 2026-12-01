@@ -39,7 +39,7 @@ const DIAGRAM = {
   nodes: [{ id: "agent", label: "AI agent", kind: "actor", x: 0, y: 0 }, { id: "policy", label: "Transfer gate: amount bands", kind: "policy", x: 300, y: 0 }],
   steps: [{ from: "agent", to: "policy", label: "tools/call", say: "The agent calls the gate." }, { from: "policy", to: "agent", label: "Decision", say: "The gate answers." }],
 };
-const hop = (n) => ({ n, from: "agent", to: "policy", label: `hop ${n}`, traceparent: `00-${"a".repeat(32)}-${String(n).repeat(16)}-01`, request: `traceparent: 00-${"a".repeat(32)}-${String(n).repeat(16)}-01`, response: "HTTP/1.1 200 OK" });
+const hop = (n) => ({ n, from: n === 2 ? "policy" : "agent", to: "policy", label: `hop ${n}`, traceparent: `00-${"a".repeat(32)}-${String(n).repeat(16)}-01`, request: `traceparent: 00-${"a".repeat(32)}-${String(n).repeat(16)}-01`, response: "HTTP/1.1 200 OK" });
 
 const realTrace = (status, body) => ({ source: "real", request: { method: "POST", url: "https://gw.example/door/mcp", headers: { authorization: "Bearer <token, 12 characters, kept on the server>" }, body: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "IndexMappingTool", arguments: {} } } },
   response: status ? { status, headers: {}, body } : null, decisions: [{ id: "reach", label: "Reach the gateway", outcome: status ? "pass" : "fail", basis: "observed", evidence: status ? `HTTP ${status}` : "ECONNREFUSED" }], record: null });
@@ -204,6 +204,25 @@ describe("shell", () => {
     expect(screen.getByTestId("story-toggle-story")).toHaveAttribute("aria-pressed", "false");
   });
 
+  // The shell test isolates the toggle contract; StoryRoot's real startup is
+  // covered separately in StoryRoot.test.jsx and by the canonical browser walk.
+  vi.mock("./StoryRoot.jsx", () => ({ default: ({ onExit }) => <div data-testid="story-bar"><button type="button" data-testid="story-exit" onClick={onExit}>Exit</button></div> }));
+
+  it("can reopen Story after Exit", async () => {
+    sessionStorage.setItem("hmlab-mode-seen-mock", "1");
+    render(<App />);
+    await screen.findByRole("combobox", { name: "Business", exact: true });
+    for (let round = 0; round < 2; round += 1) {
+      await userEvent.click(screen.getByTestId("menu-button"));
+      const sheet = screen.getByTestId("menu-sheet");
+      await userEvent.click(within(sheet).getByTestId("story-toggle-story"));
+      await screen.findByTestId("story-exit");
+      await userEvent.click(screen.getByTestId("story-exit"));
+      await waitFor(() => expect(screen.queryByTestId("story-bar")).not.toBeInTheDocument());
+      expect(screen.getByTestId("story-toggle-story")).toHaveAttribute("aria-pressed", "false");
+    }
+  });
+
   it("restores and persists the one View menu's dark theme and large text", async () => {
     sessionStorage.setItem("hmlab-mode-seen-mock", "1");
     localStorage.setItem("hmlab.theme", "dark");
@@ -252,6 +271,20 @@ describe("shell", () => {
     expect(screen.getByTestId("mode-mock")).toHaveAttribute("aria-pressed", "true");
     const ev = calls.find((c) => c.url === "/api/transfer");
     expect(ev.opts.headers["x-workspace"]).toMatch(/^[a-z0-9-]{1,40}$/);
+  });
+  it("Story proof counts only the gate's actual hops, then Reset clears them", async () => {
+    const events = [];
+    const listen = (e) => events.push(e.detail);
+    window.addEventListener("hmlab:gate-proof", listen);
+    await ready();
+    expect(events.at(-1).hops).toHaveLength(3);
+    expect(events.at(-1).hops.every((hop) => hop.ran && hop.origin === "simulated" && hop.decision === null)).toBe(true);
+    await userEvent.click(screen.getByRole("button", { name: /DENY: \$2500/ }));
+    await waitFor(() => expect(screen.getByTestId("verdict")).toHaveTextContent("DENIED"));
+    await waitFor(() => expect(events.at(-1).hops.map((hop) => hop.decision)).toContain("refused"));
+    await userEvent.click(screen.getByTestId("reset"));
+    await waitFor(() => expect(events.at(-1).hops).toEqual([]));
+    window.removeEventListener("hmlab:gate-proof", listen);
   });
   it("Reset calls /api/reset", async () => {
     await ready();
