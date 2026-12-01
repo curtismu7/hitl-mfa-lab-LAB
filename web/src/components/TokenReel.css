@@ -4,7 +4,7 @@
 .reel__card + .reel__card::before { content: "\203A"; position: absolute; left: -11px; top: 14px; width: 10px; text-align: center; font-weight: 700; color: var(--th-text-muted); }
 .reel__card--done { border-top-color: var(--th-ok); }
 .reel__card--now { border-top-color: var(--th-status-warning); box-shadow: 0 0 0 2px var(--th-status-warning); }
-.reel__card--next { border-style: dashed; border-top-style: solid; opacity: 0.8; }
+.reel__card--next { border-style: dashed; border-top-style: solid; border-color: var(--th-border-strong); }
 .reel__card--blocked { border-top-color: var(--th-deny); }
 .reel__head { display: flex; align-items: center; gap: 8px; }
 .reel__head h3 { margin: 0; flex: 1 1 auto; font-size: var(--font-size-base); }
