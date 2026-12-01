@@ -6,7 +6,10 @@ import fs from "node:fs";
 import path from "node:path";
 
 vi.mock("./api", () => ({
-  getJson: vi.fn(async (url) => (url.startsWith("/api/info") ? { mode: "mock", realAvailable: false, hosted: false } : { banner: "SIMULATED", intro: "i", verticals: ["retail"], scenarios: [], talkTrack: [] })),
+  getJson: vi.fn(async (url) => {
+    if (url === "/api/shelf") return (await globalThis.fetch(url)).json();
+    return url.startsWith("/api/info") ? { mode: "mock", realAvailable: false, hosted: false } : { banner: "SIMULATED", intro: "i", verticals: ["retail"], scenarios: [], talkTrack: [] };
+  }),
   resetWorkspace: vi.fn(), setMode: vi.fn(),
 }));
 vi.mock("./components/PolicyGate", () => ({ default: () => null }));
@@ -29,7 +32,7 @@ describe("verification mark in the header", () => {
     await screen.findByRole("navigation", { name: "Lab sections" });
     const bar = within(screen.getByTestId("top-menu"));
     expect(await bar.findByText("Verified")).toBeInTheDocument();
-    expect(await bar.findByRole("link", { name: "Shelf" })).toBeInTheDocument();
+    expect(await screen.findByTestId("shelf-link")).toBeInTheDocument();
     expect(bar.queryByText("In progress")).toBeNull();
     expect(document.querySelectorAll(".verify")).toHaveLength(1);
     expect(bar.getByText("Verified").closest(".verify")).toHaveAttribute("title", expect.stringContaining("Every gate run on the mock"));
@@ -41,7 +44,7 @@ describe("verification mark in the header", () => {
       const { unmount } = render(<App />); toGate();
       await screen.findByRole("navigation", { name: "Lab sections" });
       const bar = within(screen.getByTestId("top-menu"));
-      expect(await bar.findByRole("link", { name: "Shelf" })).toBeInTheDocument(); // the shelf answered, and still no badge
+      expect(await screen.findByTestId("shelf-link")).toBeInTheDocument(); // the shelf answered, and still no badge
       expect(document.querySelector(".verify")).toBeNull();
       unmount();
     }
@@ -49,7 +52,7 @@ describe("verification mark in the header", () => {
 
   it("App.jsx renders exactly one VerifyMark for the shelf id inside TopMenu (removing the line fails this and the first test)", () => {
     const src = fs.readFileSync(path.join(process.cwd(), "src", "App.jsx"), "utf8");
-    expect(src.match(/<VerifyMark id="hitl-mfa-lab" \/>/g)).toHaveLength(1);
+    expect(src.match(/<VerifyMark id="hitl-mfa-lab" className="shell-verify" \/>/g)).toHaveLength(1);
     expect(JSON.parse(fs.readFileSync(path.join(process.cwd(), "..", "docs", "shelf-entry.json"), "utf8")).demos[0].id).toBe("hitl-mfa-lab");
   });
 });

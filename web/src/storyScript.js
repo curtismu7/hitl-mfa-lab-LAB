@@ -43,7 +43,7 @@ export const STEPS = [
       { select: '[data-testid=call-declared]', value: 'privilege' },
     ] }, modes: ['mock'] } },
   { key: 'boundary', tab: 'gate', type: 'bubble', trigger: 'run-done', target: '[data-testid=verdict]', prefer: 'below', lines: 'boundary', sampleKey: 'sample_boundary' },
-  { key: 'audit', tab: 'gate', type: 'bubble', trigger: 'load', target: { selector: '[data-testid=hops]', real: '[data-testid=gateway-trace]' }, prefer: 'below', sampleKey: 'sample_audit' },
+  { key: 'audit', tab: 'gate', type: 'bubble', trigger: 'load', target: { selector: '[data-testid=hops] .hop-label', real: '[data-testid=gateway-trace]' }, place: 'bl', sampleKey: 'sample_audit' },
 
   // the slides the video shows between the bubbles
   { key: 'real_vs_sim', type: 'slide', trigger: 'load' },

@@ -1,7 +1,10 @@
 // Story wiring (2026-11-30 fixes): the walk-through opens the Transfer gate tab, waits for the page to have DRAWN each run, announces one run per viewer action,
 // and turns every page action video/take.py makes between two bubbles into a prompt step.
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
+import React from "react";
+import { render, screen } from "@testing-library/react";
 import { createHost, buildSteps, openGateTab } from "./storyWiring.js";
+import { Hops } from "./components/PolicyGate.jsx";
 import { STEPS } from "./storyScript.js";
 
 const CAPTIONS = { steps: { sample_closing_lead: { text: "l" }, sample_closing_bullet: { text: "b" } } };
@@ -90,12 +93,12 @@ describe("one viewer action announces one run (STORY-2)", () => {
       await Promise.resolve();
       expect(host.mark()).toMatchObject({ starts: 1, ends: 1 });
       expect(host.runInFlight()).toBe(false);
-    host.reset();
-    expect(host.runHops()).toEqual([]);
-    expect(host.mark()).toEqual({ starts: 0, ends: 0 });
-    fire("hmlab:run-end", { ok: true });
-    expect(host.runHops()).toEqual([]); // a sibling page's old answer cannot reopen the proof
-    expect(host.runInFlight()).toBe(false);
+      host.reset();
+      expect(host.runHops()).toEqual([]);
+      expect(host.mark()).toEqual({ starts: 0, ends: 0 });
+      fire("hmlab:run-end", { ok: true }); // a later sibling answer cannot reopen the proof
+      expect(host.runHops()).toEqual([]);
+      expect(host.runInFlight()).toBe(false);
       await Promise.resolve();
       expect(host.mark().ends).toBe(1);
       host.dispose();
@@ -192,6 +195,14 @@ describe("every page action take.py makes between two bubbles is a prompt step (
 });
 
 describe("the live Story effects describe the gate walk (S5)", () => {
+  it("the audit target is an inner label, not the full-width hop summary", () => {
+    render(React.createElement(Hops, { traceId: "trace", hops: [{ n: 1, label: "Agent attempts", request: {}, response: {} }] }));
+    expect(screen.getByText("1. Agent attempts")).toHaveClass("hop-label");
+    const host = createHost();
+    expect(buildSteps({ captions: CAPTIONS, host }).find((s) => s.key === "audit").target()).toHaveClass("hop-label");
+    host.dispose();
+  });
+
   it("proof reads the gate's own hops, hides after Reset and measures the shell header", async () => {
     document.body.innerHTML = '<header></header><div data-testid="hops"></div>';
     let detail = { hops: [{ id: "agent-policy", ran: true, decision: "refused", origin: "simulated" }] };
@@ -231,6 +242,9 @@ describe("the live Story effects describe the gate walk (S5)", () => {
     const words = STEPS.filter((s) => s.type === "bubble").map((s) => s.scene?.label);
     expect(words).toEqual(["Setup", "Setup", "Setup", "Setup", "Hold", "Action", "Action", "Action", "Decision", "Decision", "Decision", "Audit"]);
     expect(STEPS.filter((s) => s.spot).map((s) => s.key)).toEqual(["pick", "hold", "push", "retry", "boundary"]);
+    // Point to the expanded hop's title beside the explanation, not its wide request pane.
+    expect(STEPS.find((s) => s.key === "audit").target.selector).toBe("[data-testid=hops] .hop-label");
+    expect(STEPS.find((s) => s.key === "audit").place).toBe("bl");
     const host = createHost({ doc: { querySelector: () => null } });
     const steps = buildSteps({ captions: CAPTIONS, host });
     for (const source of STEPS.filter((s) => s.spot)) expect(steps.find((s) => s.key === source.key).spot).toBe(true);

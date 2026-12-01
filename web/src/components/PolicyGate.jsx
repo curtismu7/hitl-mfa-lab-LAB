@@ -31,7 +31,7 @@ export function Hops({ hops, traceId }) {
       <div className="hops-grid">
       {hops.map((h) => (
         <details key={h.n} open={h.n === 1}>
-          <summary>{h.n}. {h.label}</summary>
+          <summary><span className="hop-label">{h.n}. {h.label}</span></summary>
           <p className="muted">Request</p><Json value={h.request} label={`Request of hop ${h.n}`} />
           <p className="muted">Response</p><Json value={h.response} label={`Response of hop ${h.n}`} />
         </details>

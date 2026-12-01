@@ -347,6 +347,38 @@ describe("Reset invalidates every async continuation", () => {
     expect(screen.getByTestId("agent-column").textContent).not.toMatch(/approver approved/);
   });
 
+  it("an automatic retry resolved after Reset adds no result or approval", async () => {
+    const retry = deferred();
+    runTool
+      .mockResolvedValueOnce(blocked("mcp_hitl_required", { challengeId: "c1", amount: 300 }))
+      .mockReturnValueOnce(retry.promise);
+    respondConsent.mockResolvedValue({ ok: true, status: 200, body: {} });
+    const view = mount(SC.consent);
+    run();
+    await waitFor(() => expect(screen.getByTestId("approval")).toBeTruthy());
+    approve();
+    await waitFor(() => expect(runTool).toHaveBeenCalledTimes(2));
+    reset(view);
+    await act(async () => { retry.resolve({ ...permitted, body: { ...permitted.body, amount: 300 } }); await retry.promise; });
+    expect(screen.queryByTestId("approval")).toBeNull();
+    expect(screen.getByTestId("agent-column").textContent).not.toMatch(/the approver approved|executed after/);
+    expect(screen.getByTestId("evidence-count").textContent).toMatch(/nothing run yet/);
+  });
+
+  it("an approval resolved after unmount cannot send its retry", async () => {
+    runTool.mockResolvedValueOnce(blocked("mcp_hitl_required", { challengeId: "c1", amount: 300 }));
+    const answer = deferred();
+    respondConsent.mockReturnValue(answer.promise);
+    const view = mount(SC.consent);
+    run();
+    await waitFor(() => expect(screen.getByTestId("approval")).toBeTruthy());
+    approve();
+    await waitFor(() => expect(respondConsent).toHaveBeenCalledTimes(1));
+    view.unmount();
+    await act(async () => { answer.resolve({ ok: true, status: 200, body: {} }); await answer.promise; });
+    expect(runTool).toHaveBeenCalledTimes(1); // the component no longer owns a run to retry
+  });
+
   it("an old response cannot overwrite a newer run after Reset", async () => {
     const old = deferred();
     runTool.mockReturnValueOnce(old.promise).mockResolvedValueOnce({ ok: true, status: 200, body: { decision: "DENY", reason: "new run", demoHops: [hop(9, "policy-check", "deny")] } });

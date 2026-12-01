@@ -1,6 +1,6 @@
 # Final UI conversion: hitl-mfa-lab-LAB
 
-Date: 2026-12-01 (updated through B10)
+Date: 2026-12-01 (B11 measured; final review in progress)
 Standard: AI-DEMO-Standalone `docs/specs/2026-11-29-final-ui-standard.md` @ `55618516cc27ddd5fa74a993890eae7ff5c572d1`
 Branch: `final-ui/hitl-pilot`
 PR: PENDING — open only after the final implementation, verification and independent review.
@@ -20,7 +20,7 @@ State at the end: **IN PROGRESS — checked rows only; no complete claim**
 - [x] **B8 Gate, Diagram and Talk track:** existing routes and anchors retained; airline/four packs reconfirmed. Canonical stepper controls, drag, box detail/link, Reset and gate hold/retry checked in isolation. App-owned Talk track now renders the existing nine-scenario data as well as presenter lessons; no new model/copy. Failing-first DOM regression, **70 App tests, build and revamped isolated-Mock browser screenshots pass**. No vendored edit.
 - [x] **B9 Recorder/e2e:** `#gate`, current gate/phone/modal controls and dismissed mode dialog confirmed. Guarded old theme select replaced with the View control, failing-first recorder regression passed. `REHEARSE=1 SAMPLE=1` isolated Mock rehearsal has `ok: true`, `boundary_ok: true`; `mask_leaks` is **not emitted**. Stills inspected. No recording/publishing/Real.
 - [x] **B10 Docs and registry:** README now describes the four converted sections, six evidence views and all nine uses; lab guidance reflects four pack IDs. Generated pack aligns D119 and mock + owner-run-Real with the shelf entry. Registry regression checks their consistency. No shelf/deployment change.
-- [ ] **B11 Verification:** final full test counts, build, doctor, pin/drift/CSS checks, browser responsive/theme/reduced-motion/keyboard/accessibility coverage, import/export bytes, Story, recorder and screenshots pending. Independent final-diff review and owner visual approval **PENDING**.
+- [ ] **B11 Verification:** full tests/build/doctor and package-pin checks pass, and 42 isolated-Mock interaction checks pass. Desktop Story is a functional pass with expected-not-clean 403 console records; phone Story is **BLOCKED**. Serious axe findings and canonical shared-package deviations are recorded below, not waived. Independent final-diff review and owner visual approval **PENDING**.
 
 ## Fresh B2 evidence (2026-12-01)
 
@@ -55,7 +55,7 @@ State at the end: **IN PROGRESS — checked rows only; no complete claim**
 - `npm run build -w web` -> **passed**; existing over-500kB chunk warning remains.
 - Isolated Mock on `127.0.0.1:7686` with isolated HOME and nonexistent env path, confirmed `source: mock`: **1440, 900, 390 and 360px passed**. Six nonempty selected-run views, neutral one-row tabs, no overflow, no browser JavaScript errors. Flow's detail opens, Escape closes it and restores focus to the selected frame; unknown request operations report no request. Screenshots at all four widths and the desktop six-view sequence were captured and the Flow, Raw and narrow detail screenshots inspected.
 - Actual download bytes: JSON **9,502 bytes**, Markdown **8,917 bytes**. JSON preserves the real HTTP response and two disclosed hops; Markdown contains Raw event. Three import paths passed: canonical response-less JSON does not invent a verdict, rich JSON preserves its recorded verdict, malformed JSON preserves the live run. Imports and mock-operation documentation made **zero additional API calls**. Leaving an import restores a completed run without re-execution.
-- `scripts/check-ui-standard.sh` with canonical `55618516...` stylesheet -> **passed**. `scripts/check-pins.sh` -> **all 11 pins OK**. A byte compare found **89 canonical files equal** in the named shared packages. `check-ui-patterns` remains advisory-only with pre-existing P10/H1/T5 on gate/talk/agent, P9/P10/H1/T5 on diagram and S1 on gate; no new rule was reported for the composition.
+- `scripts/check-ui-standard.sh` with canonical `55618516...` stylesheet -> **passed**. `scripts/check-pins.sh` -> **all 11 pins OK**. The corrected final-unit comparison is **79 comparisons, 71 byte-equal** against reachable canonical **`55618516cc27ddd5fa74a993890eae7ff5c572d1`**. The eight remaining entries are one optional unvendored logo, the two gateway-trace file types (three pinned destinations), and the five older observability files including its server core. Gateway files match **`21df023e608a`**; observability web files and the **original** server core match **`62c51a284959`**. These are valid older package pins, not unrecorded edits. `check-ui-patterns` remains advisory-only as described below.
 - General `check-css.sh` remains red only on the canonical vendored Story `!important` (pre-existing and documented at B3); its colour-literal, mock-pack, media-query, italics and camelCase checks pass. It is not silently waived or edited here.
 
 ## B6 evidence (2026-12-01)
@@ -91,13 +91,62 @@ State at the end: **IN PROGRESS — checked rows only; no complete claim**
 - B10 README now describes Agent run, Transfer gate, Diagram and Talk track, all six evidence views, four packs, header View/Menu, nine uses and generated story notes. CLAUDE now says four pack IDs (two airline aliases; distinct Clinics/TravelPay transfer casts). Pack metadata changes `D999` -> the shelf's `D119`, and `mock-only` -> `mock`, `owner-real`, consistent with the lab's documented optional owner-run Real mode. The builder no longer emits undefined `terms`, so its deep-equal representation equals regenerated JSON. The shelf file itself needs no content change; no cross-repo shelf/registry or deployment change.
 - Full verification and independent review still pending B11. Real/tenant claims remain intentionally unexercised.
 
+## B11 measured evidence (2026-12-01)
+
+### Automated gates and red-green provenance
+
+- `air-test . -- npm test` -> **exit 3**, `curtiss-macbook-air.local` unresolved. Final tests used the permitted local fallback, on this worktree, without tenant credentials or `.env`.
+- Fresh `npm test` -> **185 server tests passed**, **809 web tests passed across 47 files**, and **37 scripts/bridge tests passed**. Zero failures. The server trace logging and React `act(...)` warnings remain noise, not clean-output claims.
+- `npm run build -w web` -> **passed**, existing over-500kB chunk warning. `PORT=7687 npm run doctor` -> **passed** all listed checks.
+- Before the prerequisite repair `dd19ba0`, the focused PR #94 targets (**Decline honesty**, Reset invalidation of initial/retry/replay continuations, and Story invocation-time waiting including slow/rejected retries): **7 of 8 cases failed**. The fixed-source scratch reproduction passed **8 of 8**, and the committed/final focused tests also pass. Before log: `/private/var/folders/mr/z8wwjmr13c30csw2p9btb1q00000gp/T/opencode/hmlab-red-green/before-dd19ba0.log`.
+- Current focused `--run src/storyWiring.test.js src/AgentRunTab.test.jsx src/verify-mark.header.test.jsx` -> **61/61 passed**, including invocation-time delayed/rejected retries, Reset during retry, unmount during approval, the precise audit target and the shared nav-slot header.
+- A further cosmetic edit would have overwritten the B7 commuting names in the pinned observability server core and was rejected by the real `node scripts/run-observability-checkPin.mjs .` hash gate. It is **not retained**; the exact final pin check passes on the older canonical package (`Authorize`, `Privilege`, `Agent gateway`), with no re-pin and no wider lane rename.
+- `scripts/check-no-ai-attribution.sh` -> **0 files, 0 recent commits**. `git diff --check` -> **passed**.
+
+### Pins, comparison provenance and style checks
+
+- Exactly `bash /Users/cmuir/Development/AI-DEMO-Standalone/scripts/check-pins.sh .` -> **11/11 OK**. Exactly `node scripts/story-checkPin.mjs .` and `node scripts/run-observability-checkPin.mjs .` are direct CLI checks, **not `node --test` invocations**. The final repo also contains `scripts/run-observability.pin.test.mjs`, exercised by `npm test`. There is no local `scripts/check-pins.sh`; earlier wording that named one was incorrect.
+- `scripts/check-ui-standard.sh` against the live canonical stylesheet -> **passed**, canonical bytes and pin.
+- Correct canonical-byte evidence has **79 comparisons / 71 equal**, not the earlier incorrect **89-equal** overclaim. Evidence `/private/var/folders/mr/z8wwjmr13c30csw2p9btb1q00000gp/T/opencode/hmlab-b11-canonical-exact.json`, with package commit provenance in `hmlab-b11-older-pins.json`. The original older-pinned observability core matches the historical canonical bytes. Final uncommitted work does not overwrite it.
+- Final `node /Users/cmuir/Development/AI-DEMO-Standalone/scripts/check-ui-patterns.mjs --root /Users/cmuir/Development/hitl-mfa-lab-LAB-wt --app final-ui-pilot` -> **exit 0**, **0 enforced failures**; advisory drift remains gate **P10/H1/T5/S1**, diagram **P9/P10/H1/T5**, talk and agent **P10/H1/T5**.
+- `bash /Users/cmuir/Development/AI-DEMO-Standalone/scripts/check-css.sh .` -> **FAIL**, solely at canonical pinned `web/src/story/story.css:21` `!important` in the reduced-motion rule. The colour-token, mock-pack, media-query, italics and class-case checks otherwise pass. No local edit, allowlist or waiver was applied.
+- No Docker/container build or live production deployment was performed; those checks are **N/A to this authorized isolated-Mock pass**, not passed. Native fullscreen was not requested and has no separate claim.
+
+### Isolated-Mock browser, evidence and accessibility
+
+- Fixture **`http://127.0.0.1:7686`** consistently returned `source: mock`, `simulated: true`, `realAvailable: false`; no environment file, tenant credential, Real gateway or `REHEARSE_REAL` was used. Owner preview was **not** claimed verified: `https://local.ping-devops.com:8443/hitl-mfa-lab-LAB/api/info` returned the **Demo Shelf HTML**, not this lab's API, when checked.
+- `python3 /private/var/folders/mr/z8wwjmr13c30csw2p9btb1q00000gp/T/opencode/hmlab-b11-interactions.py` -> **42/42 checks passed**, zero collected browser JavaScript errors. It exercises keyboard Run, six substantive evidence views, Flow controls/drawer/focus/Escape, documentation-only Swagger operations, Decisions, rich/canonical/malformed import, save and **real download bytes**. Report and screenshots: `/private/var/folders/mr/z8wwjmr13c30csw2p9btb1q00000gp/T/opencode/hmlab-b11-interaction-artifacts/`.
+- Exact exports: JSON **9,502 bytes**, SHA-256 **`f59df225f5967e059c17e99791be298cc64a94b8b5934007f6537332be8d10fe`**; Markdown **8,917 bytes**, SHA-256 **`e6716e14c50ac5020c9aa59bb67ca8e6f3d81d87d0e7a06b7948a353bd8fde15`**. Import remains read-only; response-less import creates no verdict; malformed import retains the live run.
+- At **360×900, 390×844, 768×1024, 1280×800 and 1440×900**, each in **light and dark**, agent evidence has no horizontal document overflow. Desktop mock-free pages at **1600×950** and route checks at **1280×800** were captured and inspected. These measured checks are not owner approval.
+- Reduced-motion at **1600×950** passes its functional checks: no Replay/Play, all hops revealed, no inline animation. Fresh axe found its **2 shared Movie reel accessible-name nodes**.
+- Exact **BLOCKED shared deviation** entries, serious `label-content-name-mismatch` without local repair or waiver:
+  1. **`web/src/diagram-kit/controls/StepperBar.jsx:69`** — `label-content-name-mismatch`: `aria-label="Previous step"` does not contain visible text **`Prev`**.
+  2. **`web/src/evidence/MovieReel.jsx:80`** — two frames: `aria-label="Step 1, tools/call, Authorize, done"` and `aria-label="Step 2, tools/call, Authorize, done"` do not contain their visible titles/narratives. These remain **two distinct affected nodes** in one shared cause.
+- A populated gate (**1600×950**, real Privilege mock hold) separately produced **5 serious `aria-prohibited-attr`** nodes in vendored **`web/src/run-observability/RunObservability.jsx:109`** (`<span class="ro-marks" aria-label="0 events">`). Adding the required three required shared accessible-name deviations plus this shared rule yields **4 documented shared-component findings / 8 affected nodes**. This observability finding is not used to merge or waive the named three.
+- The same populated gate measured **10 serious `color-contrast`** nodes in the app-composed Mock badges, Token-reel `method`/`grant`/`amount_bound`/`retry_within`/`http` terms and receipt notes. Initial gate, agent and Talk had no serious axe findings at **1600×950**, which does not negate this populated-state result. Evidence `/private/var/folders/mr/z8wwjmr13c30csw2p9btb1q00000gp/T/opencode/hmlab-b11-a11y-final/report.json` and screenshots; **BLOCKED, not fixed**. No shared pin or app decision was changed to evade it.
+- Live Safari and native fullscreen are **untested / N/A**; Chromium DOM/axe evidence is not cross-browser accessibility certification. Real HTTP/device/SMTP/OTP paths remain **UNVERIFIED** by design.
+
+### Story, audit targeting and phone limitation
+
+- The app-local audit change is limited to a `.hop-label` inside `PolicyGate`'s existing `<summary>`, the `storyScript.js` target and its `place: 'bl'` caption-position hint (the separate phone pick-step obstruction remains). Shared `web/src/story/` overlay and placement logic are unchanged. The focused DOM test asserts the actual rendered label target.
+- Prepared isolated-Mock Story walks completed **10 bubbles and 4 slides**, `problems: []`, at **1920×1080** and **1800×1169** (canonical monitor/laptop profiles; not 1440×900). They reached `done`, exercised Back/Escape and modal suppression, and captured resolved PERMIT and boundary 403 flows. Desktop evidence: `/private/var/folders/mr/z8wwjmr13c30csw2p9btb1q00000gp/T/opencode/hmlab-b11-story-final-verified/report.json` and `hmlab-b11-story-laptop/report.json`. Screenshots including `sample_audit` were inspected.
+- Both prepared desktop scripts exit **1** because two simulated **403 Forbidden** resource records are captured. They are the intentional `pending_approval` hold and the single-use rejection, **functional pass but not clean-console**. An unadapted fixture or paused prompt with Next disabled is a harness limitation, not a product async regression.
+- **BLOCKED phone Story:** at exact **390×844**, the pinned Story bubble and bar obscure the `sample_pick` `PRIVILEGE: $150` scenario control. Playwright times out, reporting `.story-bub` and `.story-bar` intercepting pointer events. The failure survived the correct compact-Menu adapter; no force click was used as passing evidence. Screenshot `/private/var/folders/mr/z8wwjmr13c30csw2p9btb1q00000gp/T/opencode/hmlab-b11-story-phone-final/03-sample_pick.png`. Fixing this requires an authorized shared-overlay/mobile approach; it is not silently waived.
+- Recorder rehearsal remains earlier B9 evidence only (`ok: true`, `boundary_ok: true`; `mask_leaks` not emitted), not a new recording or published artifact. B9's clipped wide floating modal remains unresolved; no owner visual approval derives from these tests.
+
+### Jobs for final patch review
+
+- Review the **actual saved merge-base-to-HEAD patch**, not a summary or intermediate diff: generation/Reset/replay and unsuccessful approve/decline safety, invocation-time Story retry semantics, preserved vendored bytes/Real contracts/recording identifiers, and no decision or denial weakening.
+- Treat the three shared accessible-name entries, additional populated-state axe findings, phone Story obstruction, canonical Story CSS report and older-but-valid pins exactly as documented. Parked broader lane naming remains an owner decision; no wider rename is included.
+- Independent review and commit/push identities/results are recorded below after they occur; an earlier failed isolated CLI configuration attempt is not a completed independent review. Owner visual approval and explicit merge authorization remain outside this work.
+
 ## Parked and unresolved
 
 - Visual approval: **PENDING**, needs owner screenshots/MP4 review. B3 has measured builder browser evidence; complete app visual approval must not be implied by focused unit/browser checks.
 - Independent review: **PENDING**, on the actual final diff. Required to include unsuccessful Approve/Decline, generation-based Reset (including Replay/unmount), and invocation-time Story retry events.
-- Live Safari, measured axe, production-path limitations, native fullscreen and Real/SMTP/OTP setup: **PENDING or N/A only after verification**; no tenant/Real operation authorized.
+- Live Safari, measured axe, production-path limitations, native fullscreen and Real/SMTP/OTP setup: **PENDING/BLOCKED or N/A as measured in B11**; no tenant/Real operation authorized.
 - Six evidence tabs versus canonical five: implement Raw event in an app-owned wrapper only; do not modify canonical evidence files. Swagger-shaped actions are UI descriptions of a mock/raw request, not new executable server calls.
-- Air testing: unavailable at B2; local fallback used. Retry for the final heavy checks.
+- Air testing: retried for B11 and still unavailable (`air-test` exit 3); final local fallback used.
 - Deployment, commit merge and re-recording: not authorized.
 
 No credentials were created. No .env was read. No live server, tenant or container was used.
