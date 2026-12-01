@@ -862,6 +862,20 @@ describe("diagram tab", () => {
 });
 
 describe("talk track and presenter mode", () => {
+  it("Help describes the default Agent run, View menu, all nine uses, and Real gateway calls for each", async () => {
+    const { HELP_SECTIONS } = await import("./helpContent.js");
+    const help = HELP_SECTIONS.flatMap((section) => section.body).join("\n");
+    expect(help).toMatch(/default tab is Agent run/i);
+    expect(help).toMatch(/View menu/i);
+    expect(help).toMatch(/nine scenarios/i);
+    expect(help).toMatch(/ALLOW: \$120 and PUSH: \$150/i);
+    expect(help).toMatch(/whichever scenario is selected.*real gateway call/i);
+    expect(help).not.toMatch(/eight scenarios|ONE scenario real|other scenario stays simulated/i);
+    const readme = await import("node:fs").then(({ readFileSync }) => readFileSync(`${process.cwd()}/../README.md`, "utf8"));
+    expect(readme).toMatch(/each selected scenario sends its real gateway call/i);
+    expect(readme).toMatch(/receipt-specific REPLAY and BOUND mechanics remain simulated/i);
+    expect(readme).not.toMatch(/makes ONE scenario real|Every other scenario stays simulated/);
+  });
   it("lists the talk track; presenter mode keeps the mode modal and shows the say-text; Esc leaves", async () => {
     await ready();
     await userEvent.click(screen.getByRole("link", { name: "Talk track" }));
