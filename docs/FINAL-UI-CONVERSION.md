@@ -1,6 +1,6 @@
 # Final UI conversion: hitl-mfa-lab-LAB
 
-Date: 2026-12-01 (updated through B4)
+Date: 2026-12-01 (updated through B5)
 Standard: AI-DEMO-Standalone `docs/specs/2026-11-29-final-ui-standard.md` @ `55618516cc27ddd5fa74a993890eae7ff5c572d1`
 Branch: `final-ui/hitl-pilot`
 PR: PENDING — open only after the final implementation, verification and independent review.
@@ -14,7 +14,7 @@ State at the end: **IN PROGRESS — checked rows only; no complete claim**
 - [x] **B2 AirGuard and nine-scenario runner:** airline is the default and four packs remain selectable. The committed spec's names are used: `AirGuard Airline`, `AirGuard Clinics`, `AirGuard TravelPay`, `flight-recovery-agent`, `airguard`, and `AirGuard Operations - Flight Irregularity Operations`. This is the measured `AirGuard Airline` spelling from the spec, next to the canonical pack's `AirGuard Airlines` name; recorded for owner review, not silently conflated. The engine/tool remains `create_transfer`; no Real identifier or gateway path changed. The ninth `$120 ALLOW` is a genuine engine PERMIT; BOUND is not filtered or substituted. Generated talk track and content pack updated.
 - [x] **B3 Header:** app-owned compact one-row/shared `TopMenu`, AirGuard brand/workspace, one View menu, Shelf, Story and business-pack controls. Repeated compact Menu retains all functionality, closes on section/Story selection, and supplies the guarded Mode selector. Display choices persist in `hmlab.theme` / `hmlab.fontSize` with safe unavailable-storage defaults. **80 focused tests and build pass; nine-width isolated-Mock browser walk and stylesheet/Story pins pass.** No vendored file changed.
 - [x] **B4 Mode dialog:** retained shared implementation and honest existing Mock copy. Fresh launch, keyboard dismissal, per-session suppression, Story suppression, opening the gate from Story, and desktop/390px containment verified on isolated Mock. **6 focused DOM tests pass; desktop/phone screenshots inspected.** No vendored edit or Real/tenant call.
-- [ ] **B5 Agent run:** Flow default and docked approvals are implemented; focused runner tests passed. Six views, the extra Raw-event adapter (not a vendored edit), Swagger-shaped mock actions, Decisions, export/import and final browser checks remain pending.
+- [x] **B5 Agent run:** app-owned `RunEvidence` composes Flow (default), Timeline, Movie reel, Topology, Tokens, and a sixth Raw-event view around unchanged canonical views. Shared right-side detail drawer, documentation-only request shape, optional Decisions, canonical save and richer JSON/Markdown export/import are implemented. **55 focused tests, production build, canonical package checks and four-width isolated-Mock browser walk passed**; evidence below. The Flow-to-drawer wiring test failed before its fix and passes afterward.
 - [ ] **B6 Story:** current canonical package present. Invocation-time retry announcements and async fixes in `dd19ba0`; browser and recorder traversal remain pending.
 - [ ] **B7 Ping names:** no vendored lane-label modifications. Canonical glossary review and browser evidence pending; shared lane-label override is **PARKED: owner decision §9.4-2**.
 - [ ] **B8 Gate, Diagram and Talk track:** existing routes and anchors retained; compact composition, Draw control, run links and browser checks pending. Talk-track generation passes.
@@ -47,6 +47,16 @@ State at the end: **IN PROGRESS — checked rows only; no complete claim**
 - `npx vitest run src/App.test.jsx -t 'mode modal'` (from `web/`) -> **6 passed, 0 failed**.
 - Isolated-Mock browser checked an unseeded session at 1440px and 390px: `MOCK`, full simulation text, focus on Got it, Escape/Enter dismissal, session-seen storage, no modal on ordinary reload, and suppression during and after Story. Dialog bounds were **448×288.125 at 1440px** and **358×338.5 at 390px**, wholly inside both viewports. Both screenshots inspected; no overflow.
 - No product or vendored file changed for B4. Real modal wording/change behavior remains covered by the DOM fixture only; the isolated Mock server and no-tenant rule prohibit a live Real check.
+
+## B5 evidence (2026-12-01)
+
+- `npx vitest run src/AgentRunTab.test.jsx src/runEvidence.test.js src/agent-run/FlowView.test.jsx src/agent-run/reveal.test.js` (from `web/`) -> **55 passed, 0 failed** across four files. Includes six views, real HTTP-answer exports versus response-less canonical imports, malformed-file recovery, hold invalidation, Flow-to-drawer/Escape/focus restoration, preserved approval/retry and Reset regressions.
+- Failing-first repair: the new Flow drawer regression failed with no `run-detail-dialog` before `RunEvidence` passed its own select callback to Flow; afterward the isolated test passed. A combined run found the preceding test had left Raw selected; the new test explicitly chooses Flow rather than relying on leaked localStorage.
+- `npm run build -w web` -> **passed**; existing over-500kB chunk warning remains.
+- Isolated Mock on `127.0.0.1:7686` with isolated HOME and nonexistent env path, confirmed `source: mock`: **1440, 900, 390 and 360px passed**. Six nonempty selected-run views, neutral one-row tabs, no overflow, no browser JavaScript errors. Flow's detail opens, Escape closes it and restores focus to the selected frame; unknown request operations report no request. Screenshots at all four widths and the desktop six-view sequence were captured and the Flow, Raw and narrow detail screenshots inspected.
+- Actual download bytes: JSON **9,502 bytes**, Markdown **8,917 bytes**. JSON preserves the real HTTP response and two disclosed hops; Markdown contains Raw event. Three import paths passed: canonical response-less JSON does not invent a verdict, rich JSON preserves its recorded verdict, malformed JSON preserves the live run. Imports and mock-operation documentation made **zero additional API calls**. Leaving an import restores a completed run without re-execution.
+- `scripts/check-ui-standard.sh` with canonical `55618516...` stylesheet -> **passed**. `scripts/check-pins.sh` -> **all 11 pins OK**. A byte compare found **89 canonical files equal** in the named shared packages. `check-ui-patterns` remains advisory-only with pre-existing P10/H1/T5 on gate/talk/agent, P9/P10/H1/T5 on diagram and S1 on gate; no new rule was reported for the composition.
+- General `check-css.sh` remains red only on the canonical vendored Story `!important` (pre-existing and documented at B3); its colour-literal, mock-pack, media-query, italics and camelCase checks pass. It is not silently waived or edited here.
 
 ## Parked and unresolved
 

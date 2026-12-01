@@ -5,7 +5,7 @@
 // say so. The one real gateway call lives on the Transfer gate tab.
 import { useEffect, useMemo, useRef, useState } from "react";
 import AgentColumn from "./agent-run/AgentColumn.jsx";
-import EvidenceColumn from "./agent-run/EvidenceColumn.jsx";
+import RunEvidence from "./RunEvidence.jsx";
 import AgentRunLayout from "./agent-run/AgentRunLayout.jsx";
 import useRevealedHops from "./agent-run/useRevealedHops.js";
 import Beat from "./agent-run/Beat.jsx";
@@ -81,7 +81,9 @@ export default function AgentRunTab({ story, resetSignal }) {
   const [chosen, setChosen] = useState(cases[0]);
   const [ran, setRan] = useState(cases[0]); // frozen when Run is pressed (guide §15)
   const [run, setRun] = useState({ hops: [], key: 0 });
+  const [imported, setImported] = useState(null);
   const [turns, setTurns] = useState([]);
+  const liveRunRef = useRef(null);
   const [selected, setSelected] = useState(null);
   const [pending, setPending] = useState(null); // { kind } while a human beat is open
   const [replayDue, setReplayDue] = useState(false);
@@ -94,7 +96,7 @@ export default function AgentRunTab({ story, resetSignal }) {
   useEffect(() => () => { generation.current += 1; }, []);
   const live = useRevealedHops({ hops: run.hops, runKey: run.key });
   useEffect(() => { if (live.last) setSelected(live.last.n); }, [live.revealed, run.key]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { setRun({ hops: [], key: 0 }); setTurns([]); setPending(null); setReplayDue(false); setChosen(cases[0]); setRan(cases[0]); generation.current += 1; }, [resetSignal]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setRun({ hops: [], key: 0 }); setTurns([]); setImported(null); setPending(null); setReplayDue(false); setChosen(cases[0]); setRan(cases[0]); generation.current += 1; }, [resetSignal]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The reveal reaches a hold or the end: only then does the turn read its answer and the approval card appear.
   const reached = live.held || live.done;
@@ -105,6 +107,7 @@ export default function AgentRunTab({ story, resetSignal }) {
   const runCase = async (useCase) => {
     if (!useCase) return;
     const token = beginRun();
+    setImported(null);
     setRan(useCase);
     replayed.current = false;
     setReplayDue(false);
@@ -192,26 +195,47 @@ export default function AgentRunTab({ story, resetSignal }) {
     return { ...base, ...t.result };
   }), [turns, reached, pending, live.held]); // eslint-disable-line react-hooks/exhaustive-deps
   const status = live.playing ? "running" : run.declined ? "refused" : live.held ? "held" : reply ? (reply.outcome === "DENY" || reply.outcome === "ERROR" ? "refused" : "done") : "ready";
+  liveRunRef.current = { run, turns, ran, live, selected, reply };
+  const importedRan = imported ? { title: imported.title || "Imported agent run" } : ran;
+  const onImport = (record) => {
+    beginRun(); // an old live response cannot overwrite the imported local record
+    liveRunRef.current = { run, turns, ran, selected, reply };
+    setImported(record);
+    setSelected(null);
+    setPending(null);
+    setReplayDue(false);
+  };
+  const onLeaveImport = () => {
+    const saved = liveRunRef.current;
+    beginRun(); // invalidate every pre-import continuation; a held run is cancelled, not silently answered later
+    setImported(null);
+    if (pendingOf(saved.run.body)) {
+      // An import invalidated this hold. Keep no actionable approval tied to an old generation.
+      setRun({ hops: [], key: 0 }); setTurns([]); setRan(cases[0]); setSelected(null); setPending(null); return;
+    }
+    setRun(saved.run);
+    live.skip(); // the preserved completed run is re-shown, not executed or re-animated behind the import
+    setTurns(saved.turns);
+    setRan(saved.ran);
+    setSelected(saved.selected);
+    setPending(null); // completed or refused runs stay read-only results; a failed live call is not made retryable by import
+  };
 
   return (
     <AgentRunLayout
       agent={<AgentColumn
-        agent={{ initials: "AI", name: "AirGuard Airline flight-recovery agent", actingFor: "a passenger · AirGuard Operations - Flight Irregularity Operations" }}
-        now={nowOf(live)}
-        status={status}
-        starter={{ title: "Refund assistance with a human gate", blurb: "Pick one of the nine passenger-refund use cases and press Run. The same create_transfer engine decides each call; the evidence column draws every hop the gate took." }}
-        turns={turnsForColumn}
-        scrollKey={last?.id}
-        chips={{ label: "Use cases", items: cases.map((c) => ({ id: c.id, text: c.title, pressed: c.id === chosen.id, onPick: () => setChosen(c) })) }}
-        beat={approval}
-        composer={{ kind: "run", label: "Run use case", running: live.playing, disabled: live.held && Boolean(pending), onSubmit: () => runCase(chosen) }} />}
-      evidence={<EvidenceColumn
-        hops={run.hops} shown={live.shown} started={live.revealed > 0} selected={selected} onSelect={setSelected} onCloseDetail={() => setSelected(null)}
-        views={["flow", "sequence", "reel", "topology", "tokens"]} defaultView="flow" runKey={run.key} flowControls={live}
-        working={live.playing || Boolean(pending)} JsonView={Json} onReplay={live.replay} onSkip={live.skip} saveTurns={turns.slice(-1)}
-        count={run.hops.length ? `${ran.title} · ${live.revealed} of ${run.hops.length} hops · MOCK engine` : undefined}
-        decision={reply && { outcome: reply.outcome, text: reply.text }}>
-        <p className="muted" data-testid="agent-run-engine-note">This tab always runs the lab's mock engine, whatever the Mock | Real switch says, and its hops are labelled MOCK. Real runs and their full PingOne device authentication are on the <a href="#gate">Transfer gate</a> tab.</p>
-      </EvidenceColumn>} />
+        agent={{ initials: "AI", name: imported ? "AirGuard imported run reader" : "AirGuard Airline flight-recovery agent", actingFor: imported ? "a local, read-only record · no API calls" : "a passenger · AirGuard Operations - Flight Irregularity Operations" }}
+        now={imported ? null : nowOf(live)}
+        status={imported ? "ready" : status}
+        starter={imported ? { title: "Reading a local agent-run record", blurb: "This imported file executes nothing and changes no policy. The evidence is labelled read-only. Back to live runner restores a completed run; an interrupted hold is cancelled rather than resumed with a stale approval." } : { title: "Refund assistance with a human gate", blurb: "Pick one of the nine passenger-refund use cases and press Run. The same create_transfer engine decides each call; the evidence column draws every hop the gate took." }}
+        turns={imported ? [] : turnsForColumn}
+        scrollKey={imported ? imported.hops.length : last?.id}
+        chips={imported ? null : { label: "Use cases", items: cases.map((c) => ({ id: c.id, text: c.title, pressed: c.id === chosen.id, onPick: () => setChosen(c) })) }}
+        beat={imported ? null : approval}
+        composer={imported ? null : { kind: "run", label: "Run use case", running: live.playing, disabled: live.held && Boolean(pending), onSubmit: () => runCase(chosen) }} />}
+      evidence={<RunEvidence
+        run={imported ? { key: "import", hops: imported.hops, status: imported.response?.status, body: imported.response?.body, reply: imported.response ? replyOf(imported.response.body, imported.response.status) : null } : { ...run, reply }}
+        live={live} ran={importedRan} turns={imported ? imported.turns : turns.slice(-1)} selected={selected} onSelect={setSelected} onCloseDetail={() => setSelected(null)}
+        working={live.playing || Boolean(pending)} imported={imported} onImport={onImport} onLeave={onLeaveImport} />} />
   );
 }

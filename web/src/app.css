@@ -111,7 +111,7 @@ label.inline { display: inline-flex; margin-top: 0; font-weight: 400; }
 .panel--warn { color: var(--th-status-warning-text); background: var(--th-status-warning-bg); border-color: var(--th-status-warning); margin: 0; }
 .seg { display: flex; flex-wrap: wrap; gap: 6px; }
 /* The picked scenario: a quiet tint plus the bar, the look the shared columns use, so the one solid red button on a page is the action (fleet UI standard, section 13). The in-flight "running" look (owner request 2026-11-19) is restated for .seg below, because this rule has more specificity than button.running. */
-.seg button[aria-pressed="true"] { background: var(--accent-soft); background-image: none; color: var(--th-text); border: 1px solid var(--th-accent); font-weight: 700; box-shadow: inset 0 -3px 0 var(--th-accent); }
+.gate .seg button[aria-pressed="true"] { background: var(--accent-soft); background-image: none; color: var(--th-text); border: 1px solid var(--th-accent); font-weight: 700; box-shadow: inset 0 -3px 0 var(--th-accent); }
 .lesson { margin: 10px 0 0; line-height: 1.5; }
 .json { margin: 4px 0; padding: 10px; background: var(--th-bg-inset); border-radius: var(--radius-md); font-family: var(--font-mono); font-size: var(--font-size-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
 .tag { display: inline-block; padding: 1px 8px; border-radius: var(--radius-pill); border: 1px solid var(--th-border-strong); background: var(--th-bg-inset); font-size: var(--font-size-2xs); font-weight: 600; }
@@ -132,6 +132,37 @@ label.inline { display: inline-flex; margin-top: 0; font-weight: 400; }
 .kv { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 10px 0 0; font-size: var(--font-size-sm); }
 .kv dt { font-weight: 600; color: var(--th-text-muted); } .kv dd { margin: 0; overflow-wrap: anywhere; } .kv ul { margin: 4px 0 0; padding-left: 18px; }
 @media (max-width: 480px) { .kv { grid-template-columns: 1fr; gap: 0; } .kv dd { margin-bottom: 8px; } }
+/* Agent evidence is app-owned composition around unchanged canonical views. Flow keeps
+   only its compact rail here: selecting any hop opens the shared floating detail dialog. */
+.run-evidence .flow-view { grid-template-columns: minmax(0, 1fr); }
+.run-evidence .flow-detail { display: none; }
+.run-evidence .flow-rail .rl { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
+.run-evidence .evcol__head > [data-testid="evidence-count"] { flex: 1 1 240px; }
+.run-evidence .evcol__act[aria-disabled="true"] { opacity: 0.6; }
+.run-evidence > * { min-width: 0; }
+.run-evidence-tabs { width: 100%; max-width: 100%; min-width: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; }
+.run-evidence-tabs button { flex: 0 0 auto; }
+.run-import { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; margin: 0; white-space: nowrap; }
+.run-import input { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
+.run-import:focus-within { outline: 2px solid var(--focus); outline-offset: 3px; border-radius: var(--r-sm); }
+.raw-event { display: grid; gap: 12px; min-width: 0; }
+.raw-event > p { margin: 0; }
+.raw-event__list { display: grid; gap: 8px; }
+.raw-event__list button { display: grid; grid-template-columns: 1.7rem minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; min-width: 0; padding: 10px; text-align: left; }
+.raw-event__list button > span:first-child { grid-row: 1 / 3; font: 700 var(--fs-sm) var(--font-mono); }
+.raw-event__list button code { min-width: 0; font: var(--font-size-2xs) var(--font-mono); overflow-wrap: anywhere; }
+.raw-event__list button > span:last-child { grid-column: 3; grid-row: 1 / 3; font-size: var(--fs-xs); }
+.raw-event-disclosure, .request-shape { margin: 8px 0; }
+.request-shape > .link { padding: 8px 0; }
+.request-shape label { display: flex; align-items: center; gap: 8px; }
+.run-decisions h2 { font-size: var(--fs-md); }
+@media (max-width: 599px) {
+  .run-evidence .evcol__head { align-items: stretch; }
+  .run-evidence .evcol__head > [data-testid="evidence-count"] { flex-basis: calc(100% - 90px); }
+  .run-evidence .flow-view__controls { justify-content: flex-start; }
+  .run-evidence .flow-rail .rl { grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); }
+}
+/* The legacy segmented style belongs to the old gate, never the neutral shared evidence tabs. */
 .field-error { color: var(--th-deny-text); background: var(--th-deny-bg); border: 1px solid var(--th-deny); border-radius: var(--radius-md); padding: 6px 10px; font-size: var(--font-size-sm); }
 details { margin: 6px 0; } summary { cursor: pointer; font-size: var(--font-size-sm); font-weight: 600; }
 .talk { padding-left: 22px; max-width: 80ch; } .talk h2 { font-size: var(--font-size-lg); margin: 14px 0 4px; } .talk p { margin: 0; line-height: 1.55; }
