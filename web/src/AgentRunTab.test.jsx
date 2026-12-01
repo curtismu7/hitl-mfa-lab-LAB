@@ -51,8 +51,12 @@ describe("replyOf derives the reply from the run", () => {
     expect(replyOf({ decision: "DENY", reason: "over the ceiling" })).toMatchObject({ outcome: "DENY" });
     expect(replyOf({ decision: "DENY" }).text).toMatch(/could not complete/i);
   });
-  it("HOLD (pending_approval)", () => {
-    expect(replyOf({ error: "pending_approval", decision: null })).toMatchObject({ outcome: "HOLD" });
+  it("HOLD (pending_approval) names the product, and lab errors do not pretend there is a separate gateway", () => {
+    expect(replyOf({ error: "pending_approval", decision: null })).toMatchObject({ outcome: "HOLD", who: "AI Gateway" });
+    expect(replyOf({ error: "pending_approval", decision: null }).text).toMatch(/AI Gateway.*held/);
+    expect(replyOf({ error: "amount_required" }, 400)).toMatchObject({ who: "Transfer gate" });
+    expect(replyOf({ error: "internal" }, 500)).toMatchObject({ who: "Lab server" });
+    expect(replyOf({ error: "amount_required" }, 400).text).not.toMatch(/gateway/i);
   });
   it("PERMIT with a receipt", () => {
     expect(replyOf({ decision: "PERMIT", amount: 300, receipt: "rcpt_1" })).toMatchObject({ outcome: "PERMIT" });

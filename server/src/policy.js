@@ -82,7 +82,7 @@ export function evaluateAmountPolicy({ amount, bands = DEFAULT_BANDS, declaredSt
         : declaredStepUp === 'pingid-push'
           ? 'policy requires a PingID push approval on the approver phone (amount-independent)'
         : declaredStepUp === 'privilege'
-          ? 'an AI policy on the Privilege gateway holds this call for human approval, confirmed with PingID (amount-independent)'
+          ? 'an AI policy enforced by the AI Gateway in PingOne Privilege holds this call for human approval, confirmed with PingID (amount-independent)'
           : 'policy requires device MFA for this action',
     };
   }

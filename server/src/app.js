@@ -109,7 +109,7 @@ export function createApp({
       return res.status(400).json({ error: 'bad_source', detail: 'body must be exactly { source: "mock" | "real" }' });
     }
     if (body.source === 'real' && !realAvailableFrom(env)) {
-      return res.status(409).json({ error: 'real_not_configured', detail: `Real mode needs the Privilege gateway settings in this lab's .env (HMLAB_REAL_URL, HMLAB_REAL_AGENT_KEY, HMLAB_REAL_TOOL; owner-run). ${realConfigFrom(env).problem}. Mock keeps working.` });
+      return res.status(409).json({ error: 'real_not_configured', detail: `Real mode needs the AI Gateway settings in this lab's .env (HMLAB_REAL_URL, HMLAB_REAL_AGENT_KEY, HMLAB_REAL_TOOL; owner-run). ${realConfigFrom(env).problem}. Mock keeps working.` });
     }
     applyMode(body.source);
     return res.json({ source });
@@ -119,7 +119,7 @@ export function createApp({
   // console with PingID; the retry sends the approval id. Only while the mode is Real; the key is never in any answer.
   api.get('/privilege/real', (_req, res) => { res.set('Cache-Control', 'no-store'); res.json({ mode: source, retryHeader: PRIVILEGE.header, ...real.configView() }); });
   api.post('/privilege/real/call', async (req, res) => {
-    if (source !== 'real') return res.status(409).json({ error: 'not_real_mode', message: 'Switch the header toggle to Real first: this call goes to a real gateway.' });
+    if (source !== 'real') return res.status(409).json({ error: 'not_real_mode', message: 'Switch the header toggle to Real first: this call goes to a real AI Gateway.' });
     const ws = workspaceFrom(req);
     if (!ws) return res.status(400).json({ error: 'bad_workspace' });
     const body = req.body;

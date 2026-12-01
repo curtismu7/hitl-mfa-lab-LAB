@@ -161,7 +161,7 @@
     {
       "id": "try-privilege-pingid",
       "label": "Scenario 7: PRIVILEGE: $150 held for PingID approval",
-      "description": "An AI policy on the Privilege gateway holds this agent call (403 pending_approval) whatever the amount. The approver opens HITL Requests, approves, and PingID confirms them with a push or a passcode. The agent retries with the approval id inside 90 seconds and the transfer runs, once. Reject, or refuse the PingID prompt, and nothing runs.",
+      "description": "An AI policy enforced by the AI Gateway in PingOne Privilege holds this agent call (403 pending_approval) whatever the amount. The approver opens HITL Requests, approves, and PingID confirms them with a push or a passcode. The agent retries with the approval id inside 90 seconds and the transfer runs, once. Reject, or refuse the PingID prompt, and nothing runs.",
       "group": "try-it",
       "action": {
         "type": "route",
@@ -256,7 +256,7 @@
     {
       "id": "S07",
       "title": "PRIVILEGE: $150 held for PingID approval",
-      "say": "An AI policy on the Privilege gateway holds this agent call (403 pending_approval) whatever the amount. The approver opens HITL Requests, approves, and PingID confirms them with a push or a passcode. The agent retries with the approval id inside 90 seconds and the transfer runs, once. Reject, or refuse the PingID prompt, and nothing runs."
+      "say": "An AI policy enforced by the AI Gateway in PingOne Privilege holds this agent call (403 pending_approval) whatever the amount. The approver opens HITL Requests, approves, and PingID confirms them with a push or a passcode. The agent retries with the approval id inside 90 seconds and the transfer runs, once. Reject, or refuse the PingID prompt, and nothing runs."
     },
     {
       "id": "S08",

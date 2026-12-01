@@ -95,8 +95,8 @@ export function createRunLog({ write = (line) => process.stdout.write(`${line}\n
 }
 
 // ---- Mock: what the lab's own gate computed ----------------------------------------------------------------------------------------
-const AUTH = 'lab mock Authorize (amount bands)';
-const PRIV = 'lab mock Privilege policy';
+const AUTH = 'PingOne Authorize · mock (lab amount bands)';
+const PRIV = 'PingOne Privilege · mock (lab policy)';
 const WHO = { agent: 'agent', approver: 'approver' };
 
 // One POST /api/transfer. Everything here was computed by that call: `result` is evaluateAmountPolicy's answer, `decision` the final one.
@@ -145,11 +145,11 @@ export const beat = {
   consent: ({ id, amount, decision, by }) => (decision === 'approved'
     ? { ref: id, layer: 'person', step: 'consent', outcome: 'allowed', product: 'lab mock approver (consent)', actor: approver(by), message: `The approver (${approver(by)}) approved the consent request for $${amount}: the mock minted a single-use, amount-bound receipt. The retried call still has to present it.`, detail: { amount } }
     : { ref: id, layer: 'person', step: 'consent', outcome: 'refused', product: 'lab mock approver (consent)', actor: approver(by), closes: true, message: `The approver (${approver(by)}) said no to the consent request for $${amount}. No receipt was minted and the call stays held.`, detail: { amount } }),
-  mfaChallenge: ({ id, amount }) => ({ bind: id, layer: 'person', step: 'mfa-challenge', outcome: 'info', product: 'lab mock IdP (device MFA)', actor: WHO.approver, message: `A device MFA challenge for $${amount} was issued (mock). Waiting for the approver's one-time code.`, detail: { amount } }),
+  mfaChallenge: ({ id, amount }) => ({ bind: id, layer: 'person', step: 'mfa-challenge', outcome: 'info', product: 'PingOne · mock (device MFA)', actor: WHO.approver, message: `A device MFA challenge for $${amount} was issued (mock). Waiting for the approver's one-time code.`, detail: { amount } }),
   // The IdP's check of the code is a verification, and the credential it then issues is not a decision: the right code is information, a wrong one is refused.
   mfaCode: ({ id, ok }) => (ok
-    ? { ref: id, layer: 'person', step: 'mfa-code', outcome: 'info', product: 'lab mock IdP (device MFA)', actor: WHO.approver, message: 'The mock IdP accepted the approver\'s one-time code (device MFA). Issuing the credential is not a decision, so this is information. The retried call still has to present the credential.', detail: {} }
-    : { ref: id, layer: 'person', step: 'mfa-code', outcome: 'refused', product: 'lab mock IdP (device MFA)', actor: WHO.approver, message: 'The one-time code was wrong: no credential was issued.', detail: {} }),
+    ? { ref: id, layer: 'person', step: 'mfa-code', outcome: 'info', product: 'PingOne · mock (device MFA)', actor: WHO.approver, message: 'The mock PingOne device MFA check accepted the approver\'s one-time code. Issuing the credential is not a decision, so this is information. The retried call still has to present the credential.', detail: {} }
+    : { ref: id, layer: 'person', step: 'mfa-code', outcome: 'refused', product: 'PingOne · mock (device MFA)', actor: WHO.approver, message: 'The one-time code was wrong: no credential was issued.', detail: {} }),
   pushSent: ({ id, amount }) => ({ bind: id, layer: 'person', step: 'push-sent', outcome: 'info', product: 'lab mock PingID push', actor: WHO.approver, message: `A PingID push for $${amount} was sent to the approver's (mock) phone. Waiting for the answer.`, detail: { amount } }),
   pushAnswer: ({ decision, id }) => (decision === 'approved'
     ? { ref: id, layer: 'person', step: 'push-answer', outcome: 'allowed', product: 'lab mock PingID push', actor: WHO.approver, once: `push-answer:${id}`, message: 'The approver approved the PingID push on the (mock) phone. The agent\'s next poll mints a single-use, amount-bound credit.', detail: {} }
@@ -171,7 +171,7 @@ export const beat = {
 };
 
 // ---- Real: the one reply the lab received from the gateway door ---------------------------------------------------------------------
-const DOOR = 'Privilege gateway reply';
+const DOOR = 'AI Gateway in PingOne Privilege reply';
 const REPLY = 'This is the reply the lab received, not a log line.';
 
 // verdict: what privilegeReal.finish() returned (outcome held|refused|executed|unknown, basis, http, message, held{instruction_id}, trace).
@@ -229,8 +229,8 @@ const WHY = {
   real: {
     person: "The lab never calls PingID or PingOne: with tenant MFA on, Privilege sends the approval push to the approver's phone and nothing reports it back to the lab.",
     agent: 'The lab holds no token claims for the agent: it sends one agent key (never shown) to the gateway, so there is no delegation to show.',
-    authorize: "The lab does not call PingOne Authorize. In Real the hold is Privilege's own AI policy: it shows under Agent gateway, as the reply the lab received.",
-    privilege: "Privilege's own policy and approval events are not read by this lab (it has no log reader), so nothing is claimed here. The hold shows under Agent gateway.",
+    authorize: "The lab does not call PingOne Authorize. In Real the hold is Privilege's own AI policy: it shows under AI Gateway, as the reply the lab received.",
+    privilege: "Privilege's own policy and approval events are not read by this lab (it has no log reader), so nothing is claimed here. The hold shows under AI Gateway.",
     gateway: 'The gateway has not replied in this run yet.',
     resource: "No tool result came back in this run (held, refused or not answered yet), and the lab cannot see the tool server's own log.",
   },

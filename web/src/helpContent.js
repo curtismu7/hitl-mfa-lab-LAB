@@ -28,7 +28,7 @@ export const HELP_SECTIONS = [
     heading: "Mock and Real",
     body: [
       "Mock is fully offline: mock gate, mock MFA, mock CIBA, mock Privilege hold, mock PingID. Nothing here calls a real gateway, identity provider or tenant by default.",
-      "Real is owner-run and makes ONE scenario real: the PRIVILEGE scenario sends a real tools/call to the Privilege gateway in this lab's .env, and the approval is the tenant's own (HITL Requests plus a real PingID push). While Real is on the lab may reach exactly that one host; Mock closes it. Unconfigured, the toggle is disabled with a how-to tooltip and POST /api/mode answers 409."
+      "Real is owner-run and makes ONE scenario real: the PRIVILEGE scenario sends a real tools/call to the AI Gateway in PingOne Privilege in this lab's .env, and the approval is the tenant's own (HITL Requests plus a real PingID push). While Real is on the lab may reach exactly that one host; Mock closes it. Unconfigured, the toggle is disabled with a how-to tooltip and POST /api/mode answers 409."
     ]
   }
 ];

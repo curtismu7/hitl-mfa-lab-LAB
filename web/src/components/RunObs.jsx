@@ -7,7 +7,7 @@ import { getRunObservability } from "../api";
 // Where this lab's decisions live and where they can stream (the README says the same).
 export const LAB_STREAMS = [
   { product: "HITL MFA Lab server (this lab)", lives: "the lab container's stdout: one line per decision (step, layer, actor, result, mode, run; never a token or a secret), stamped when the lab computed or received it", streams: "nowhere today: the family log collector's source list does not include this lab's container. If it did, the SIEM time would be Docker's wall-clock time per line" },
-  { product: "Privilege gateway and console (Real)", lives: "the hosted gateway's own events: the Privilege SIEM index and the console Activity Logs", streams: "not read by this lab: it has no log reader, so Real shows only the replies the lab received" },
+  { product: "AI Gateway and PingOne Privilege console (Real)", lives: "the hosted gateway's own events: the Privilege SIEM index and the console Activity Logs", streams: "not read by this lab: it has no log reader, so Real shows only the replies the lab received" },
   { product: "PingID, PingOne Authorize", lives: "not called by this lab (the approval push in Real is Privilege's; the amount-band gate is a mock)", streams: "nothing to stream" },
 ];
 
@@ -21,7 +21,7 @@ const Note = ({ testId, children, role = "status" }) => (
 
 const LAB_NOTE = {
   mock: "In Mock the amount-band gate, this lab's own mock of PingOne Authorize, decides under Authorize, and a Privilege hold comes from the lab's mock Privilege policy under Privilege. There is no separate gateway and no tool server, and the agent bearer is a placeholder, so Agent has nothing to show. Person rows are the approver's answers, simulated. Nothing here was read from a product log; times are when the lab computed each decision.",
-  real: "In Real only the PRIVILEGE (PingID) scenario is real. The gateway's reply is shown under Agent gateway as a reply this lab received, never as a log line, and the hold is Privilege's own policy. The lab never calls PingID, so the approver's answer is not shown here. This lab reads no product logs, so there is nothing to re-read; times are when the lab received each reply.",
+  real: "In Real only the PRIVILEGE (PingID) scenario is real. The gateway's reply is shown under the AI Gateway as a reply this lab received, never as a log line, and the hold is Privilege's own policy. The lab never calls PingID, so the approver's answer is not shown here. This lab reads no product logs, so there is nothing to re-read; times are when the lab received each reply.",
 };
 
 // gen changes when a new run starts (a record is never shown under another run); a write anywhere (workspace.js) or a human beat re-reads the same run.

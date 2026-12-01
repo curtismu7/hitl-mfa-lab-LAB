@@ -66,7 +66,7 @@
     },
     {
       "id": "approver",
-      "label": "Privilege HITL Requests: the approver decides",
+      "label": "PingOne Privilege HITL Requests: the approver decides",
       "group": "human",
       "x": 300,
       "y": 400
@@ -131,7 +131,7 @@
     {
       "source": "policy",
       "target": "approver",
-      "label": "HELD: 403 pending_approval (Privilege)"
+      "label": "HELD: 403 pending_approval (AI Gateway)"
     },
     {
       "source": "approver",
@@ -186,7 +186,7 @@
     },
     {
       "title": "Privilege hold, approved with PingID",
-      "what": "An AI policy on the Privilege gateway holds the call (403 pending_approval). The approver decides it in HITL Requests; PingID confirms them with a push or a passcode; the agent retries with the approval id and the transfer runs once.",
+      "what": "An AI policy enforced by the AI Gateway in PingOne Privilege holds the call (403 pending_approval). The approver decides it in HITL Requests; PingID confirms them with a push or a passcode; the agent retries with the approval id and the transfer runs once.",
       "edges": [
         9,
         10,

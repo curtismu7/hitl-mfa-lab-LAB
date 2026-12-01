@@ -55,7 +55,7 @@ The lab's mode, Mock or Real, says which is which before anything is sent:
 ## Column A: What is real
 - The MCP tools/call the agent sends, and the policy decision to hold it
 - The hold's answer on the wire: HTTP 403 with a JSON-RPC error carrying pending_approval and an instruction id
-- The gateway call itself, to the Privilege gateway door configured in this lab
+- The gateway call itself, to the AI Gateway in PingOne Privilege door configured in this lab
 - The consent approval: a human presses Approve, minting a single-use, amount-bound receipt
 - The MFA step-up: a human picks a device, receives a real PingOne code (text or email; PingID is the next beat), and types it
 - The PingID push: the approver decides on their own phone
@@ -103,7 +103,7 @@ HITL MFA: the agent's sensitive action, approved on your phone
 SAMPLE: simulated, not a real run
 
 ## Lead
-This preview runs the lab's mock gateway and mock phone so you can review wording and pacing. The real take sends one real call to the configured Privilege gateway.
+This preview runs the lab's mock gateway and mock phone so you can review wording and pacing. The real take sends one real call to the configured AI Gateway in PingOne Privilege.
 
 ## Column A: What is simulated in this preview
 - The gateway hold is the lab's mock, shaped like a real tenant's 403 from a screen recording
@@ -129,7 +129,7 @@ What this run just showed
 A held tool call, an instruction id, a human decision with PingID on their own device, one bounded retry, one execution — and a second call still held.
 
 ## Column A: What we did
-- Sent the agent's tools/call and watched the gateway hold it: 403, pending_approval, an instruction id, nothing run
+- Sent the agent's tools/call and watched the AI Gateway hold it: 403, pending_approval, an instruction id, nothing run
 - Followed the request to the approver: PingID confirmed the person on their own device, push or passcode
 - Retried once with the approval id in the header, inside the 90-second window, and the transfer ran
 - Tried a larger amount under the same approval and watched it held again
@@ -148,7 +148,7 @@ Held, not refused; approved where the person is; spent once. Privilege: Ping's r
 # Step: intro
 
 ## Text
-This is the HITL MFA lab, and it walks three ways an agent's sensitive action gets a human decision. First two, on this page's own gate: a consent modal, and device MFA with a one-time code. Then the third, the real one: the Privilege gateway's hold, confirmed with a PingID push on the approver's phone.
+This is the HITL MFA lab, and it walks three ways an agent's sensitive action gets a human decision. First two, on this page's own gate: a consent modal, and device MFA with a one-time code. Then the third, the real one: the AI Gateway in PingOne Privilege's hold, confirmed with a PingID push on the approver's phone.
 
 ## Title
 Three ways a person decides
@@ -178,7 +178,7 @@ Use case 2 — MFA: the person proves presence
 # Step: pick
 
 ## Text
-Use case three — the real one. The agent calls a money-movement tool through the gateway. This is the PRIVILEGE scenario: one real tools/call to the gateway door configured in this lab, with a Bearer credential in the Authorization header — nothing unusual yet.
+Use case three — the real one. The agent calls a money-movement tool through the AI Gateway. This is the PRIVILEGE scenario: one real tools/call to the AI Gateway door configured in this lab, with a Bearer credential in the Authorization header — nothing unusual yet.
 
 ## Title
 Use case 3 — PingID through Privilege: the call goes out
@@ -258,7 +258,7 @@ The boundary: the same id does not pass twice
 # Step: audit
 
 ## Text
-Every beat is a record: the call, the hold, the approval, the retry — the gateway records all interactions in one audit trail, and the MCP Server app's tool calls are audited under Activity > Activity Logs.
+Every beat is a record: the call, the hold, the approval, the retry — the AI Gateway records all interactions in one audit trail, and the MCP Server app's tool calls are audited under Activity > Activity Logs.
 
 ## Title
 What Privilege did, in one trail
@@ -270,7 +270,7 @@ What Privilege did, in one trail
 <!-- Sample take only (SAMPLE=1, mock gateway and mock phone). Replaces the "intro" text so the sample never claims to be live. -->
 
 ## Text
-This preview runs the lab's mock side: a mock transfer gate, a mock Privilege gateway hold and a mock PingID phone, all on this page. Nothing here touches Privilege, PingOne or a real device. The real take sends one real call to the configured gateway.
+This preview runs the lab's mock side: a mock transfer gate, a mock AI Gateway in PingOne Privilege hold and a mock PingID phone, all on this page. Nothing here touches Privilege, PingOne or a real device. The real take sends one real call to the configured gateway.
 
 ## Title
 SAMPLE: the mock side of the same flow
@@ -360,7 +360,7 @@ The boundary: the same approval does not pass twice
 # Step: sample_audit
 
 ## Text
-Every beat of this mock run is recorded too: the call, the hold, the approval, the retry — each hop with its request and response. A real gateway writes the same trail for every interaction it sees.
+Every beat of this mock run is recorded too: the call, the hold, the approval, the retry — each hop with its request and response. A real AI Gateway writes the same trail for every interaction it sees.
 
 ## Title
 Each beat, recorded in order
@@ -372,7 +372,7 @@ Each beat, recorded in order
 <!-- Sample take only. Replaces the closing slide's lead so the sample never claims a live call. -->
 
 ## Text
-A preview run against the mock gateway and the mock phone. The real take sends one real call to the configured Privilege gateway, and the owner approves the PingID push on their own phone.
+A preview run against the mock gateway and the mock phone. The real take sends one real call to the configured AI Gateway in PingOne Privilege, and the owner approves the PingID push on their own phone.
 
 ## Title
 Sample closing lead

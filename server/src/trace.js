@@ -21,11 +21,11 @@ export function newTrace(incoming, rand = randomBytes) {
   return { traceId: p ? p.traceId : rand(16).toString('hex').replace(/^0{32}$/, `${'0'.repeat(31)}1`), parentId: p ? p.parentId : null, span };
 }
 
-// One held call on the Privilege gateway (shape from the owner's 2026-11-17 recording): 403, JSON-RPC -32600, pending_approval.
+// One held call on the AI Gateway (shape from the owner's 2026-11-17 recording): 403, JSON-RPC -32600, pending_approval.
 function heldHop(n, req, privilege, traceparent, amount) {
   const id = req?.id || '<instruction_id>';
   return {
-    n, from: 'policy', to: 'approver', label: 'HELD: the Privilege gateway queues a human-approval request', traceparent,
+    n, from: 'policy', to: 'approver', label: 'HELD: the AI Gateway queues a human-approval request', traceparent,
     request: `policy ${privilege?.policyId || ''}: Require human approval (mock)\ntraceparent: ${traceparent}\naction: mcp:InvokeUnattended\n${amount ? `amount: ${amount}` : ''}`,
     response: `HTTP 403 pending_approval (JSON-RPC -32600)\ninstruction_id: ${id}\nreason: ${privilege?.reason || ''}\nretry_header: ${privilege?.header || ''}\nexpires_at: ${req?.expiresAt || ''}`,
   };

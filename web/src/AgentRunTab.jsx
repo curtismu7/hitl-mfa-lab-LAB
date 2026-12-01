@@ -2,7 +2,7 @@
 // the shared evidence column on the right. A hold pauses the reveal inside the turn and the lab's own human-beat
 // endpoints answer it — nothing is rebuilt. The reply is derived from the call's HTTP status and the run's hops (guide rule: nothing invented).
 // This tab always runs the lab's MOCK engine (POST /api/transfer), whatever the Mock | Real switch says (owner 2026-11-30): its hops are mock:true and
-// say so. The one real gateway call lives on the Transfer gate tab.
+// say so. The one real AI Gateway call lives on the Transfer gate tab.
 import { useEffect, useMemo, useRef, useState } from "react";
 import AgentColumn from "./agent-run/AgentColumn.jsx";
 import RunEvidence from "./RunEvidence.jsx";
@@ -23,14 +23,14 @@ const pendingOf = (body) => (heldKindOf(body) ? { kind: heldKindOf(body), method
 // A 4xx answer is never PERMIT; a hold says it is a hold.
 export const replyOf = (body = {}, status = null) => {
   const held = heldKindOf(body);
-  if (body.decision === "DENY") return { who: "Gateway", outcome: "DENY", text: `I could not complete that. ${body.reason || "The policy refused the call."} Nothing reached the tool.` };
-  if (held === "ciba_required") return { who: "Policy", outcome: "HOLD", text: "I paused: the policy requires out-of-band approval on your phone (CIBA) before the call runs." };
-  if (held === "pending_approval" || body.decision === "HOLD") return { who: "Policy", outcome: "HOLD", text: "I stopped before the tool call: the gateway held it for human approval." };
-  if (held) return { who: "Policy", outcome: "HOLD", text: `I paused: ${body.reason || "this action needs a human beat first."}` };
-  if (status === 0) return { who: "Gateway", outcome: "ERROR", text: "The lab did not answer, so nothing ran." };
-  if (status === 429 || (status !== null && status >= 500)) return { who: "Gateway", outcome: "ERROR", text: `The lab answered HTTP ${status}, so nothing is claimed about the call.` };
-  if ((status !== null && status >= 400) || body.error) return { who: "Gateway", outcome: "DENY", text: `I could not complete that. The gateway answered ${status !== null ? `HTTP ${status}` : "with an error"}${body.error ? ` (${String(body.error).slice(0, 60)})` : ""}. Nothing reached the tool.` };
-  if (body.decision !== "PERMIT") return { who: "Gateway", outcome: "ERROR", text: "The lab returned no decision, so nothing is claimed." };
+  if (body.decision === "DENY") return { who: "Transfer gate", outcome: "DENY", text: `I could not complete that. ${body.reason || "The policy refused the call."} Nothing reached the tool.` };
+  if (held === "ciba_required") return { who: "Transfer gate", outcome: "HOLD", text: "I paused: the policy requires out-of-band approval on your phone (CIBA) before the call runs." };
+  if (held === "pending_approval" || body.decision === "HOLD") return { who: "AI Gateway", outcome: "HOLD", text: "I stopped before the tool call: the AI Gateway held it for human approval." };
+  if (held) return { who: "Transfer gate", outcome: "HOLD", text: `I paused: ${body.reason || "this action needs a human beat first."}` };
+  if (status === 0) return { who: "Lab server", outcome: "ERROR", text: "The lab did not answer, so nothing ran." };
+  if (status === 429 || (status !== null && status >= 500)) return { who: "Lab server", outcome: "ERROR", text: `The lab answered HTTP ${status}, so nothing is claimed about the call.` };
+  if ((status !== null && status >= 400) || body.error) return { who: "Transfer gate", outcome: "DENY", text: `I could not complete that. The transfer gate answered ${status !== null ? `HTTP ${status}` : "with an error"}${body.error ? ` (${String(body.error).slice(0, 60)})` : ""}. Nothing reached the tool.` };
+  if (body.decision !== "PERMIT") return { who: "Lab server", outcome: "ERROR", text: "The lab returned no decision, so nothing is claimed." };
   if (body.receipt || body.approval) return { who: "Agent", outcome: "PERMIT", text: `Done: the transfer of $${body.amount} executed after the human beat cleared it.` };
   return { who: "Agent", outcome: "PERMIT", text: `Done: the transfer of $${body.amount} executed.` };
 };

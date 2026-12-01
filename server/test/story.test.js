@@ -47,6 +47,23 @@ test('story: the bubbles come in the same order as in take.py, and the sample_* 
   }
 });
 
+test('lab-owned copy names Ping products; only the explicitly parked shared lane labels stay old', async () => {
+  const owned = [readFileSync(`${root}server/diagrams/hitl-mfa-flow.json`, 'utf8'), readFileSync(`${root}server/src/policyData.js`, 'utf8'), readFileSync(`${root}video/captions.md`, 'utf8')];
+  for (const raw of owned) {
+    assert.doesNotMatch(raw, /Privilege gateway|Agent [Gg]ateway|Mock IdP|\bbroker\b/);
+    assert.doesNotMatch(raw, /\bH[12] 20[0-9][0-9]\b|\brelease tab\b/);
+  }
+  const { buildStory } = await import('../src/story.js');
+  const { DEFAULT_CAST } = await import('../src/cast.js');
+  const sad = buildStory(DEFAULT_CAST);
+  assert.match(sad.scenarios.find((s) => s.id === 'privilege-pingid').lesson, /AI Gateway in PingOne Privilege/);
+  assert.match(sad.talkTrack.find((t) => t.id === 'privilege-pingid').say, /AI Gateway in PingOne Privilege/);
+  const diagram = JSON.parse(owned[0]);
+  assert.match(diagram.nodes.find((n) => n.id === 'approver').label, /PingOne Privilege HITL Requests/);
+  const lanes = readFileSync(`${root}web/src/evidence/lanes.js`, 'utf8');
+  assert.match(lanes, /label: "Mock IdP"/); // PARKED standard 9.4-2: owner-approved shared-kit override, not a local edit
+});
+
 test('story: no step carries a made-up fixed hold (only the video gives secs, and this take gives none)', () => {
   const video = readFileSync(`${root}video/take.py`, 'utf8');
   const fromVideo = {};

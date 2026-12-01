@@ -32,7 +32,7 @@ const TAIL = "Nothing here calls a real gateway, identity provider or tenant.";
 // Local Mock only: the MFA step-up asks real PingID for its code whenever a PingOne worker is set in the lab's .env (PolicyGate checks /api/mfa/real-otp/status in any mode).
 const TAIL_LOCAL = "Nothing here calls a real gateway, identity provider or tenant, except the MFA step-up when a PingOne worker is set in this lab's .env.";
 const REAL_HINT = "Real is owner-run: it needs HMLAB_REAL_URL, HMLAB_REAL_AGENT_KEY and HMLAB_REAL_TOOL in this lab's .env. In Real mode every scenario calls your real gateway with its own amount; the human beats stay simulated.";
-const MOCK_PARTS = "a mock transfer gate, mock MFA step-up, a mock CIBA out-of-band approval and a mock Privilege gateway hold confirmed by a mock PingID";
+const MOCK_PARTS = "a mock transfer gate, mock MFA step-up, a mock CIBA out-of-band approval and a mock AI Gateway hold confirmed by a mock PingID";
 const WORKSPACES = Object.freeze({
   airlines: "AirGuard Operations - Flight Irregularity Operations",
   retail: "AirGuard Airline · flight-recovery refunds",
@@ -41,7 +41,7 @@ const WORKSPACES = Object.freeze({
 });
 export const LINE_LOCAL = `SIMULATED: ${MOCK_PARTS}. ${TAIL_LOCAL}`;
 const LINE_HOSTED = `HOSTED SIMULATION: ${MOCK_PARTS}. ${TAIL}`;
-const LINE_REAL = "Every scenario is real in Real mode: each one sends a real tools/call with its own amount to the Privilege gateway configured in this lab's .env, and the gateway's own policy decides. The approval is yours, confirmed with a real PingID push. The human beats the lab shows besides the call (the OTP screen, the mock phone, the consent and CIBA panels) stay simulated, and the MFA step-up is real only when the PingOne worker is configured.";
+const LINE_REAL = "Every scenario is real in Real mode: each one sends a real tools/call with its own amount to the AI Gateway configured in this lab's .env, and the gateway's own policy decides. The approval is yours, confirmed with a real PingID push. The human beats the lab shows besides the call (the OTP screen, the mock phone, the consent and CIBA panels) stay simulated, and the MFA step-up is real only when the PingOne worker is configured.";
 
 const hashParts = () => {
   const h = window.location.hash.replace("#", "");

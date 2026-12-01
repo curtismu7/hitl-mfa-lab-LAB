@@ -136,7 +136,7 @@ function AgentCall({ tools, onResult, onBlocked, onRunning, onNoRun, running = f
         <option value="p1mfa">p1mfa (device MFA, amount-independent)</option>
         <option value="ciba">ciba (out-of-band on the phone, amount-independent)</option>
         <option value="pingid-push">pingid-push (PingID push on the approver's phone, amount-independent)</option>
-        <option value="privilege">privilege (Privilege gateway hold, PingID-confirmed approver)</option>
+        <option value="privilege">privilege (AI Gateway hold, PingID-confirmed approver)</option>
       </select>
       {/* ui-pattern: allow P9 never shown with the Real panel: while the scenario is Real this whole component is replaced by a note */}
       <button type="button" className={`primary${running ? " running" : ""}`} disabled={running} onClick={run} data-testid="call-run">{running ? "Running…" : "Call as the agent"}</button>
@@ -547,7 +547,7 @@ function PrivilegeModal({ open, amount, requestId, onApproved, onRejected, onClo
     <FloatingDialog isOpen placement="right" onClose={onClose} title="Privilege HITL Requests: approval needed" testId="privilege-modal"
       defaultWidth={620} defaultHeight={null} minHeight={260} footer={null}>
       <div className="modal__card">
-        <p>The Privilege gateway held the agent's <strong>${amount}</strong> transfer (403 <code>pending_approval</code>). In Mock mode you are the approver, in this page's mock of the console's <strong>HITL Requests</strong>; in Real mode the approval is yours in the real Privilege console, confirmed with a real PingID push.</p>
+        <p>The AI Gateway held the agent's <strong>${amount}</strong> transfer (403 <code>pending_approval</code>). In Mock mode you are the approver, in this page's mock of the console's <strong>HITL Requests</strong>; in Real mode the approval is yours in the real Privilege console, confirmed with a real PingID push.</p>
         <table className="tbl" data-testid="privilege-queue">
           <caption>Awaiting a decision</caption>
           <thead><tr><th>Request</th><th>Tool</th><th>Amount</th><th>Status</th></tr></thead>
@@ -795,7 +795,7 @@ export default function PolicyGate({ story, vertical = "retail", mode = "mock", 
         {fail && <p className="field-error" role="alert">{fail}</p>}
         {realActive && (
           <div className="panel panel--real" data-testid="real-panel">
-            <h3>Real: your Privilege gateway <span className="tag tag--warn">REAL</span></h3>
+            <h3>Real: your AI Gateway <span className="tag tag--warn">REAL</span></h3>
             <p className="muted">
               {realCfg?.ok ? <>Door <code>{realCfg.host}</code>, tool <code>{realCfg.tool}</code>. </> : null}
               Every scenario now runs its call for real: this scenario's call ({scenario.call.tool}, ${scenario.call.amount}) really goes to your gateway with your agent key (kept on the server, never shown here), and the gateway's own policy decides — hold, refuse or run. The human beats this lab shows besides the call (the OTP screen, the mock phone, the consent and CIBA panels) stay simulated in every mode and are labelled. The approval is Privilege's and yours: Privilege sends the PingID push to the approvers' phones, you approve there, and this lab never talks to PingID. It only sends the call, waits, and retries; what it shows of the approval it observes or infers.

@@ -3,8 +3,8 @@
 // UC7/UC8/UC22 contract in mock. Text is {{token}} templated (see cast.js). Every host ends
 // in .example. No real credential, tenant or customer.
 
-export const BANNER = 'SIMULATED: a mock authorization policy, mock MFA step-up, a mock CIBA out-of-band approval, and a mock Privilege gateway hold confirmed by a mock PingID. Nothing here calls a real identity provider, gateway, policy engine or tenant.';
-export const HOSTED_BANNER = 'HOSTED SIMULATION: a mock authorization policy, mock MFA step-up, a mock CIBA out-of-band approval, and a mock Privilege gateway hold confirmed by a mock PingID. Nothing here calls a real identity provider, gateway, policy engine or tenant.';
+export const BANNER = 'SIMULATED: a mock authorization policy, mock MFA step-up, a mock CIBA out-of-band approval, and a mock AI Gateway hold confirmed by a mock PingID. Nothing here calls a real identity provider, gateway, policy engine or tenant.';
+export const HOSTED_BANNER = 'HOSTED SIMULATION: a mock authorization policy, mock MFA step-up, a mock CIBA out-of-band approval, and a mock AI Gateway hold confirmed by a mock PingID. Nothing here calls a real identity provider, gateway, policy engine or tenant.';
 
 export const TITLE = "HITL & MFA: {{castBrand}} asks a person before issuing a refund";
 export const INTRO = 'A {{castBrand}} flight-recovery agent attempts a refund in AirGuard Operations - Flight Irregularity Operations. The mock policy decides by amount band — PERMIT below the confirm bar, human consent in the confirm band, MFA step-up at the MFA bar, hard DENY above the ceiling — and CIBA requests out-of-band approval on the passenger\'s own device for a sensitive agent-initiated action, regardless of amount. Approval receipts are single-use and amount-bound. The tool stays create_transfer, so AirGuard TravelPay preserves the transfer story.';
@@ -35,7 +35,7 @@ export const FACTS = [
 // and a crossing edit falls back to defaults — the bands stay ordered, the gate never widens.
 export const RULE = {
   name: 'Transfer gate bands (mock authorization policy)',
-  appliesTo: 'Agent gateway https://gateway.{{castHost}}.example/mcp/tool (create_transfer)',
+  appliesTo: 'AI Gateway in PingOne Privilege https://gateway.{{castHost}}.example/mcp/tool (create_transfer)',
   note: 'Mock shape of the amount-band policy. Not exported from, or checked against, a real policy engine.',
   defaults: { confirmUsd: 250, mfaUsd: 500, denyCeilingUsd: 2000 },
 };
@@ -107,7 +107,7 @@ export const SCENARIOS = [
     call: { tool: 'create_transfer', amount: 150 },
     declaredStepUp: 'privilege',
     expected: 'STEP_UP',
-    lesson: 'An AI policy on the Privilege gateway holds this agent call (403 pending_approval) whatever the amount. The approver opens HITL Requests, approves, and PingID confirms them with a push or a passcode. The agent retries with the approval id inside 90 seconds and the transfer runs, once. Reject, or refuse the PingID prompt, and nothing runs.',
+    lesson: 'An AI policy enforced by the AI Gateway in PingOne Privilege holds this agent call (403 pending_approval) whatever the amount. The approver opens HITL Requests, approves, and PingID confirms them with a push or a passcode. The agent retries with the approval id inside 90 seconds and the transfer runs, once. Reject, or refuse the PingID prompt, and nothing runs.',
   },
   {
     id: 'receipt-replay',
@@ -138,7 +138,7 @@ export const TALK_TRACK = [
   { id: 'receipts', title: 'Receipts', say: 'Approvals are receipts, not vibes: single-use, consume-on-use, and amount-bound — approving $300 cannot later authorize $600. The MFA credit expires after five minutes.' },
   { id: 'otp', title: 'The demo OTP', say: 'The step-up code is 123123 — a labelled demo bypass so a presenter can complete MFA without a real device.' },
   { id: 'pingid-push', title: 'PingID push on the phone', say: 'For a sensitive agent action the policy can require a PingID push. A push goes to the approver\'s phone and the agent polls for the answer. Approve mints a single-use credit bound to the amount; the retry runs once, and a second try is held again. "No, it\'s not me" leaves it held and issues nothing. In this standalone beat the phone is an in-page mock and the push is simulated — the real tenant push is the PRIVILEGE scenario\'s approval. What we measured for real is the sign-in step-up, not an API-driven push.' },
-  { id: 'privilege-pingid', title: 'Privilege hold, approved with PingID', say: 'Here the human beat runs through the Privilege gateway. An AI policy holds the agent\'s transfer: 403, pending_approval, an instruction id, nothing executed. The approver opens HITL Requests and approves; PingID makes them prove it is them with a push or a passcode. Only then does the agent\'s retry, carrying the approval id, go through, once, inside 90 seconds. In Mock mode this beat is simulated, copied from a recording of a real Privilege tenant; in Real mode the hold, the approval and the PingID push are the tenant\'s own.' },
+  { id: 'privilege-pingid', title: 'Privilege hold, approved with PingID', say: 'Here the human beat runs through the AI Gateway in PingOne Privilege. An AI policy holds the agent\'s transfer: 403, pending_approval, an instruction id, nothing executed. The approver opens HITL Requests and approves; PingID makes them prove it is them with a push or a passcode. Only then does the agent\'s retry, carrying the approval id, go through, once, inside 90 seconds. In Mock mode this beat is simulated, copied from a recording of a real Privilege tenant; in Real mode the hold, the approval and the PingID push are the tenant\'s own.' },
   { id: 'pingid', title: 'PingID is the real step-up engine behind this', say: 'This lab mocks the step-up, but the same contract runs for real with PingID: assign the MFA sign-on policy to the app (out of the box it exists but is assigned to nothing — the enrolment prompt never appears), the user signs in, scans the QR or types the pairing key, and the device shows ACTIVE. Worker-app API pairing is refused — WORKER apps get only the openid resource — so the sign-in path is the enrolment route. The next sign-in steps up: password, push, approve, code. Measured end to end 2026-11-18.' },
   { id: 'unverified', title: 'What we do not claim', say: 'The mock bands and challenge values are demo values; the decision contract follows what we enforced live. No real push infrastructure is simulated beyond the approval panel.' },
   { id: 'close', title: 'Close', say: 'Reset clears your workspace: bands, challenges, receipts and runs. Nothing was sent anywhere.' },

@@ -92,10 +92,10 @@ export function nowLine(run) {
   if (run.error === "mcp_step_up_required") return "Paused at the gate: waiting for the human to pass device MFA. Nothing has executed.";
   if (run.error === "ciba_required") return "Paused at the gate: the agent asked for approval on the user's own phone (CIBA). Nothing has executed.";
   if (run.error === "pending_approval" && run.approval?.rejected_approval) return `The retry was refused (${run.approval.rejected_approval.reason}), so the gateway opened a fresh hold: the approver has to decide again.`;
-  if (run.real && run.error === "pending_approval") return `Held by your Privilege gateway (${run.evidence}): approve it in the console under HITL Requests; PingID will ask you on your phone. Nothing has executed.`;
-  if (run.error === "real_refused") return "The real gateway did not hold or run the call: see its answer below.";
-  if (run.real && run.receiptKind === "privilege") return "Done: the real gateway accepted the retry with your approval id and the call ran. The PingID step happened on your phone; the lab can only infer it.";
-  if (run.error === "pending_approval") return "Held by the Privilege gateway (403 pending_approval): waiting for the approver in HITL Requests, then PingID. Nothing has executed.";
+  if (run.real && run.error === "pending_approval") return `Held by your AI Gateway (${run.evidence}): approve it in the console under HITL Requests; PingID will ask you on your phone. Nothing has executed.`;
+  if (run.error === "real_refused") return "The real AI Gateway did not hold or run the call: see its answer below.";
+  if (run.real && run.receiptKind === "privilege") return "Done: the real AI Gateway accepted the retry with your approval id and the call ran. The PingID step happened on your phone; the lab can only infer it.";
+  if (run.error === "pending_approval") return "Held by the AI Gateway (403 pending_approval): waiting for the approver in HITL Requests, then PingID. Nothing has executed.";
   if (run.error === "approval_rejected") return "The approver rejected the request. Nothing ran and no approval was issued.";
   if (run.error === "consent_denied" || run.error === "ciba_denied") return "The human said no. The transfer stays paused and no credential was issued.";
   if (run.decision === "DENY") return "Stopped at the gate: over the hard ceiling. No approval can clear it.";
@@ -137,7 +137,7 @@ function mockOrRealCards(run, issued) {
     fields: { Authorization: "Bearer <MOCK token>", audience: host(run), tool: run.tool, amount: run.amount, ...(run.step_up_method ? { declared_step_up: run.step_up_method } : {}) },
   });
   if (run.error === "real_refused") {
-    cards.push({ id: "challenge", title: "Gateway answer", status: "blocked", state: "refused (observed)", note: "The real gateway neither held nor ran the call.", fields: { http: run.http, message: run.detail } });
+    cards.push({ id: "challenge", title: "AI Gateway answer", status: "blocked", state: "refused (observed)", note: "The real AI Gateway neither held nor ran the call.", fields: { http: run.http, message: run.detail } });
     cards.push({ id: "outcome", title: "Transfer", status: "blocked", state: "not executed", fields: {} });
     return cards;
   }
@@ -218,10 +218,10 @@ function privilegeCards(run, issued, cards) {
 export function realRun(result, prior = null) {
   const base = { real: true, tool: result.tool, amount: null, http: result.http, evidence: result.basis };
   const agent = { from: "agent", to: "policy", label: "Agent attempts the call" };
-  const held = (r) => ({ from: "policy", to: "approver", label: `HELD: the Privilege gateway queues a human-approval request (${r.basis})` });
+  const held = (r) => ({ from: "policy", to: "approver", label: `HELD: the AI Gateway queues a human-approval request (${r.basis})` });
   if (result.outcome === "held") {
     const h = result.held || {};
-    return { ...base, decision: "STEP_UP", step_up_method: "privilege", error: "pending_approval", reason: "the real Privilege gateway held this call for human approval", detail: "action requires human approval",
+    return { ...base, decision: "STEP_UP", step_up_method: "privilege", error: "pending_approval", reason: "the real AI Gateway held this call for human approval", detail: "action requires human approval",
       approval: { status: "pending_approval", instruction_id: h.instruction_id || null, policy_ids: h.policy_ids || [], reason: h.reason, retry_header: h.retry_header, open_for_s: null, retry_within_s: null },
       hops: [agent, held(result)] };
   }

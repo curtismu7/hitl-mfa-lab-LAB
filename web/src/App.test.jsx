@@ -11,7 +11,7 @@ const STORY = {
   scenarios: [
     { id: "consent-hitl", title: "HITL: $300 needs human consent", bands: { confirmUsd: 250, mfaUsd: 500, denyCeilingUsd: 2000 }, call: { tool: "create_transfer", amount: 300 }, declaredStepUp: null, expected: "HITL", lesson: "Paused for consent." },
     { id: "pingid-push", title: "PUSH: $150 approved with a PingID push on the phone", bands: { confirmUsd: 250, mfaUsd: 500, denyCeilingUsd: 2000 }, call: { tool: "create_transfer", amount: 150 }, declaredStepUp: "pingid-push", expected: "STEP_UP", lesson: "A push goes to the phone." },
-    { id: "privilege-pingid", title: "PRIVILEGE: $150 held for PingID approval", bands: { confirmUsd: 250, mfaUsd: 500, denyCeilingUsd: 2000 }, call: { tool: "create_transfer", amount: 150 }, declaredStepUp: "privilege", expected: "STEP_UP", lesson: "Held by the Privilege gateway." },
+    { id: "privilege-pingid", title: "PRIVILEGE: $150 held for PingID approval", bands: { confirmUsd: 250, mfaUsd: 500, denyCeilingUsd: 2000 }, call: { tool: "create_transfer", amount: 150 }, declaredStepUp: "privilege", expected: "STEP_UP", lesson: "Held by the AI Gateway." },
     { id: "deny-ceiling", title: "DENY: $2500 exceeds the hard limit", bands: { confirmUsd: 250, mfaUsd: 500, denyCeilingUsd: 2000 }, call: { tool: "create_transfer", amount: 2500 }, declaredStepUp: null, expected: "DENY", lesson: "Refused outright." },
   ],
   facts: [
@@ -579,7 +579,7 @@ describe("Privilege hold confirmed with PingID", () => {
   it("the held call opens the approver's HITL Requests; the reel shows the 403 and waits for PingID", async () => {
     await start();
     expect(screen.getByTestId("privilege-queue")).toHaveTextContent("ins_000001");
-    expect(screen.getByTestId("flow-now")).toHaveTextContent(/Privilege gateway.*HITL Requests/);
+    expect(screen.getByTestId("flow-now")).toHaveTextContent(/AI Gateway.*HITL Requests/);
     expect(screen.getByTestId("reel-challenge-state")).toHaveTextContent("pending_approval");
     expect(screen.getByTestId("reel-pingid-state")).toHaveTextContent("waiting for the approver");
     expect(screen.getByTestId("reel-receipt-state")).toHaveTextContent("not issued yet");
@@ -646,7 +646,7 @@ describe("Real mode (owner-run)", () => {
   it("Send the real call: the held answer is drawn as OBSERVED in the flow, the reel and the shared trace panel; the approval id is prefilled", async () => {
     await realReady();
     await userEvent.click(screen.getByTestId("real-call"));
-    await waitFor(() => expect(screen.getByTestId("flow-now")).toHaveTextContent(/your Privilege gateway \(observed\)/));
+    await waitFor(() => expect(screen.getByTestId("flow-now")).toHaveTextContent(/your AI Gateway \(observed\)/));
     expect(screen.getByTestId("reel-challenge-state")).toHaveTextContent("pending_approval (observed)");
     expect(screen.getByTestId("real-approval").value).toBe("ins_real1");
     expect(screen.getByText(/What Privilege did/i)).toBeInTheDocument();
