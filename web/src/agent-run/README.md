@@ -4,24 +4,26 @@
 
 The page every standalone `-LAB` with a run engine uses: an agent column (left) and an evidence column (right) in the Ping shell.
 Owner decisions 2026-11-28: **"Agent run" is the first and default tab**; the lab's existing tabs stay after it, unchanged;
-the evidence column has four views (Sequence, Movie reel, Topology, Tokens). Spec and decisions: `docs/ui-audit-2026-11-27/UI-STANDARD.md`.
+the evidence column has four views by default (Sequence, Movie reel, Topology, Tokens), with Flow as an opt-in fifth. Spec and decisions: `docs/ui-audit-2026-11-27/UI-STANDARD.md`.
 
 ## Vendor it
 Copy every file in this folder into `web/src/agent-run/`, next to `web/src/evidence/`, `web/src/json/` and `web/src/diagram-kit/` (all four
-folders are needed; they import each other by sibling path). Add `import "./agent-run/agent-run.css"` and `@xyflow/react` ^12.12 to the lab.
-Never edit a lab's copy: change it here, re-pin (`agent-run.sha256`, added at approval), re-vendor.
+folders are needed; they import each other by sibling path). Add `import "./agent-run/agent-run.css"`, `@xyflow/react` ^12.12 and `motion` **exactly 14.14.0** to the lab. The stylesheet needs the shared `--flow-canvas`, `--flow-beam-idle`, `--flow-beam-seen`, `--flow-glow`, `--box-dark`, `--on-box` and `--node-rest` tokens (standard 4.1); `standalone-ui.css` currently leaves those tokens to the next adoption change.
+Never edit a lab's copy: change it here, re-pin using the `Re-pin:` command on the first line of `agent-run.sha256`, re-vendor.
 
 | File | What it is |
 |---|---|
-| `AgentColumn.jsx` | header + status, starter or chat turns, "What to type" / use-case chips, composer. `composer.kind` is `"chat"` (prompt + Send) or `"run"` (one Run button). A turn can carry `extra` (an approval card). |
+| `AgentColumn.jsx` | header + status, starter or chat turns, "What to type" / use-case chips, composer. `composer.kind` is `"chat"` (prompt + Send) or `"run"` (one Run button). A turn can carry `extra` (an approval card). `beat` docks a `<Beat>` above Now and Send; Send/Run and prompt starts wait until the lab removes it. Focus enters once and returns to the composer. |
+| `Beat.jsx` | one approval container through pending/granted/refused phases; supplied steps, actions and receipt/misuse slots; `expiresAt` counts down without a live region; safe Promise locking and stale-generation rejection; error boundary. Requires `shared/error-boundary/ErrorBoundary.jsx` at `../error-boundary/ErrorBoundary`. |
 | `EvidenceColumn.jsx` | verdict banner, the four view chips, the step detail, the one-row reel strip, and `children` (the lab's own panels, which stay mounted). `views` limits the chips; `graph` gives Topology a diagram-studio document (rule 17); `tokenKinds` adds token-issuing hop kinds. |
 | `TopologyView.jsx` | who talks to whom, on the shared `diagram-kit` + React Flow, drawn from the run's hops. |
+| `FlowView.jsx`, `FlowControls.jsx`, `flowSteps.js` | the opt-in Flow view, its playback/step controls and its actual cast. `EvidenceColumn views` must include `"flow"`; Sequence remains the default. `flowControls` takes the hook controls (`{}` renders defaults, `false` hides the toolbar); `runKey` isolates animation. Flow owns its one reel rail and detail, and uses `shared/diagram-kit/animation/`. |
 | `TokensView.jsx` | the tokens issued in order and what each exchange changed, through the shared `JsonPane` (rule 24). |
 | `AgentRunLayout.jsx` | the two-column frame. |
-| `useRevealedHops.js` | `useRevealedHops({ hops, runKey })`: live reveal keyed by the run; pauses on a `held` hop and carries on when it is answered; Play / Pause / Replay and speed; instant in test mode and under reduced motion. |
+| `useRevealedHops.js` | `useRevealedHops({ hops, runKey })`: live reveal keyed by the run; pauses on a `held` hop and carries on when it is answered; Play / Pause / Replay, `stepBack()` / `stepForward()` and speed; instant in test mode and under reduced motion. |
 | `PingSpinner.jsx`, `ping-spinner.css`, `branding/ping-logo.png` | the dancing Ping mark. Copy the logo to the lab's `web/public/branding/`. |
 | `agent-run.test.jsx` | the component tests; they run in the lab (vitest + Testing Library + jsdom). |
-| `agent-run.css` | tokens only. Includes the quiet look of the evidence column (soft pressed buttons, muted lane colours). |
+| `agent-run.css` | tokens only. Includes neutral selected controls, 1px side edges and the `--fs-*` type scale (13px minimum). Only the chat transcript scrolls vertically; prompt groups, step detail and tool lists grow to their content. |
 
 ## Every agent has these (owner 2026-11-28; all built in, a lab only feeds data; a lab's own `.agentcol` / `.evcol` / `.turn` / `.composer` CSS must be deleted, it overrides this file)
 1. **Up / Down arrow** in the composer walks the prompts used before (Down past the newest restores the half-typed draft).
@@ -45,7 +47,7 @@ Going from one agent demo to another, the agent interface is the same: same colu
 ## Added for the lab adoption (owner 2026-11-28; UI-STANDARD amendments 1-3)
 - **Prompt picker** (`AgentColumn picker={{ heading, label, groups:[{ label, items:[{ id, text, title, testId, onPick }] }] }}`): "What to type" as a drop-down with one group per kind ("Runs here" / "Opens its own app"). Choosing sends (calls `onPick`), the select returns to its heading, focus goes to the composer; locked while the agent works; a prompt already used reads "· tried". Use it instead of a chip wall; `chips` (Try next) stays for labs with a short list.
 - **Evidence starter** (`EvidenceColumn starterCast`): before the first run the column shows a starter card (the cast) and one line under each view chip (`evidence-starter`, `<view>-starter`); a `viewContent` view keeps its own content. Never a blank column.
-- **Tall column**: at >=900px `.agentcol` is `height: max(840px, calc(200vh - 392px))`, not sticky; the transcript scrolls inside; the dock (chips or note, picker, composer) is one block pinned to the window's bottom edge. A lab's own `.agentcol` height rules must go. Because the column is taller than the window, a new reply that would sit below the fold or behind the dock also scrolls the PAGE the little that is needed (never so far that the top of the reply leaves the window).
+- **Sticky column (D1)**: at >=900px `.agentcol` is sticky within the viewport and only its transcript scrolls; the dock (Beat, Now, chips or note, picker, composer) stays in the column below it. Below 900px the evidence column precedes the chat. A lab's own `.agentcol` height rules must go.
 - **`useRevealedHops({ animate, holds })`**: `animate: false` shows a finished run at once (use it for any run the lab is only re-showing: an old result picked again, a persona or Mock | Real switch; animate only the run just received). `holds: "terminal"` (with `EvidenceColumn holds="terminal"`) is for a simulated hold nobody answers: it is shown, the reveal does not stop, Replay and Save come at the end. Not-run (`skip`) hops are not paced.
 - **Decision banner** (`data-testid="verdict-banner"`; the step detail has its own `decision` id): an outcome other than PERMIT / DENY / HOLD shows its own word on a neutral card (never ALLOWED); pass `decision={null}` when the lab has no verdict to claim (guided, identity-provider-only runs).
 - **Prompt picker keyboard rule (WCAG 3.2.2):** on the closed select, arrow keys only browse (a hint says "Press Enter to run ..."); Enter sends, Escape or leaving cancels; a mouse or touch choice, or Enter in the open list, sends at once. The select is `disabled` while the agent works.

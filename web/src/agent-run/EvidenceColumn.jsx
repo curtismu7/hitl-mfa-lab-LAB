@@ -3,6 +3,7 @@ import SequenceView from "../evidence/SequenceView";
 import MovieReel from "../evidence/MovieReel";
 import StepDetailPanel from "../evidence/StepDetailPanel";
 import TopologyView from "./TopologyView";
+import FlowView from "./FlowView";
 import TokensView from "./TokensView";
 import PingSpinner from "./PingSpinner";
 import { saveRun } from "./runFile";
@@ -34,23 +35,26 @@ import { actorOf, laneVar } from "../evidence/lanes";
 //   Before the first run the column is never blank (owner amendment 1): a starter card with the cast and, under each view chip, a line saying what
 //   draws there. A view the lab supplies in viewContent keeps its own content; the card goes when the run starts.
 const ALL = ["sequence", "reel", "topology", "tokens"];
-const LABELS = { sequence: "Sequence", reel: "Movie reel", topology: "Topology", tokens: "Tokens" };
-const BANNER = { PERMIT: ["ALLOWED", "card--ok"], DENY: ["REFUSED", "card--bad"], HOLD: ["WAITING FOR APPROVAL", "card--warn"] };
+const AVAILABLE = [...ALL, "flow"];
+const LABELS = { sequence: "Sequence", reel: "Movie reel", topology: "Topology", tokens: "Tokens", flow: "Flow" };
+const BANNER = { PERMIT: ["ALLOWED", "allow"], DENY: ["REFUSED", "deny"], HOLD: ["WAITING FOR APPROVAL", "wait"] };
 // An outcome this banner does not know is never read as ALLOWED: it shows its own word on a neutral card (a lab passes decision={null} when it has no verdict to claim).
-const bannerOf = (d) => BANNER[d.outcome] || [d.outcome ? String(d.outcome).slice(0, 40) : "RESULT", "card--neutral"];
+const bannerOf = (d) => BANNER[d.outcome] || [d.outcome ? String(d.outcome).slice(0, 40) : "RESULT", "none"];
 const STARTER_CAST = ["browser", "idp", "agent", "gateway", "authorize", "mcp"];
 const STARTER = {
   sequence: "The sequence diagram draws here: one lane per actor, one arrow per hop of the run.",
   reel: "The movie reel fills here: one numbered frame per hop, click a frame for the actual call.",
   topology: "The delegation chain draws here: sign-in to consent to exchange to gateway to tool.",
   tokens: "The tokens of a run appear here raw and decoded: user, agent, delegated. Client secrets and passwords never reach this page.",
+  flow: "The flow draws here, hop by hop, when the agent runs.",
 };
 
 export default function EvidenceColumn({
   hops, shown, selected, onSelect, onCloseDetail, decision, started, views = ALL, graph, tokenKinds, view, onView, defaultView = "sequence",
   viewContent = {}, JsonView, count, headerExtra, lead, replace, hint, working, onReplay, saveTurns, holds = "pause", starterCast = STARTER_CAST, onSkip, noViewText, children,
+  runKey = "", flowControls = true, stale = false, active = true,
 }) {
-  const shownViews = views.filter((v) => v !== "tokens" || JsonView || viewContent.tokens);
+  const shownViews = views.filter((v) => AVAILABLE.includes(v) && (v !== "tokens" || JsonView || viewContent.tokens));
   const [own, setOwn] = useState(defaultView);
   const [said, setSaid] = useState("");   // "Replaying the run." for a screen reader: under reduced motion nothing visible changes
   const sayTimer = useRef(null);
@@ -59,8 +63,9 @@ export default function EvidenceColumn({
   const controlled = view !== undefined;
   const on = controlled ? view : own;
   const choose = (v) => { if (!controlled) setOwn(v); if (onView) onView(v); };
-  const [word, cls] = decision ? bannerOf(decision) : [];
-  const detail = shown.length > 0 && selected != null;
+  const visibleDecision = stale ? null : decision;
+  const [word, cls] = visibleDecision ? bannerOf(visibleDecision) : [];
+  const detail = on !== "flow" && shown.length > 0 && selected != null;
   const lastHeld = holds !== "terminal" && shown.length > 0 && shown[shown.length - 1].verdict === "held";
   const complete = Boolean(started) && !working && !lastHeld && hops.length > 0 && shown.length >= hops.length;
   const actions = Boolean(started) && hops.length > 0;
@@ -69,11 +74,13 @@ export default function EvidenceColumn({
     if (!hops.length) return <p className="ev-muted ev-starter__line" data-testid={`${v}-starter`}>{STARTER[v]}</p>;
     if (v === "sequence") return <SequenceView hops={shown} castHops={hops} actorStrip={false} selected={selected} onSelect={onSelect} />;
     if (v === "reel") return <div className="reel-main" aria-label="Movie reel"><MovieReel hops={shown} selected={selected} onSelect={onSelect} /></div>;
-    if (v === "topology") return <TopologyView hops={hops} shown={shown} selected={selected} onSelect={onSelect} graph={graph} />;
+    if (v === "topology") return <TopologyView hops={hops} shown={shown} selected={selected} onSelect={onSelect} graph={graph} JsonView={JsonView} />;
+    if (v === "flow") return <FlowView hops={hops} shown={shown} selected={selected} onSelect={onSelect} onCloseDetail={onCloseDetail} runKey={runKey} controls={flowControls === false ? null : typeof flowControls === "object" ? flowControls : {}} JsonView={JsonView} active={active} />;
     return <TokensView shown={shown} selected={selected} onSelect={onSelect} tokenKinds={tokenKinds} JsonView={JsonView} />;
   };
   return (
     <section className="evcol" aria-label="Evidence" data-testid="evidence-column">
+      <p className="sr-only" role="status" data-testid="verdict-announce">{active && complete && visibleDecision ? `${word}. ${visibleDecision.text || ""}` : ""}</p>
       <header className="evcol__head">
         <h2 className="evcol__title"><span className="step-num" aria-hidden="true">2</span>Evidence</h2>
         <span className="ev-muted" data-testid="evidence-count">{count !== undefined ? count : started ? `${shown.length} of ${hops.length} hops` : "nothing run yet"}</span>
@@ -87,10 +94,12 @@ export default function EvidenceColumn({
       </header>
       {replace || (
         <>
-          {decision && (
-            <div className={`decision card ${cls}`} data-testid="verdict-banner">
-              <strong>{word}</strong>
-              <p className="ev-muted">{decision.text}</p>
+          {stale && <div className="notice" data-tone="warn" role="status" data-testid="evidence-stale"><p className="notice__body">{stale === "empty" ? "The previous run is not being shown. Run the new prompt to see its evidence." : "The previous run does not match this use case. Run the use case to see its evidence."}</p></div>}
+          {visibleDecision && (
+            <div className="verdict" data-verdict={cls} data-testid="verdict-banner">
+              <svg className="verdict__mark" width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="16" fill="none" stroke="currentColor" strokeWidth="2" /><path d={cls === "allow" ? "m11 18 5 5 10-10" : cls === "deny" ? "m12 12 12 12m0-12L12 24" : cls === "wait" ? "M18 10v9l6 4" : "M12 18h12"} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+              <strong className="verdict__word">{word}</strong>
+              <p className="verdict__why">{visibleDecision.text}</p>
             </div>
           )}
           {!started && (
@@ -117,11 +126,11 @@ export default function EvidenceColumn({
           <div id="evpanel" role="region" aria-label={on ? `${LABELS[on]} view` : "Evidence view"} className="evcol__panel" data-testid="evpanel" data-view={on || "none"}>
             {!on && <p className="ev-muted" data-testid="no-view">{noViewText || "No evidence view is embedded. Pick a tab above."}</p>}
             {on && content(on)}
-            {on && detail && <StepDetailPanel hops={shown} selected={selected} onSelect={onSelect} onClose={onCloseDetail} />}
+            {on && detail && <StepDetailPanel hops={shown} selected={selected} onSelect={onSelect} onClose={onCloseDetail} hot={on === "flow" ? ["decision", "outcome", "error"] : ["tool", "arguments", "status"]} />}
             {on && !detail && shown.length > 0 && hint && <p className="ev-muted">{hint}</p>}
             {/* The reel strip rides along only under the non-diagram views (topology, tokens): sequence and reel are
                two views of the same run and the view chips switch between them (owner 2026-11-29: never both). */}
-            {on && on !== "reel" && on !== "sequence" && shown.length > 0 && (
+            {on && on !== "reel" && on !== "sequence" && on !== "flow" && shown.length > 0 && (
               <aside className="reel-vertical" aria-label="Movie reel, one row">
                 <MovieReel hops={shown} selected={selected} onSelect={onSelect} />
               </aside>

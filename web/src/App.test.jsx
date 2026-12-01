@@ -183,7 +183,7 @@ describe("shell", () => {
   });
   it("shows the mode and sends X-Workspace on API calls", async () => {
     await ready();
-    expect(screen.getByTestId("mode-select")).toHaveValue("mock");
+    expect(screen.getByTestId("mode-mock")).toHaveAttribute("aria-pressed", "true");
     const ev = calls.find((c) => c.url === "/api/transfer");
     expect(ev.opts.headers["x-workspace"]).toMatch(/^[a-z0-9-]{1,40}$/);
   });
@@ -754,7 +754,7 @@ describe("diagram tab", () => {
     expect(await screen.findByText("Transfer gate: amount bands")).toBeInTheDocument();
     expect(calls.some((c) => c.url.startsWith("/api/diagram?vertical=retail"))).toBe(true);
     expect(screen.getByTestId("mode-modal")).toBeInTheDocument();
-    expect(screen.getByLabelText(/Step time/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Walkthrough speed")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /simulate/i }));
     expect(await screen.findByTestId("pattern-now")).toHaveTextContent("Step 1: tools/call");
     await userEvent.click(screen.getByTestId("reset"));
@@ -779,7 +779,7 @@ describe("talk track and presenter mode", () => {
   });
   it("the hosted build says HOSTED SIMULATION in the Mock modal", async () => {
     STORY.hosted = true;
-    try { render(<App />); await waitFor(() => expect(screen.getByTestId("mode-modal")).toHaveTextContent(/HOSTED SIMULATION: a mock transfer gate/)); expect(screen.getByTestId("mode-select")).toHaveValue("mock"); }
+    try { render(<App />); await waitFor(() => expect(screen.getByTestId("mode-modal")).toHaveTextContent(/HOSTED SIMULATION: a mock transfer gate/)); expect(screen.getByTestId("mode-mock")).toHaveAttribute("aria-pressed", "true"); }
     finally { STORY.hosted = false; }
   });
 });

@@ -8,6 +8,7 @@ import AgentColumn from "./agent-run/AgentColumn.jsx";
 import EvidenceColumn from "./agent-run/EvidenceColumn.jsx";
 import AgentRunLayout from "./agent-run/AgentRunLayout.jsx";
 import useRevealedHops from "./agent-run/useRevealedHops.js";
+import Beat from "./agent-run/Beat.jsx";
 import { nowOf } from "./agent-run/nowLine.js";
 import { governanceOf } from "./agent-run/governance.js";
 import { Json } from "./components/JsonPane.jsx";
@@ -171,12 +172,15 @@ export default function AgentRunTab({ story, resetSignal }) {
   }, [replayDue, live.done]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const approval = pending && live.held ? (
-    <div className="approval" data-testid="approval">
-      <p><strong>Waiting for you.</strong> {pending.kind === "mcp_step_up_required" ? (pending.method === "pingid-push" ? "Approve here to answer the PingID push on the mock phone and retry." : "Approve here to complete the mock device MFA (demo code) and retry.") : pending.kind === "pending_approval" ? "The gateway held the call. Approve as the approver in HITL Requests (mock) and the call is retried." : pending.kind === "ciba_required" ? "The policy asked for approval on your phone. Approve here to answer it out-of-band and retry." : "The policy needs a human beat before the call runs."}</p>
-      <div className="approval__actions">
-        <button type="button" className="primary" data-testid="approval-approve" onClick={() => decide(true)}>Approve</button>
-        <button type="button" data-testid="approval-decline" onClick={() => decide(false)}>Decline</button>
-      </div>
+    <div data-testid="approval">
+      <Beat title="Your approval is needed" generation={`${run.key}:${pending.kind}`} actions={(
+        <div className="approval__actions">
+          <button type="button" className="primary" data-testid="approval-approve" onClick={() => decide(true)}>Approve</button>
+          <button type="button" data-testid="approval-decline" onClick={() => decide(false)}>Decline</button>
+        </div>
+      )}>
+        <p><strong>Waiting for you.</strong> {pending.kind === "mcp_step_up_required" ? (pending.method === "pingid-push" ? "Approve here to answer the PingID push on the mock phone and retry." : "Approve here to complete the mock device MFA (demo code) and retry.") : pending.kind === "pending_approval" ? "The gateway held the call. Approve as the approver in HITL Requests (mock) and the call is retried." : pending.kind === "ciba_required" ? "The policy asked for approval on your phone. Approve here to answer it out-of-band and retry." : "The policy needs a human beat before the call runs."}</p>
+      </Beat>
     </div>
   ) : null;
 
@@ -185,7 +189,7 @@ export default function AgentRunTab({ story, resetSignal }) {
     const isLast = i === turns.length - 1;
     const base = { id: t.id, you: t.you };
     if (!t.result || (isLast && !reached)) return { ...base, working: true };
-    return { ...base, ...t.result, ...(isLast && approval ? { extra: approval } : {}) };
+    return { ...base, ...t.result };
   }), [turns, reached, pending, live.held]); // eslint-disable-line react-hooks/exhaustive-deps
   const status = live.playing ? "running" : run.declined ? "refused" : live.held ? "held" : reply ? (reply.outcome === "DENY" || reply.outcome === "ERROR" ? "refused" : "done") : "ready";
 
@@ -199,13 +203,15 @@ export default function AgentRunTab({ story, resetSignal }) {
         turns={turnsForColumn}
         scrollKey={last?.id}
         chips={{ label: "Use cases", items: cases.map((c) => ({ id: c.id, text: c.title, pressed: c.id === chosen.id, onPick: () => setChosen(c) })) }}
+        beat={approval}
         composer={{ kind: "run", label: "Run use case", running: live.playing, disabled: live.held && Boolean(pending), onSubmit: () => runCase(chosen) }} />}
       evidence={<EvidenceColumn
         hops={run.hops} shown={live.shown} started={live.revealed > 0} selected={selected} onSelect={setSelected} onCloseDetail={() => setSelected(null)}
-        working={live.playing} JsonView={Json} onReplay={live.replay} saveTurns={turns.slice(-1)}
+        views={["flow", "sequence", "reel", "topology", "tokens"]} defaultView="flow" runKey={run.key} flowControls={live}
+        working={live.playing || Boolean(pending)} JsonView={Json} onReplay={live.replay} onSkip={live.skip} saveTurns={turns.slice(-1)}
         count={run.hops.length ? `${ran.title} · ${live.revealed} of ${run.hops.length} hops · MOCK engine` : undefined}
         decision={reply && { outcome: reply.outcome, text: reply.text }}>
-        <p className="muted" data-testid="agent-run-engine-note">This tab always runs the lab's mock engine, whatever the Mock | Real switch says, and its hops are labelled MOCK. Real runs, and the human beats with their full modals, are on the <a href="#gate">Transfer gate</a> tab.</p>
+        <p className="muted" data-testid="agent-run-engine-note">This tab always runs the lab's mock engine, whatever the Mock | Real switch says, and its hops are labelled MOCK. Real runs and their full PingOne device authentication are on the <a href="#gate">Transfer gate</a> tab.</p>
       </EvidenceColumn>} />
   );
 }

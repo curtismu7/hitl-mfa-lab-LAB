@@ -15,10 +15,10 @@ const nodeTypes = { box: Box };
 const edgeTypes = { arrow: ArrowNoLabel };
 const FIT = { padding: 0.12 };
 
-function Box({ data }) {
+export function Box({ data, type: nodeType = "topology" }) {
   // The box's NAME is a real button (Tab, then Enter or Space opens its details); the details are its sibling, not its child.
   return (
-    <div className={`tp-node${data.passport ? " dk-open" : ""}`} data-on={data.on ? "true" : "false"} style={{ "--lane": data.lane }} data-testid={`tp-node-${data.id}`}>
+    <div className={`${nodeType === "flow" ? "fnode" : "tp-node"}${data.passport ? " dk-open" : ""}`} data-on={data.on ? "true" : "false"} data-state={data.state} style={{ "--lane": data.lane }} data-testid={`tp-node-${data.id}`}>
       {HANDLES.map(([k, pos]) => (
         <span key={k}>
           <Handle id={`s-${k}`} type="source" position={pos} className="tp-handle" />
@@ -26,12 +26,13 @@ function Box({ data }) {
         </span>
       ))}
       <button type="button" className="tp-node__name" aria-expanded={!!data.passport} aria-label={`${data.label}: show details`} onClick={(e) => { e.stopPropagation(); data.toggle?.(); }}>{data.label}</button>
-      {data.passport && <Passport p={data.passport} />}
+      {nodeType === "flow" && <span className="fnode__sub">{data.sub}</span>}
+      {data.passport && <Passport p={data.passport} JsonView={data.JsonView} />}
     </div>
   );
 }
 
-const sides = (a, b) => {
+export const sides = (a, b) => {
   const dx = b.x - a.x, dy = b.y - a.y;
   return Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? ["r", "l"] : ["l", "r"]) : (dy > 0 ? ["b", "t"] : ["t", "b"]);
 };
@@ -46,12 +47,28 @@ function layout(cast) {
   return Object.fromEntries(cast.map((id, i) => { const row = Math.floor(i / cols), c = i % cols; return [id, { x: (row % 2 ? cols - 1 - c : c) * 240, y: row * 150 }]; }));
 }
 
-function Canvas({ hops, shown, selected, onSelect, graph }) {
+// A supplied diagram has its own edge ids, but its passport still needs the actual run's request/response records.
+export function graphWithRunHops(graph, hops) {
+  if (!graph) return graph;
+  const steps = hops.filter((h) => h.from !== h.to && h.verdict !== "skip");
+  const available = new Set(steps);
+  // h<n> wins; the remaining edges take the next unused hop on their route in run order, even when the graph is drawn in another order.
+  const joined = graph.edges.map((edge) => {
+    const byId = steps.find((h) => edge.id && `h${h.n}` === edge.id);
+    const byRoute = steps.find((h) => available.has(h) && h.from === edge.source && h.to === edge.target);
+    const hop = byId || byRoute || edge.hop;
+    available.delete(hop);
+    return { ...edge, hop };
+  });
+  return { ...graph, edges: joined };
+}
+
+function Canvas({ hops, shown, selected, onSelect, graph, JsonView }) {
   const [open, setOpen] = useState(null);
   const cast = useMemo(() => actorsIn(hops), [hops]);
-  const g = useMemo(() => graph || {
+  const g = useMemo(() => graphWithRunHops(graph, hops) || {
     nodes: cast.map((id) => ({ id, label: actorOf(id).label, group: actorOf(id).lane })),
-    edges: hops.filter((h) => h.from !== h.to && h.verdict !== "skip").map((h) => ({ source: h.from, target: h.to, label: `${h.n}. ${h.title}` })),
+    edges: hops.filter((h) => h.from !== h.to && h.verdict !== "skip").map((h) => ({ source: h.from, target: h.to, label: `${h.n}. ${h.title}`, hop: h })),
   }, [graph, cast, hops]);
   const steps = useMemo(() => hops.filter((h) => h.from !== h.to && h.verdict !== "skip"), [hops]);
   const positions = useMemo(() => { const auto = layout(g.nodes.map((n) => n.id)); return Object.fromEntries(g.nodes.map((n) => [n.id, n.x != null && n.y != null ? { x: n.x, y: n.y } : auto[n.id]])); }, [g]);
@@ -59,7 +76,7 @@ function Canvas({ hops, shown, selected, onSelect, graph }) {
 
   const nodes = g.nodes.map((n) => ({
     id: n.id, type: "box", position: positions[n.id], draggable: true, zIndex: n.id === open ? 10 : undefined,
-    data: { id: n.id, label: n.label, lane: laneVar(n.id), on: !!sel && (sel.from === n.id || sel.to === n.id), toggle: () => setOpen((o) => (o === n.id ? null : n.id)), passport: n.id === open ? boxPassport(g, n.id) : null },
+    data: { id: n.id, label: n.label, lane: laneVar(n.id), on: !!sel && (sel.from === n.id || sel.to === n.id), toggle: () => setOpen((o) => (o === n.id ? null : n.id)), passport: n.id === open ? boxPassport(g, n.id) : null, JsonView },
   }));
   const edges = steps.map((h, i) => {
     let [a, b] = sides(positions[h.from], positions[h.to]);

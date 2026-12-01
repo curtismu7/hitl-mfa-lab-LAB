@@ -10,7 +10,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 //   - holds: "terminal" (default "pause"): a held hop is shown but nobody resumes it (the lab's simulated hold ends the run), so the reveal does not
 //     stop there, `held` stays false, and `done` / Replay / Save come at the end.
 //   - Hops with verdict "skip" (steps not in this run) are not paced: they appear in the same step as the hop before them.
-// Returns { shown, revealed, total, playing, done, held, last, toggle, replay, skip, speed, setSpeed }.
+// Returns { shown, revealed, total, playing, done, held, last, toggle, replay, skip, stepBack, stepForward, speed, setSpeed }.
 const DEFAULT_MS = 650;
 const instant = () => {
   try {
@@ -21,7 +21,7 @@ const instant = () => {
 const firstHeld = (hops) => hops.findIndex((h) => h && h.verdict === "held");
 // The count shown after revealing one more hop from `from`: the next hop plus the not-run (skip) hops that follow it, unless it is a hold we stop on.
 const stepTo = (hops, from, pause) => {
-  let n = from + 1;
+  let n = Math.min(hops.length, from + 1);
   if (pause && hops[n - 1]?.verdict === "held") return n;
   while (n < hops.length && hops[n]?.verdict === "skip") n++;
   return n;
@@ -112,11 +112,27 @@ export function useRevealedHops({ hops = [], runKey = "", intervalMs = DEFAULT_M
     setRevealed(n); setPlaying(false);
   }, [hops]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Manual moves stop the clock before updating the same cursor the interval reads: a queued tick cannot advance
+  // past the requested hop. Moving back is not an answer to a hold, but does allow choosing another one explicitly.
+  const stepBack = useCallback(() => {
+    stop(); paused.current = false; setPlaying(false);
+    at.current = Math.max(0, Math.min(at.current, hops.length) - 1);
+    setRevealed(at.current);
+  }, [hops.length]);
+  const stepForward = useCallback(() => {
+    stop(); setPlaying(false);
+    if (!hops.length) return;
+    if (held) { paused.current = true; return; }
+    at.current = stepTo(hops, at.current, pauseRef.current);
+    paused.current = pauseRef.current && hops[at.current - 1]?.verdict === "held";
+    setRevealed(at.current);
+  }, [held, hops]);
+
   // On the render in which a new run starts nothing of the run before is shown (no flash of all its hops, no stale Now line, no Replay / Save enabled).
   return {
     shown: fresh ? hops.slice(0, revealed) : [], revealed: fresh ? revealed : 0, total: hops.length, playing: fresh && playing, held,
     done: fresh && hops.length > 0 && revealed >= hops.length && !held, last: fresh ? hops[revealed - 1] || null : null,
-    toggle, replay, skip, speed, setSpeed,
+    toggle, replay, skip, stepBack, stepForward, speed, setSpeed,
   };
 }
 export default useRevealedHops;
