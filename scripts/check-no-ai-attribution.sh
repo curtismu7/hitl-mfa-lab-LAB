@@ -5,6 +5,8 @@
 # Prints counts and locations, never the matching text. Usage: scripts/check-no-ai-attribution.sh   (run from anywhere in the repo)
 set -u
 rule_date="2026-11-07"
+# Allowed by the owner (2026-11-30): the squash merge of #88, whose co-author line GitHub added and names the owner. Not an AI credit. Nothing else is exempt.
+allowed="67d1661490780767350828c4f55791c354b89eca"
 # bracketed first letters so this file does not match its own pattern
 pat='[G]enerated with \[?[C]laude Code|[C]o-[A]uthored-[B]y:'
 cd "$(git rev-parse --show-toplevel)" || exit 1
@@ -17,6 +19,7 @@ if [ "$tree_count" != "0" ]; then printf '%s\n' "$tree" | sed 's/^/  /'; status=
 
 bad=0
 for h in $(git log --all --since="$rule_date" --format=%H 2>/dev/null); do
+  [ "$h" = "$allowed" ] && continue
   if git log -1 --format=%B "$h" | grep -qiE "$pat"; then bad=$((bad+1)); echo "  commit ${h:0:7}"; fi
 done
 echo "commits since $rule_date with an AI-attribution credit: $bad"
