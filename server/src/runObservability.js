@@ -20,7 +20,7 @@
 
 export const LAYERS = ['person', 'agent', 'authorize', 'privilege', 'gateway', 'resource'];
 export const LAYER_LABELS = {
-  person: 'Person', agent: 'Agent', authorize: 'PingOne Authorize', privilege: 'PingOne Privilege', gateway: 'AI Gateway', resource: 'Resource server',
+  person: 'Person', agent: 'Agent', authorize: 'Authorize', privilege: 'Privilege', gateway: 'Agent gateway', resource: 'Resource server',
 };
 export const OUTCOMES = ['allowed', 'refused', 'blocked', 'info'];
 export const ORIGINS = ['logged', 'simulated', 'response', 'not-logged'];
