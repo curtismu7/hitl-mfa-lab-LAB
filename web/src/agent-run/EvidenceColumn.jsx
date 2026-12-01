@@ -2,6 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import SequenceView from "../evidence/SequenceView";
 import MovieReel from "../evidence/MovieReel";
 import StepDetailPanel from "../evidence/StepDetailPanel";
+import CallLine from "../evidence/CallLine";
+import FullScreen from "./FullScreen";
+import { useAgentFold } from "./AgentRunLayout";
 import TopologyView from "./TopologyView";
 import FlowView from "./FlowView";
 import TokensView from "./TokensView";
@@ -31,6 +34,9 @@ import { actorOf, laneVar } from "../evidence/lanes";
 //              come when the last hop is shown. Use the same value as useRevealedHops({ holds }).
 //   onSkip     the hook's skip(): while the run is still being drawn a "Show all steps" button appears (nobody has to wait for the reveal)
 //   noViewText text for the no-view state (default: "No evidence view is embedded. Pick a tab above.")
+//   onCallChange ({ hop: the tool dispatch, hops: the SAME RUN }) tells the layout about the latest inspector record.
+//                This is only the newest-unassociated-turn fallback: a completed AgentColumn turn supplies its own `call`.
+//   runKey identifies a new run: Topology remounts/recomputes layout; a same-cast replay keeps positions.
 //   starterCast  actor ids of the starter card shown before the first run (default browser, idp, agent, gateway, authorize, mcp), or [{ id, label }]
 //   Before the first run the column is never blank (owner amendment 1): a starter card with the cast and, under each view chip, a line saying what
 //   draws there. A view the lab supplies in viewContent keeps its own content; the card goes when the run starts.
@@ -40,6 +46,8 @@ const LABELS = { sequence: "Sequence", reel: "Movie reel", topology: "Topology",
 const BANNER = { PERMIT: ["ALLOWED", "allow"], DENY: ["REFUSED", "deny"], HOLD: ["WAITING FOR APPROVAL", "wait"] };
 // An outcome this banner does not know is never read as ALLOWED: it shows its own word on a neutral card (a lab passes decision={null} when it has no verdict to claim).
 const bannerOf = (d) => BANNER[d.outcome] || [d.outcome ? String(d.outcome).slice(0, 40) : "RESULT", "none"];
+const shownTool = (hops) => [...(hops || [])].reverse().find((hop) => hop.kind === "tool-dispatched");
+// Fullscreen resizes the live view container; the diagram's existing resize observer retains visited positions.
 const STARTER_CAST = ["browser", "idp", "agent", "gateway", "authorize", "mcp"];
 const STARTER = {
   sequence: "The sequence diagram draws here: one lane per actor, one arrow per hop of the run.",
@@ -52,8 +60,21 @@ const STARTER = {
 export default function EvidenceColumn({
   hops, shown, selected, onSelect, onCloseDetail, decision, started, views = ALL, graph, tokenKinds, view, onView, defaultView = "sequence",
   viewContent = {}, JsonView, count, headerExtra, lead, replace, hint, working, onReplay, saveTurns, holds = "pause", starterCast = STARTER_CAST, onSkip, noViewText, children,
-  runKey = "", flowControls = true, stale = false, active = true,
+  runKey = "", flowControls = true, stale = false, active = true, onCallChange,
 }) {
+  const root = useRef(null);
+  const panel = useRef(null);
+  const viewOpener = useRef(null);
+  const detailOpener = useRef(null);
+  const fold = useAgentFold();
+  const [full, setFull] = useState(null);
+  const [showDetail, setShowDetail] = useState(false);
+  const held = hops.some?.((hop) => hop.verdict === "held") || (hops.length > 0 && shown[shown.length - 1]?.verdict === "held");
+  const answer = () => { setFull(null); fold.onAnswer?.(); };
+  const openAgent = () => { if (fold.onFold) fold.onFold(false); else fold.onAnswer?.(); };
+  useEffect(() => { if (!active) setFull(null); }, [active]);
+  const selectedCall = selected == null ? shownTool(shown) : shown.find((hop) => hop.n === selected) || shownTool(shown);
+  useEffect(() => { onCallChange?.({ hop: selectedCall, hops }); }, [onCallChange, selectedCall, hops]);
   const shownViews = views.filter((v) => AVAILABLE.includes(v) && (v !== "tokens" || JsonView || viewContent.tokens));
   const [own, setOwn] = useState(defaultView);
   const [said, setSaid] = useState("");   // "Replaying the run." for a screen reader: under reduced motion nothing visible changes
@@ -67,19 +88,32 @@ export default function EvidenceColumn({
   const [word, cls] = visibleDecision ? bannerOf(visibleDecision) : [];
   const detail = on !== "flow" && shown.length > 0 && selected != null;
   const lastHeld = holds !== "terminal" && shown.length > 0 && shown[shown.length - 1].verdict === "held";
+  const detailsAvailable = detail && full === "view";
+  const detailsVisible = !full || full === "detail" || showDetail;
   const complete = Boolean(started) && !working && !lastHeld && hops.length > 0 && shown.length >= hops.length;
   const actions = Boolean(started) && hops.length > 0;
+  const detailPanel = <StepDetailPanel hops={hops} selected={selected} onSelect={onSelect} onClose={onCloseDetail} onFullScreen={full ? undefined : () => { setShowDetail(false); setFull("detail"); }} fullScreenRef={detailOpener} fullScreen={full === "detail"} hot={on === "flow" ? ["decision", "outcome", "error"] : ["tool", "arguments", "status"]} />;
   const content = (v) => {
     if (viewContent[v]) return viewContent[v];
     if (!hops.length) return <p className="ev-muted ev-starter__line" data-testid={`${v}-starter`}>{STARTER[v]}</p>;
     if (v === "sequence") return <SequenceView hops={shown} castHops={hops} actorStrip={false} selected={selected} onSelect={onSelect} />;
     if (v === "reel") return <div className="reel-main" aria-label="Movie reel"><MovieReel hops={shown} selected={selected} onSelect={onSelect} /></div>;
-    if (v === "topology") return <TopologyView hops={hops} shown={shown} selected={selected} onSelect={onSelect} graph={graph} JsonView={JsonView} />;
+    if (v === "topology") return <TopologyView hops={hops} shown={shown} selected={selected} onSelect={onSelect} graph={graph} JsonView={JsonView} runKey={runKey} />;
     if (v === "flow") return <FlowView hops={hops} shown={shown} selected={selected} onSelect={onSelect} onCloseDetail={onCloseDetail} runKey={runKey} controls={flowControls === false ? null : typeof flowControls === "object" ? flowControls : {}} JsonView={JsonView} active={active} />;
     return <TokensView shown={shown} selected={selected} onSelect={onSelect} tokenKinds={tokenKinds} JsonView={JsonView} />;
   };
+  const panelContent = <>
+    {!on && <p className="ev-muted" data-testid="no-view">{noViewText || "No evidence view is embedded. Pick a tab above."}</p>}
+    {on && <div className="evcol__tools"><CallLine hop={selectedCall} hops={hops} testId="evidence-call" /><span className="ev-spacer" />{detailsAvailable && <button type="button" aria-pressed={showDetail} onClick={() => setShowDetail((value) => !value)}>Details</button>}{!full && <button ref={viewOpener} type="button" data-testid="evidence-fullscreen" aria-label="Full screen" onClick={() => { setShowDetail(false); setFull("view"); }}>Full screen</button>}</div>}
+    {on && <div className={`evcol__view ${full === "view" && detailsVisible ? "evcol__view--detail" : ""} ${full === "detail" ? "evcol__view--detail-only" : ""}`}><div className="evcol__canvas" hidden={full === "detail"}>{content(on)}</div>{detail && (full ? <div hidden={!detailsVisible}>{detailPanel}</div> : detailPanel)}</div>}
+    {!on && detail && detailPanel}
+    {on && !detail && shown.length > 0 && hint && <p className="ev-muted">{hint}</p>}
+    {on && on !== "reel" && on !== "sequence" && on !== "flow" && shown.length > 0 && (
+      <aside className="reel-vertical" aria-label="Movie reel, one row"><MovieReel hops={shown} selected={selected} onSelect={onSelect} /></aside>
+    )}
+  </>;
   return (
-    <section className="evcol" aria-label="Evidence" data-testid="evidence-column">
+    <section ref={root} className="evcol" aria-label="Evidence" data-testid="evidence-column">
       <p className="sr-only" role="status" data-testid="verdict-announce">{active && complete && visibleDecision ? `${word}. ${visibleDecision.text || ""}` : ""}</p>
       <header className="evcol__head">
         <h2 className="evcol__title"><span className="step-num" aria-hidden="true">2</span>Evidence</h2>
@@ -123,18 +157,8 @@ export default function EvidenceColumn({
           <div className="evtabs seg" role="group" aria-label="Evidence view" data-testid="evidence-tabs">
             {shownViews.map((v) => <button key={v} type="button" aria-pressed={on === v ? "true" : "false"} aria-controls="evpanel" data-view={v} data-testid={`evtab-${v}`} onClick={() => choose(v)}>{LABELS[v]}</button>)}
           </div>
-          <div id="evpanel" role="region" aria-label={on ? `${LABELS[on]} view` : "Evidence view"} className="evcol__panel" data-testid="evpanel" data-view={on || "none"}>
-            {!on && <p className="ev-muted" data-testid="no-view">{noViewText || "No evidence view is embedded. Pick a tab above."}</p>}
-            {on && content(on)}
-            {on && detail && <StepDetailPanel hops={shown} selected={selected} onSelect={onSelect} onClose={onCloseDetail} hot={on === "flow" ? ["decision", "outcome", "error"] : ["tool", "arguments", "status"]} />}
-            {on && !detail && shown.length > 0 && hint && <p className="ev-muted">{hint}</p>}
-            {/* The reel strip rides along only under the non-diagram views (topology, tokens): sequence and reel are
-               two views of the same run and the view chips switch between them (owner 2026-11-29: never both). */}
-            {on && on !== "reel" && on !== "sequence" && on !== "flow" && shown.length > 0 && (
-              <aside className="reel-vertical" aria-label="Movie reel, one row">
-                <MovieReel hops={shown} selected={selected} onSelect={onSelect} />
-              </aside>
-            )}
+          <div ref={panel} id="evpanel" role="region" aria-label={on ? `${LABELS[on]} view` : "Evidence view"} className={`evcol__panel ${full ? "evcol__panel--full" : ""}`} data-testid="evpanel" data-view={on || "none"}>
+            <FullScreen open={Boolean(full)} returnFocusRef={full === "detail" ? detailOpener : viewOpener} label={full === "detail" ? `Step ${selected} details, full screen` : `${LABELS[on]} view, full screen`} onStoryStart={openAgent} waiting={held} onAnswer={answer} onClose={() => setFull(null)}>{panelContent}</FullScreen>
           </div>
         </>
       )}

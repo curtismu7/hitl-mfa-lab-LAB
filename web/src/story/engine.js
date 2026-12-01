@@ -128,6 +128,13 @@ export function createStory({ steps, captions, overlay, host, store = null, pref
     const t = typeof s.target === 'function' ? s.target() : s.target;
     return typeof t === 'string' ? host.query(t) : t || null;
   }, null, `"${s.key}": its target could not be found on the page`);
+  // A press prompt highlights the button the viewer is asked to use, while its
+  // original target remains the page region whose absence skips the step.
+  const actionTargetOf = (s) => {
+    const press = s.prompt?.press;
+    const selector = typeof press === 'string' ? press : press?.selector;
+    return safe(() => selector ? host.query(selector) : null, null);
+  };
   // The number a bubble shows counts BUBBLES only (the video's 1 to 27): slides are not numbered. `total` is the bubbles shown so far plus the ones still to come that
   // apply to this run, so it falls as steps are skipped.
   const isBubble = (s) => s.type === 'bubble';
@@ -218,7 +225,7 @@ export function createStory({ steps, captions, overlay, host, store = null, pref
       if (s.lines) { try { lines = (s.lines(values) || []).filter(Boolean); } catch { warn(`"${s.key}": its fact lines could not be read from the page`); lines = []; } }
       readProof();
       if (overlay.rail) overlay.rail(sceneAt(i));
-      overlay.cap({ n: st.n, total: st.total, title: title.text, text: text.text, target: () => targetOf(s), lines, prefer: s.prefer, place: s.place, spot: s.spot, basis: s.basis });
+      overlay.cap({ n: st.n, total: st.total, title: title.text, text: text.text, target: () => targetOf(s), actionTarget: s.prompt?.press ? () => actionTargetOf(s) : undefined, lines, prefer: s.prefer, place: s.place, spot: s.spot, basis: s.basis });
       curSecs = bubbleHold(text.text, lines || [], s.fixedSecs ?? null); curFloor = s.fixedSecs == null ? readFloorSecs(bubbleWords(text.text, lines || [])) : 0;
     }
     emit();

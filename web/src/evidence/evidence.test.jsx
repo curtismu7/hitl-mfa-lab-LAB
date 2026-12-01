@@ -154,8 +154,13 @@ describe("sequence view", () => {
 describe("movie reel", () => {
   test("one frame per hop with number, lane, title, the one fact and a status word; clicking a frame opens its detail", () => {
     render(<Harness hops={UC1_RUN} view="reel" />);
+    const f1 = screen.getByTestId("frame-1");
+    expect(f1).toHaveTextContent(UC1_RUN[0].narrative);
+    expect(f1.textContent).toContain("Sign-in");
+    expect(f1).toHaveAttribute("aria-label", "Step 1, Sign-in, Mock IdP, done");
+    expect(f1).toHaveAttribute("title", UC1_RUN[0].narrative);
     const f4 = screen.getByTestId("frame-4");
-    expect(f4.textContent).toBe("4Mock IdPExchangescope narrowed 4 → 1done");
+    expect(f4.textContent).toBe(`4Mock IdPExchange${UC1_RUN[3].narrative}scope narrowed 4 → 1done`);
     fireEvent.click(f4);
     expect(f4.getAttribute("aria-current")).toBe("step");
     expect(detail().getAttribute("aria-label")).toBe("Step 4 detail");

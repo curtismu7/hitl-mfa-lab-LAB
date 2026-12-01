@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Tag } from "./Tag";
+import CallLine from "./CallLine";
 import ActorCard from "./ActorCard";
 import { actorOf, actorsIn, isNote, laneVar, readPref, stepKey, touches, txt, verdictWord, withSkipped, writePref } from "./lanes";
 import "./evidence.css";
@@ -259,6 +260,9 @@ export default function SequenceView({ hops = [], castHops = null, selected = nu
                   <line className="sq-msg" x1={x1} y1={y} x2={end} y2={y} markerEnd={`url(#${uid}${on ? "b" : "a"})`} />
                   <rect className="sq-albox" x={mid - w / 2} y={y - 25} width={w} height="20" rx="5" />
                   <text className="sq-al" x={mid} y={y - 11} textAnchor="middle">{label}</text>
+                  <foreignObject x={mid - w / 2} y={y + 5} width={w} height="18">
+                    <div xmlns="http://www.w3.org/1999/xhtml" style={{ fontSize: "var(--fs-sm)" }}><CallLine hop={h} hops={hops} compact tool={h.kind === "tool-dispatched" ? "tools/call" : h.tool} testId={`sequence-call-${h.n}`} /></div>
+                  </foreignObject>
                 </g>
               );
             })}

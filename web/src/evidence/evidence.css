@@ -78,6 +78,21 @@
 .sq-row[data-verdict="skip"] { opacity: 0.45; }
 .sq-row[data-verdict="skip"] .sq-msg { stroke-dasharray: 4 3; }
 
+/* ===== recorded API call ===== */
+.ev-call { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-width: 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); font-size: var(--fs-xs); }
+.ev-call__label { font-weight: 700; }
+.ev-call__request { min-width: 0; font-family: var(--font-mono); overflow-wrap: anywhere; white-space: pre-wrap; }
+.ev-call__status, .ev-call__headers, .ev-call__tool { color: var(--muted); }
+.ev-call__status--error { color: var(--danger-text); font-weight: 700; }
+.ev-call__headers { flex-basis: 100%; overflow-wrap: anywhere; }
+.ev-call--compact { display: block; min-width: 0; max-width: 100%; padding: 0; border: 0; background: transparent; font-size: var(--fs-xs); }
+.ev-call--compact .ev-call__request { display: block; max-width: 100%; overflow-wrap: anywhere; word-break: break-word; white-space: pre-wrap; }
+.ev-call--compact .ev-call__status { margin-left: 6px; }
+.ev-call--compact .ev-call__tool { display: block; }
+.rl-f__call { display: block; min-width: 0; margin: 0 10px 6px; }
+.rl-f .ev-call { min-width: 0; }
+foreignObject .ev-call { pointer-events: none; color: var(--text); font-family: var(--font-mono); line-height: 1.2; text-align: center; }
+
 /* actor card: a FloatingDialog (shared/floating-dialog); the lane colour marks its top edge */
 .ev-actorcard-dialog.fd-panel { border-top-color: var(--lane); }
 .ev-actorcard { display: grid; gap: 6px; font-size: var(--fs-xs); }
@@ -92,6 +107,7 @@
 .rl-f__n { display: inline-flex; align-items: center; justify-content: center; width: 1.6rem; height: 1.6rem; border-radius: 50%; border: 2px solid var(--lane, var(--border)); background: var(--surface-2); color: var(--text); font-weight: 800; font-size: var(--fs-xs); }
 .rl-f__l { font-size: var(--fs-xs); color: var(--muted); font-weight: 700; }
 .rl-f__t { color: var(--text); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.rl-f__narrative { color: var(--text); font-size: var(--fs-xs); overflow-wrap: anywhere; }
 .rl-f__fact { font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--status-info); overflow-wrap: anywhere; }
 .rl-f__st { margin-top: auto; font-size: var(--fs-xs); color: var(--status-ok); font-weight: 700; }
 .rl-f[data-verdict="deny"] .rl-f__st { color: var(--danger-text); }

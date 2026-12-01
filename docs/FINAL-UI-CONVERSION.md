@@ -1,5 +1,15 @@
 # Final UI conversion: hitl-mfa-lab-LAB
 
+## 2026-12-01 canonical refresh — B1 only, final review pending
+
+- Re-vendored the current agent-run (30 entries), evidence (13), Story (10 destinations), and diagram controls (7) packages from AI-DEMO-Standalone `origin/main` at `3ce9d9b3fb746d7914ddce50f78e7818e581ee8`, adding the package-declared call-line/fullscreen sources and tests. Regenerated their manifests with the package commands; the optional logo remains only at its declared `web/public/branding/ping-logo.png` destination. `standalone-ui.css`, th-bridge and all unchanged package bytes stayed untouched. The stale `components/JsonPane.css` sidecar was regenerated from unchanged current bytes. The already-current phone bytes kept their valid lab pin because the canonical phone manifest is itself stale; current phone sources compare byte-for-byte.
+- A 105-destination read-only comparison against that exact canonical tree had **99 current-byte matches / 0 stale matching-file pins**; the six retained differences are the separately pinned historical run-observability web package plus its server core, and the separately pinned historical gateway-trace JSX. The gap is deliberate in this B1 pass, not a claim that every shared source is newest. No shared-file override, pin bypass or lab-local replacement was added.
+- Focused verification: **549/549 tests across 18 files**, including canonical package tests, approvals/retry/Reset, receipts/BOUND, evidence import/export, Story, observability and six-view composition. Before repair, the canonical fold's duplicate agent label broke one unscoped app assertion; `web/src/AgentRunTab.test.jsx` now scopes the existing assertion to `agent-column` and passes. **4/4** run-observability pin/security tests, every direct package pin check, all 11 historical-pin checks, canonical stylesheet and general CSS checks pass; `git diff --check` passes. Air stayed unavailable (exit 3), so full suite/build/doctor and CI remain unclaimed here.
+- Bounded isolated-Mock **source-fixture** smoke at 1440px passed fold/unfold, all six populated evidence views including Flow, and navigation to the gate with zero JavaScript page errors. It used no `.env`, tenant or Real operation. Earlier probes of the old prebuilt bundle and selector-assumption stops were not product conclusions; screenshots are not whole-app visual approval.
+- Canonical refresh resolves the previously recorded Prev accessible-name and Story reduced-motion `!important` deviations. The **10 populated contrast nodes and four phone Story intersections are not repaired or re-measured in this pass**; full browser/axe/Story work belongs to final review. Independent review, owner visual approval, merge, submodule pin and Docker remain pending.
+
+## Historical conversion and verification record
+
 Date: 2026-12-01 (B11 measured; final review in progress)
 Standard: AI-DEMO-Standalone `docs/specs/2026-11-29-final-ui-standard.md` @ `55618516cc27ddd5fa74a993890eae7ff5c572d1`
 Branch: `final-ui/hitl-pilot`

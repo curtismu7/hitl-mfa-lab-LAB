@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Background, BackgroundVariant, Controls, MarkerType, ReactFlow, ReactFlowProvider, useNodesState, useReactFlow } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { ArrowNoLabel, EdgeLabels, FitOpen, PassportActions } from "../diagram-kit/DiagramKit.jsx";
@@ -12,6 +12,29 @@ import { actorsForFlow, actorLabel, nodeStates, positionsForFlow, stepsOf, toneO
 import { Box } from "./TopologyView";
 
 const nodeTypes = { flow: (props) => <Box {...props} type="flow" /> };
+
+// A hidden/inline/full-screen transition changes the canvas box, not the run or the visitor's arrangement.
+// React Flow sizes the pane, while this refits only its viewport after the new dimensions are observable.
+export const useContainerFit = (fitView) => {
+  const root = useRef(null);
+  const fitNow = useRef(fitView);
+  fitNow.current = fitView;
+  useLayoutEffect(() => {
+    const node = root.current;
+    if (!node) return undefined;
+    let width, height;
+    const fit = () => { if (node.clientWidth && node.clientHeight) fitNow.current({ padding: 0.15, duration: 0 }); };
+    if (typeof ResizeObserver === "undefined") return undefined;
+    const observer = new ResizeObserver(([entry]) => {
+      const nextWidth = entry.contentRect.width, nextHeight = entry.contentRect.height;
+      if (width !== undefined && (width !== nextWidth || height !== nextHeight)) fit();
+      width = nextWidth; height = nextHeight;
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+  return root;
+};
 // EdgeLabels draws in the viewport. The base edge draws in SVG, so pass only SVG attributes (not React Flow's component props).
 const FlowEdge = (props) => <ArrowNoLabel id={props.id} sourceX={props.sourceX} sourceY={props.sourceY} targetX={props.targetX} targetY={props.targetY} sourcePosition={props.sourcePosition} targetPosition={props.targetPosition} markerEnd={props.markerEnd} style={props.style} />;
 const edgeTypes = { arrow: FlowEdge };
@@ -31,11 +54,12 @@ export default function FlowView({ hops = [], shown = hops, selected = null, onS
 function FlowCanvas({ hops, shown, selected, onSelect, onCloseDetail, runKey, controlsEnabled, playing, done, revealed, total, held, speed, toggle, replay: onReplay, stepBack, stepForward, setSpeed, JsonView, active }) {
   const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
   const narrow = useMediaQuery("(max-width: 599px)");
+  const { fitView } = useReactFlow();
+  const canvas = useContainerFit(fitView);
   const [open, setOpen] = useState(null);
   const [detailMode, setDetailMode] = useState("hop");
   const [resetKey, setResetKey] = useState(0);
   const [replaySignal, setReplaySignal] = useState(0);
-  const { fitView } = useReactFlow();
   const seenSteps = useMemo(() => stepsOf(hops, shown.length), [hops, shown.length]);
   const cast = useMemo(() => actorsForFlow(seenSteps), [seenSteps.map((s) => s.n).join("\0")]);
   const steps = seenSteps;
@@ -112,7 +136,7 @@ function FlowCanvas({ hops, shown, selected, onSelect, onCloseDetail, runKey, co
       </div>}
       {!controlsEnabled && <div className="flow-view__controls"><span /><button type="button" className="flow-view__reset" onClick={resetPositions}>Reset positions</button></div>}
       <PassportActions.Provider value={actions}>
-        <div className={`flow${narrow ? " flow--v" : ""}`} style={{ "--flow-rows": cast.length }} data-testid="flow-canvas" data-layout={narrow ? "vertical" : "horizontal"}>
+        <div ref={canvas} className={`flow${narrow ? " flow--v" : ""}`} style={{ "--flow-rows": cast.length }} data-testid="flow-canvas" data-layout={narrow ? "vertical" : "horizontal"}>
           <ReactFlow nodes={nodes} edges={edges} onNodesChange={onNodesChange} nodeTypes={nodeTypes} edgeTypes={edgeTypes} fitView fitViewOptions={FIT}
             nodesConnectable={false} nodesFocusable={false} onlyRenderVisibleElements={false} minZoom={0.25} onNodeClick={(_, node) => openActor(node.id)}
             onPaneClick={() => { setOpen(null); setSelectedActor(null); }} proOptions={{ hideAttribution: true }}>

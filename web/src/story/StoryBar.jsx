@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 
 const SPEEDS = [["slower", "Slower"], ["normal", "Normal"], ["faster", "Faster"]];
 const typing = (e) => { const t = e.target; return !!t && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName)); };
+const reading = (e) => e.target instanceof Element && !!e.target.closest(".story-bub-action");
 
 const trusted = (e) => e.isTrusted;
 
@@ -20,6 +21,7 @@ export default function StoryBar({ story, mock = false, isManual = trusted }) {
       if (!story.state().active) return;                       // no story running: the page's own arrow keys and Esc are left alone
       if (e.key === "Escape") { story.exit(); return; }
       if (typing(e)) return;                                   // the viewer is typing the question: arrows belong to the field
+      if (reading(e) && ["ArrowDown", "ArrowUp", "PageDown", "PageUp", "Home", "End"].includes(e.key)) return; // the reading region owns its scrolling
       if (e.key === "ArrowRight") { e.preventDefault(); story.next(); } else if (e.key === "ArrowLeft") { e.preventDefault(); story.back(); }
     };
     // A real click or key anywhere outside the Play, Pause and speed controls hands the story back to the viewer. Events the page made itself

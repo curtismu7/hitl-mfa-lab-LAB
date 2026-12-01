@@ -24,7 +24,8 @@ export function createOverlay({ scale = 1, follow = true, doc = (typeof document
   const css = `
   @media (prefers-reduced-motion:reduce){.story-rail .story-rail-seg i{transition:none !important}}
   .story-rail[hidden],.story-proof[hidden]{display:none}
-  .story-hl{position:fixed;z-index:${z + 4};border:3px solid var(--accent);border-radius:10px;box-shadow:0 0 0 9999px color-mix(in srgb, var(--box-dark) 30%, transparent);pointer-events:none;transition:all .25s}
+  .story-hl{position:fixed;z-index:${z + 4};border:3px solid var(--accent);border-radius:10px;box-shadow:0 0 0 9999px color-mix(in srgb, var(--box-dark) 30%, transparent);pointer-events:none}
+  @media (prefers-reduced-motion:no-preference){.story-hl{transition:all .25s}}
   .story-bub{box-sizing:border-box;position:fixed;z-index:${z + 5};width:${px(470)};max-width:calc(100vw - 24px);background:var(--surface);color:var(--text);border:3px solid var(--accent);border-radius:20px;padding:${px(14)} ${px(20)} ${px(14)} ${px(64)};font:${px(18)}/1.4 var(--font-primary),sans-serif;box-shadow:0 14px 36px var(--shadow-ink)}
   .story-bub .n{position:absolute;left:${px(14)};top:${px(14)};width:${px(36)};height:${px(36)};border-radius:50%;background:var(--accent);color:var(--on-accent);font:700 ${px(19)}/${px(36)} var(--font-primary),sans-serif;text-align:center}
   .story-bub h3{margin:0 0 4px;font-size:${px(19)};color:var(--text) !important;font-weight:800}
@@ -152,11 +153,22 @@ export function createOverlay({ scale = 1, follow = true, doc = (typeof document
     dockRoom();
   };
   const slideEffects = () => { if (railEl) { savedRail = railOptions; dockRestore(); railEl.remove(); railEl = null; } if (proofEl) { proofEl.remove(); proofEl = null; } };
+  const previousBubble = (fallback) => {
+    const b = doc.querySelector('.story-bub');
+    return (b && !els.includes(b)) ? b.getBoundingClientRect() : (fallback || { height: 0 });
+  };
+  let fixedRoom = null;
+  const restoreFixedRoom = () => {
+    if (!fixedRoom) return;
+    fixedRoom.styles.forEach(({ element, saved }) => saved.forEach((value, name) => restore(element.style, name, value)));
+    fixedRoom = null;
+  };
   const wipe = () => { unzoom(); while (els.length) els.pop().remove(); };
+  const clearFixedRoom = () => { restoreFixedRoom(); wipe(); };
   let lastCap = null; let raf = null;
   let tick = null; let lastKey = null;
   const stopTick = () => { if (tick !== null) { clearInterval(tick); tick = null; } };
-  const clear = () => { lastCap = null; stopTick(); wipe(); if (raf !== null) { (view.cancelAnimationFrame || view.clearTimeout)(raf); raf = null; } };   // an explicit clear also stops the bubble following scrolls
+  const clear = () => { lastCap = null; stopTick(); clearFixedRoom(); if (raf !== null) { (view.cancelAnimationFrame || view.clearTimeout)(raf); raf = null; } };   // an explicit clear also stops the bubble following scrolls
   const el = (tag, cls, text) => { const e = doc.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
   const restorePadding = () => {
     const r = root(); ['top', 'right', 'bottom', 'left'].forEach((side) => restore(r.style, `padding-${side}`, railPad.sides[side])); restore(r.style, 'padding', railPad.padding);
@@ -212,7 +224,7 @@ export function createOverlay({ scale = 1, follow = true, doc = (typeof document
   }
 
   function slide(o) {
-    lastCap = null; ensure(); wipe(); slideEffects();
+    lastCap = null; ensure(); clearFixedRoom(); slideEffects();
     const card = el('div', 'card');
     const cols = o.style === 'receipt' ? receipt(o) : o.style === 'compare' ? compare(o) : el('div', 'cols');
     const col = (cls, c) => { const d = el('div', `col ${cls}`); d.append(el('h2', '', c.heading)); const ul = el('ul'); c.lines.forEach((l) => ul.append(el('li', '', l))); d.append(ul); return d; };
@@ -282,9 +294,10 @@ export function createOverlay({ scale = 1, follow = true, doc = (typeof document
 
   // The highlight and the bubble are measured when drawn; they are measured again when the page scrolls or the window is resized.
   // `follow: false` (the recorded video) draws a caption ONCE and leaves it exactly there: no re-measuring on scroll or resize, no watching the bar. Live Story follows.
-  const reflow = () => { if (!follow || raf !== null) return; raf = (view.requestAnimationFrame || ((f) => view.setTimeout(f, 16)))(() => { raf = null; measureEffects(); watchHeader(); if (lastCap) draw(lastCap, false); }); };
-  const listen = () => { if (!follow) return; view.addEventListener('resize', reflow); view.addEventListener('scroll', reflow, true); };
-  const unlisten = () => { view.removeEventListener('resize', reflow); view.removeEventListener('scroll', reflow, true); };
+  const reflow = (scroll = false) => { if (!follow || raf !== null) return; raf = (view.requestAnimationFrame || ((f) => view.setTimeout(f, 16)))(() => { raf = null; measureEffects(); watchHeader(); if (lastCap) draw(lastCap, scroll && (view.innerWidth || 1200) < 600); }); };
+  const scrolled = (e) => { if (e.target?.classList?.contains('story-bub-action')) return; reflow(); };
+  const listen = () => { if (!follow) return; view.addEventListener('resize', reflow); view.addEventListener('scroll', scrolled, true); };
+  const unlisten = () => { view.removeEventListener('resize', reflow); view.removeEventListener('scroll', scrolled, true); };
 
   // The bar changes size as its message changes, and may not be mounted yet when the first bubble is drawn: watch it, and draw once more on the next frame.
   let ro = null; let watched = null;
@@ -325,7 +338,15 @@ export function createOverlay({ scale = 1, follow = true, doc = (typeof document
   // would leave the red box where the target WAS. While a caption is up, look at the target's box a few times a second and redraw when it changed.
   const boxKey = (o) => { const t = resolve(o.target); if (!t) return ''; const r = t.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round).join(','); };
   const startTick = () => { if (!follow || tick !== null) return; tick = view.setInterval(() => { if (!lastCap) return stopTick(); if (boxKey(lastCap) !== lastKey) draw(lastCap, false); }, 120); };
-  function cap(o) { lastCap = o; listen(); if (savedRail && !railEl) rail(savedRail); if (proofOptions && !proofEl) proof(proofOptions); measureEffects(); watchHeader(); draw(o, true); reflow(); startTick(); }
+  function cap(o) {
+    lastCap = o; listen();
+    if (savedRail && !railEl) rail(savedRail);
+    if (proofOptions && !proofEl) proof(proofOptions);
+    measureEffects(); watchHeader(); draw(o, true);
+    // The bar may mount or grow on the same React commit as this caption. On a
+    // phone, its queued redraw must also scroll once that new geometry exists.
+    reflow(true); startTick();
+  }
 
   function zoomTo(t, o, vw, vh, vt = 0) {
     const b = doc.body; if (!b) return;
@@ -340,22 +361,103 @@ export function createOverlay({ scale = 1, follow = true, doc = (typeof document
     if (dx || dy) b.style.transform = `translate(${dx}px, ${dy}px) scale(${k})`;
   }
 
+  function phoneScrollRoom(anchor, scroll, center = false, tr0 = null, caption = null) {
+    if (!follow || !scroll || !anchor) return;
+    const vw = view.innerWidth || 1200;
+    if (vw >= 600) return;
+    const bar = doc.querySelector('.story-bar');
+    const barBox = bar?.getBoundingClientRect();
+    const railBox = railEl?.getBoundingClientRect();
+    const fullVh = view.innerHeight || 800;
+    const floor = Math.min(barBox?.height ? barBox.top : fullVh, railBox?.height ? railBox.top : fullVh);
+    // documentElement's rail padding does not constrain a fixed Story bar's
+    // actual content box in all embedded pages, so correction measures below.
+    const vt = proofEl ? Math.max(0, proofEl.getBoundingClientRect().bottom) : 0;
+    const r = anchor.getBoundingClientRect();
+    const hit = (a, c) => !!c?.width && a.left < c.left + c.width && a.right > c.left && a.top < c.top + c.height && a.bottom > c.top;
+    if (r.width && r.bottom + 29 > floor) {
+      // A control in a fixed bottom sheet cannot move with the document. Give
+      // its auto-height panel temporary room below, then use the same scroll
+      // path. wipe() restores these exact inline values (including priorities).
+      let parent = anchor.parentElement; let fixedParent = null; let scroller = null;
+      while (parent && parent !== doc.body) {
+        if (!scroller && computedValue(parent, 'overflow-y') === 'auto') scroller = parent;
+        if (computedValue(parent, 'position') === 'fixed') { fixedParent = parent; break; }
+        parent = parent.parentElement;
+      }
+      if (fixedParent && hit(r, barBox) && scroller) {
+        const shift = Math.ceil(r.bottom + 29 - floor);
+        const existing = fixedRoom?.target === anchor;
+        const records = existing ? fixedRoom : { target: anchor, room: 0, styles: [{ element: fixedParent, saved: new Map([['transform', inlineValue(fixedParent.style, 'transform')]]) }] };
+        fixedRoom = records;
+        records.room += shift;
+        // Bottom-anchored sheets do not move when their height changes. A
+        // temporary offset retains their dialog semantics and scroll behavior.
+        const original = records.styles[0].saved.get('transform').value;
+        fixedParent.style.transform = `translateY(${-records.room}px) ${original}`;
+      }
+    }
+    const st = anchor.style; const pt = st.scrollMarginTop; const pb = st.scrollMarginBottom;
+    const tr = anchor.getBoundingClientRect();
+    const H = previousBubble(caption).height;
+    const captionFloor = center ? floor : Math.max(vt + 24 + tr.height, floor - (caption ? H : 0) - 26);
+    const fullTarget = center || (tr0 && tr0.top >= vt && tr0.bottom <= captionFloor && tr.top >= vt && tr.bottom + 29 <= captionFloor);
+    if (vt) st.scrollMarginTop = `${Math.ceil(vt)}px`;
+    if (barBox || railBox) st.scrollMarginBottom = `${Math.ceil(fullVh - captionFloor) + 29}px`;
+    anchor.scrollIntoView({ block: fullTarget ? 'center' : 'end', inline: 'nearest', behavior: 'instant' });
+    const after = anchor.getBoundingClientRect();
+    const finalBar = doc.querySelector('.story-bar')?.getBoundingClientRect() || barBox;
+    if (!fixedRoom && finalBar?.width && after.bottom + 5 > finalBar.top && after.top < finalBar.bottom && after.left < finalBar.right && after.right > finalBar.left) {
+      const dy = Math.ceil(after.bottom + 9 - finalBar.top);
+      const before = view.scrollY;
+      view.scrollBy({ top: dy, left: 0, behavior: 'instant' });
+      if (dy > 0 && view.scrollY === before) (view.scrollingElement || root()).scrollTop = before + dy;
+    }
+    st.scrollMarginTop = pt; st.scrollMarginBottom = pb;
+    // Document-room changes are transient. Fixed-sheet room persists while its
+    // caption is showing and is restored at the next target or on teardown.
+  }
+
   function draw(o, scroll) {
+    const sameFixedTarget = fixedRoom && scroll === false && (resolve(o.actionTarget) || resolve(o.target)) === fixedRoom.target;
+    if (!sameFixedTarget) restoreFixedRoom();
+    // A geometry redraw can replace a focused reading card. Preserve its reading
+    // position as well as focus; its own scroll events do not trigger this redraw.
+    const activeReading = doc.activeElement?.classList?.contains('story-bub-action') ? doc.activeElement : null;
+    const readingFocus = !!activeReading;
+    const readingTop = activeReading?.scrollTop || 0;
     ensure(); wipe();
     const vw = view.innerWidth || 1200; const vh = (view.innerHeight || 800) - (railEl ? railEl.getBoundingClientRect().height : 0); let W = Math.round(470 * S); const vt = proofEl ? Math.max(0, proofEl.getBoundingClientRect().bottom) : 0;   // the proof strip's bottom is the top edge; the chapter rail is the bottom edge
     const GAP = 26; const M = 12;
     const t = resolve(o.target); lastKey = boxKey(o);
-    if (scroll && t && t.scrollIntoView) {   // instant: a smooth scroll would be measured half way; the proof strip (top) and the chapter rail (bottom) are not part of the room the target may scroll into
-      const st = t.style; const pt = st.scrollMarginTop; const pb = st.scrollMarginBottom;
-      if (vt) st.scrollMarginTop = `${vt}px`; if (railEl) st.scrollMarginBottom = `${railEl.getBoundingClientRect().height}px`;
-      t.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' }); st.scrollMarginTop = pt; st.scrollMarginBottom = pb;
+    const tr0 = t ? t.getBoundingClientRect() : null;
+    const tallBelow = follow && tr0 && o.prefer === 'below' && tr0.bottom - tr0.top > vh - vt - 240 && vw < 600;
+    // An exact press target wins. A tall phone card with no press target anchors
+    // to its first enabled control rather than a viewport-clamped card edge.
+    const shortPhone = follow && vw < 600;
+    const oversized = tr0 && tr0.bottom - tr0.top > vh - vt - 240;
+    const action = resolve(o.actionTarget);
+    const anchor = action || (shortPhone && oversized ? t.querySelector('button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),a[href]') || t : t);
+    if (scroll && anchor && anchor.scrollIntoView) {
+      phoneScrollRoom(anchor, true, tallBelow && !action, tr0);
+      if (!shortPhone) anchor.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+    }
+    // A non-action fixed sheet remains app-owned content: do not move the
+    // entire sheet, or hide a header, to force a caption fit.
+    if (shortPhone && scroll === false && anchor && action === anchor) {
+      const roomBar = doc.querySelector('.story-bar')?.getBoundingClientRect();
+      const roomRail = railEl?.getBoundingClientRect();
+      const roomFloor = Math.min(roomBar?.height ? roomBar.top : view.innerHeight, roomRail?.height ? roomRail.top : view.innerHeight);
+      const box = anchor.getBoundingClientRect();
+      const captionClear = previousBubble(null).bottom + 26;
+      if (box.width && box.height && (box.bottom + 29 > roomFloor || box.top < captionClear)) phoneScrollRoom(anchor, true, tallBelow && !action, tr0, previousBubble(null));
     }
     if (o.spot && t && !follow) zoomTo(t, o, vw, vh, vt);
-    const r0 = t ? t.getBoundingClientRect() : null;
-    // Clamp the highlight to the viewport: a target wider or taller than the screen (a floating panel dragged
-    // partly off-screen, a modal that hangs over an edge) drew a red box cut off by the screen, which reads
-    // as "the box is too small / off". What stays visible is exactly what is on screen.
-    const r = r0 ? { left: Math.max(r0.left, 0), top: Math.min(Math.max(r0.top, vt), vh), right: Math.min(r0.right, view.innerWidth || 1200), bottom: Math.min(r0.bottom, vh) } : null;
+    const r0 = anchor ? anchor.getBoundingClientRect() : null;
+    // Clamp the highlight to the viewport. A wholly clipped target has no
+    // rectangle: a zero-sized ring must never become the placement anchor.
+    const clipped = r0 ? { left: Math.max(r0.left, 0), top: Math.min(Math.max(r0.top, vt), vh), right: Math.min(r0.right, view.innerWidth || 1200), bottom: Math.min(r0.bottom, vh) } : null;
+    const r = clipped && clipped.right > clipped.left && clipped.bottom > clipped.top ? clipped : null;
     if (r) {
       const h = el('div', o.spot ? 'story-hl spot' : 'story-hl'); h.style.cssText = `left:${r.left - 5}px;top:${r.top - 5}px;width:${r.right - r.left + 10}px;height:${r.bottom - r.top + 10}px`;
       root().appendChild(h); els.push(h);
@@ -370,7 +472,36 @@ export function createOverlay({ scale = 1, follow = true, doc = (typeof document
       b.append(bs);
     }
     b.style.visibility = 'hidden'; root().appendChild(b); els.push(b);
-    const br = b.getBoundingClientRect(); const H = br.height; if (br.width) W = br.width;   // measured: on a narrow screen the bubble is narrower than 470
+    let br = b.getBoundingClientRect();
+    // The phone prompt is an instruction beside a control. If its full
+    // reading card cannot coexist with that control and the bar, keep every
+    // word in a keyboard-focusable scroll area rather than covering the only
+    // enabled press target. Desktop/video and informational panels are intact.
+    const actionBefore = r0 || action?.getBoundingClientRect();
+    const actionBar = doc.querySelector('.story-bar')?.getBoundingClientRect();
+    /* Geometry is measured, not assumed, on every redraw. */
+    if (shortPhone && action && actionBefore && actionBar?.width) {
+      const available = Math.min(br.height, actionBefore.top - vt - GAP, actionBar.top - vt - M * 2);
+      if (available >= 100 && available < br.height) {
+        b.classList.add('story-bub-action');
+        b.tabIndex = 0;
+        b.setAttribute('role', 'region');
+        b.setAttribute('aria-label', `${o.title}. Scroll for the complete instruction.`);
+        b.style.maxHeight = `${Math.floor(available)}px`;
+        b.style.overflowY = 'auto';
+        b.style.overscrollBehavior = 'contain';
+        b.addEventListener('keydown', (e) => {
+          if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+          const page = Math.max(40, b.clientHeight - 20);
+          const moves = { ArrowDown: 40, ArrowUp: -40, PageDown: page, PageUp: -page };
+          if (!(e.key in moves) && !['Home', 'End'].includes(e.key)) return;
+          e.preventDefault();
+          b.scrollTop = e.key === 'Home' ? 0 : e.key === 'End' ? b.scrollHeight : Math.max(0, b.scrollTop + moves[e.key]);
+        });
+        br = b.getBoundingClientRect();
+      }
+    }
+    const H = br.height; if (br.width) W = br.width;   // measured: on a narrow screen the bubble is narrower than 470
     let left; let top; let side = null;
     if (o.place === 'bl') { left = M + 8; top = vh - H - 24; }
     else if (!r) { left = (vw - W) / 2; top = vh - H - 40; }
@@ -391,18 +522,36 @@ export function createOverlay({ scale = 1, follow = true, doc = (typeof document
     if (bar) watch(bar);
     const hit = (a, c) => !!a && !!c && a.left < c.right && a.right > c.left && a.top < c.bottom && a.bottom > c.top;
     const box = (l, t2) => ({ left: l, top: t2, right: l + W, bottom: t2 + H });
-    const ring = r ? { left: r.left - 5, top: r.top - 5, right: r.right + 5, bottom: r.bottom + 5 } : null;    if (bb && bb.width && hit(box(left, top), bb)) {
-      const tries = [[left, bb.top - 8 - H], [bb.left - 8 - W, top], [bb.left - 8 - W, bb.top - 8 - H], [left, bb.bottom + 8], [bb.right + 8, top], [left, M], [M, top]];   // above, beside, below and the far side of the bar, then the screen's edges
-      const clearsBar = (c) => c[0] >= M && c[1] >= M && c[0] + W <= vw - M && c[1] + H <= vh - M && !hit(box(c[0], c[1]), bb);
-      const pick = tries.find((c) => clearsBar(c) && !hit(box(c[0], c[1]), ring)) || tries.find(clearsBar);
+    const ring = r ? { left: r.left - 5, top: r.top - 5, right: r.right + 5, bottom: r.bottom + 5 } : null;
+    // Prefer the original desktop/video placement. Only a phone, or an existing
+    // bar collision, searches a finite set of fully visible alternatives.
+    if (shortPhone || (bb && bb.width && hit(box(left, top), bb))) {
+      const clearsBar = (c) => c[0] >= M && c[1] >= M + vt && c[0] + W <= vw - M && c[1] + H <= vh - M && (!bb?.width || !hit(box(c[0], c[1]), bb));
+      const choices = [[left, top]];
+      if (bb?.width) choices.push([left, bb.top - 8 - H], [bb.left - 8 - W, top], [bb.left - 8 - W, bb.top - 8 - H], [left, bb.bottom + 8], [bb.right + 8, top]);
+      if (r) choices.push([r.left - GAP - W, top], [r.right + GAP, top], [left, r.top - GAP - H], [left, r.bottom + GAP]);
+      choices.push([left, M + vt], [M, top]);
+      // The standalone control/card cases above have a fully clear position. A
+      // phone panel too tall to coexist with its caption still needs an owner
+      // design; do not hide that residual collision under a new generic anchor.
+      const fits = choices.filter(clearsBar);
+      const pick = fits.find((c) => !hit(box(c[0], c[1]), ring));
+      // With no fully clear place, use the nearest visible place with the least
+      // target intersection. Desktop's historical "nothing better exists" path is unchanged.
       if (pick) { left = pick[0]; top = pick[1]; }
+      else if (shortPhone && fits.length) {
+        const overlap = (a, b) => b ? Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top)) : 0;
+        const best = fits.reduce((a, c) => overlap(box(a[0], a[1]), ring) <= overlap(box(c[0], c[1]), ring) ? a : c);
+        left = best[0]; top = best[1];
+      }
     }
-    if (r && o.place !== 'bl') {
+    if (r && r.width > 0 && r.height > 0 && o.place !== 'bl') {
       const fin = box(left, top);
       side = fin.left >= r.right ? 'right' : fin.right <= r.left ? 'left' : fin.top >= r.bottom ? 'below' : fin.bottom <= r.top ? 'above' : null;
     }
     b.style.left = `${left}px`; b.style.top = `${top}px`; b.style.visibility = 'visible';
-    if (r && side && o.place !== 'bl') {
+    if (readingFocus && b.classList.contains('story-bub-action')) { b.focus({ preventScroll: true }); b.scrollTop = Math.min(readingTop, Math.max(0, b.scrollHeight - b.clientHeight)); }
+    if (r && r.width > 0 && r.height > 0 && side && o.place !== 'bl') {
       const tail = el('div', 'story-tail');
       const cx = Math.max(left + 26, Math.min(left + W - 26, (r.left + r.right) / 2)); const cy = Math.max(top + 26, Math.min(top + H - 26, (r.top + r.bottom) / 2));
       if (side === 'right') { tail.style.left = '-13px'; tail.style.top = `${cy - top - 11}px`; tail.style.borderRight = 'none'; tail.style.borderTop = 'none'; }
@@ -418,6 +567,6 @@ export function createOverlay({ scale = 1, follow = true, doc = (typeof document
     const c = doc.querySelector('.story-slide .card');
     if (c && c.scrollHeight > c.clientHeight + 4 && c.scrollTo) c.scrollTo({ top: c.scrollHeight - c.clientHeight, behavior: 'smooth' });
   };
-  const destroy = () => { unlisten(); stopTick(); if (ro) { ro.disconnect(); ro = null; watched = null; } if (headerObserver) { headerObserver.disconnect(); headerObserver = null; } clear(); rail(null); proof(null); const st = doc.getElementById('story-style'); if (st) st.remove(); };
+  const destroy = () => { unlisten(); stopTick(); if (ro) { ro.disconnect(); ro = null; watched = null; } if (headerObserver) { headerObserver.disconnect(); headerObserver = null; } clear(); restoreFixedRoom(); rail(null); proof(null); const st = doc.getElementById('story-style'); if (st) st.remove(); };
   return { cap, slide, clear, rail, proof, scrollSlide, destroy };
 }
