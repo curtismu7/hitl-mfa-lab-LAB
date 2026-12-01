@@ -190,7 +190,9 @@ def main():
         ctx.add_init_script(overlay_script())
         page = ctx.pages[0] if ctx.pages else ctx.new_page()
         page.goto(APP + "/"); page.wait_for_selector("[data-testid=mode-badge]")
-        page.select_option("#theme-select", THEME) if page.locator("#theme-select").count() else None
+        theme = page.locator(f"[data-testid=top-theme-{THEME}]")
+        if theme.count():
+            page.click("[data-testid=view-menu]"); theme.click()
         if not HEADLESS:
             subprocess.run(["osascript", "-e", 'tell application "System Events" to set frontmost of (first process whose name is "Google Chrome for Testing") to true'], capture_output=True)
         page.bring_to_front(); page.wait_for_timeout(1500)

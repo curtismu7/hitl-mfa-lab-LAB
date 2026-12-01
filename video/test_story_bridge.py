@@ -69,6 +69,13 @@ class Payload(unittest.TestCase):
             p = story_bridge.slide_payload({**self.CFG, "image": "shot.jpg", "wide": True}, d)
         self.assertTrue(p["image"].startswith("data:image/jpeg;base64,")); self.assertTrue(p["wide"])
 
+class TakeShell(unittest.TestCase):
+    def test_the_take_sets_the_theme_through_the_final_ui_view_controls(self):
+        source = (Path(__file__).resolve().parent / "take.py").read_text()
+        self.assertIn('page.locator(f"[data-testid=top-theme-{THEME}]")', source)
+        self.assertNotIn('#theme-select', source)
+
+
 class Wording(unittest.TestCase):
     STORY = {
         "opening": {"header": "H", "title": "O", "lead": "l", "verdict": "v", "colA": {"heading": "a", "lines": ["x"]}, "colB": {"heading": "b", "lines": ["y"]}, "image": None, "wide": False},

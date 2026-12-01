@@ -15,9 +15,17 @@ test('the committed content-pack.json is exactly what the builder makes (no drif
   assert.deepEqual(committed, buildPack());
 });
 
+test('the registry agrees with the shelf and the optional owner-run Real mode', () => {
+  const shelf = JSON.parse(fs.readFileSync(new URL('docs/shelf-entry.json', root), 'utf8')).demos[0];
+  assert.equal(buildPack().demo.catalog, shelf.notes.match(/Catalog id (D\d+)/)[1]);
+  assert.equal(shelf.id, buildPack().id);
+  assert.ok(!buildPack().demo.tags.includes('mock-only'));
+});
+
+
 test('every scenario has a story and a try-it card that opens it', () => {
   const pack = buildPack();
-  assert.equal(pack.stories.length, 8);
+  assert.equal(pack.stories.length, 9);
   for (const s of pack.stories) {
     const card = pack.cards.find((c) => c.story === s.id);
     assert.ok(card, s.id);

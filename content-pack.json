@@ -6,7 +6,7 @@
   "demo": {
     "id": "hitl-mfa-lab",
     "name": "HITL MFA Lab",
-    "catalog": "D999",
+    "catalog": "D119",
     "baseUrl": "http://localhost:7680",
     "doctor": "/api/health",
     "tags": [
@@ -15,7 +15,8 @@
       "ciba",
       "authorize",
       "policy",
-      "mock-only"
+      "mock",
+      "owner-real"
     ]
   },
   "glossary": [

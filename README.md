@@ -20,7 +20,19 @@ Scaffold copied from mcp-gateway-lab-LAB (fork rule 4 attribution); every surfac
 - `./scripts/run.sh` — host-run on port 7680 (Node >= 26), opens the browser.
 - Docker: `HOST_PORT=7680 docker compose up --build -d` (published on 127.0.0.1 only).
 - Through the shared lab-proxy: `https://local.ping-devops.com:8443/hitl-mfa-lab/` (never a raw loopback URL).
-- Tests: `npm ci && npm test` — 166 server + 258 web + 32 packaging and pin tests.
+## The converted UI
+
+Four sections — **Agent run**, **Transfer gate**, **Diagram** and **Talk track** — sit under the compact shell. The View control persists theme and text size; the compact Menu on a narrow screen also carries the business-pack picker. The opening airline cast still has four packs (`airlines`, `retail`, `health`, `finance`). Story mode starts on Agent run; the original gate remains available as a numbered walk.
+
+- **Agent run:** the agent's tool call, the human beats, and six synchronized evidence views. Flow is the default; Topology, Steps, Context, Tokens and Run record are also selectable. Details open in one drawer. Decisions, the standard JSON export and the lab's rich export/import round trip are opt-in.
+- **Transfer gate:** choose any of nine uses, change the amount bands, make the agent call, point to the mock HITL Requests, approve the PingID beat and inspect the receipt, trace and run record. The gate's visual flow links to the same run evidence.
+- **Diagram:** the whole flow with Next/Previous/Draw/Stop, draggable boxes, box detail and a copyable `?box=` link. Reset clears steps and positions together.
+- **Talk track:** the presenter lessons and all nine scenario notes, generated from the same story data as `docs/talk-track.md`.
+
+## Verification and attribution
+
+- Tests: `npm ci && npm test` (server, browser DOM and packaging/pin suites).
+- Conversion evidence, verified browser routes, retained shared-component pins and deferred shared-lane naming are in `docs/FINAL-UI-CONVERSION.md`.
 
 ## Run from a clone
 
@@ -85,6 +97,8 @@ Time is when the lab recorded the decision (Mock) or received the reply (Real): 
 Every value is cut to safe characters and masked like the row, the words the family's matchers read as a decision are cut out of a typed name, and no token, key or code is ever in it. It streams nowhere today: the family log collector (`shared/ping-log-collector/vector.yaml`) does not list this lab's container. If it did, the SIEM `@timestamp` would be Docker's wall-clock time for each line. This lab reads no product logs, so it vendors only the shared core (no readers file), sets no `RUN_OBS_*` variable and never mounts the Docker socket. Not logged today: PingOne Authorize has no container log (the amount-band gate here is a mock), the Privilege gateway's own policy and approval events are not read (the hosted gateway's events live in the Privilege SIEM index and the console Activity Logs), gateway refusal and block line shapes are unconfirmed, and the PingOne audit reader does not exist.
 
 ## Scenarios
+
+In addition to **ALLOW: $120 refund needs no human beat**, which requires no approval, and **PUSH: $150 approved with a PingID push on the phone** (the in-page mock phone), the other seven are:
 
 1. **HITL: $300 needs human consent** — the agent pauses, a consent modal is surfaced, and only an explicit human approval (a single-use receipt) lets it proceed (UC8).
 2. **MFA: $600 steps up to device MFA** — step-up outranks the consent gate; the demo OTP is 123123, a labelled demo bypass (UC7).
