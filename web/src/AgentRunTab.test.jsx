@@ -248,6 +248,24 @@ describe("Approve really clears the beat and the retry joins the same run (SEQ-3
     expect(screen.getByTestId("approval-approve")).toBeTruthy();
   });
 
+  it.each([
+    ["an HTTP failure", { ok: false, status: 500, body: {} }],
+    ["a network failure", null],
+  ])("Decline with %s stays pending and never claims the action was declined", async (_label, answer) => {
+    runTool.mockResolvedValueOnce(blocked("mcp_hitl_required", { challengeId: "c1", amount: 300 }));
+    if (answer) respondConsent.mockResolvedValue(answer);
+    else respondConsent.mockRejectedValue(new Error("offline"));
+    mount(SC.consent);
+    run();
+    await waitFor(() => expect(screen.getByTestId("approval")).toBeTruthy());
+    fireEvent.click(screen.getByTestId("approval-decline"));
+    await waitFor(() => expect(document.body.textContent).toMatch(/did not go through/));
+    expect(runTool).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("approval-decline")).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/The action was declined/);
+    expect(document.body.textContent).not.toMatch(/declined; nothing ran/);
+  });
+
   it("Decline tells the gate it was refused, runs nothing, and the Run button works again", async () => {
     runTool.mockResolvedValueOnce(blocked("mcp_hitl_required", { challengeId: "c1", amount: 300 }));
     respondConsent.mockResolvedValue({ ok: true, status: 200, body: {} });
@@ -286,6 +304,61 @@ describe("REPLAY and BOUND on the Agent run tab (SEQ-10)", () => {
     expect(runTool.mock.calls[2][1]).toBeUndefined(); // a fresh call, not a retry that joins the run
     await waitFor(() => expect(document.body.textContent).toMatch(/spent|already used|used once/i));
     expect(respondConsent).toHaveBeenCalledTimes(1); // the replay is not approved for the viewer
+  });
+});
+
+describe("Reset invalidates every async continuation", () => {
+  const deferred = () => { let resolve; const promise = new Promise((r) => { resolve = r; }); return { promise, resolve }; };
+  const reset = (view) => view.rerender(<AgentRunTab story={storyOf(SC.consent)} mode="mock" resetSignal={1} />);
+
+  it("a held approval answered after Reset adds no turn, approval or retry", async () => {
+    runTool.mockResolvedValueOnce(blocked("mcp_hitl_required", { challengeId: "c1", amount: 300 }));
+    const answer = deferred();
+    respondConsent.mockReturnValue(answer.promise);
+    const view = mount(SC.consent);
+    run();
+    await waitFor(() => expect(screen.getByTestId("approval")).toBeTruthy());
+    approve();
+    reset(view);
+    await act(async () => { answer.resolve({ ok: true, status: 200, body: {} }); await answer.promise; });
+    expect(runTool).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId("approval")).toBeNull();
+    expect(screen.getByTestId("agent-column").textContent).not.toMatch(/approver approved/);
+  });
+
+  it("an old response cannot overwrite a newer run after Reset", async () => {
+    const old = deferred();
+    runTool.mockReturnValueOnce(old.promise).mockResolvedValueOnce({ ok: true, status: 200, body: { decision: "DENY", reason: "new run", demoHops: [hop(9, "policy-check", "deny")] } });
+    const view = mount(SC.consent);
+    run();
+    await waitFor(() => expect(runTool).toHaveBeenCalledTimes(1));
+    reset(view);
+    run();
+    await waitFor(() => expect(screen.getByTestId("evidence-count").textContent).toMatch(/1 of 1 hops/));
+    await act(async () => { old.resolve(blocked("mcp_hitl_required", { challengeId: "old", amount: 300 })); await old.promise; });
+    expect(screen.getByTestId("evidence-count").textContent).toMatch(/1 of 1 hops/);
+    expect(screen.getByTestId("verdict-banner").textContent).toMatch(/new run/);
+    expect(screen.queryByTestId("approval")).toBeNull();
+    expect(screen.getByTestId("turns").textContent).not.toMatch(/gateway held/);
+  });
+
+  it("an automatic replay response after Reset cannot add its turn or hops", async () => {
+    const replay = deferred();
+    runTool
+      .mockResolvedValueOnce(blocked("mcp_hitl_required", { challengeId: "c1", amount: 300 }))
+      .mockResolvedValueOnce({ ...permitted, body: { ...permitted.body, amount: 300 } })
+      .mockReturnValueOnce(replay.promise);
+    respondConsent.mockResolvedValue({ ok: true, status: 200, body: {} });
+    const view = mount(SC.replay);
+    run();
+    await waitFor(() => expect(screen.getByTestId("approval")).toBeTruthy());
+    approve();
+    await waitFor(() => expect(runTool).toHaveBeenCalledTimes(3));
+    reset(view);
+    await act(async () => { replay.resolve(blocked("mcp_hitl_required", { challengeId: "old-replay", amount: 300 })); await replay.promise; });
+    expect(screen.queryByTestId("approval")).toBeNull();
+    expect(screen.getByTestId("agent-column").textContent).not.toMatch(/receipt already used/);
+    expect(screen.getByTestId("evidence-count").textContent).toMatch(/nothing run yet/);
   });
 });
 

@@ -44,6 +44,26 @@ describe("waitForRun resolves only after the page has drawn the run (STORY-2)", 
     host.dispose();
   });
 
+  it("an approval response faster than 400ms cannot finish before a slow retry starts (review reproduction)", async () => {
+    vi.useFakeTimers();
+    const host = createHost({ settleMs: 400 });
+    const m = host.mark();
+    let done = null;
+    host.waitForRun(m, 60000).then((r) => { done = r; });
+    const { workspaceFetch } = await import("./workspace.js");
+    window.fetch = vi.fn()
+      .mockResolvedValueOnce({ ok: true, status: 200 }) // decision response: retry has not begun
+      .mockImplementationOnce(() => new Promise(() => {})); // slow retry response
+    workspaceFetch("/api/consent/respond", { method: "POST", body: "{}" });
+    await vi.advanceTimersByTimeAsync(100);
+    workspaceFetch("/api/transfer", { method: "POST", body: "{}", headers: { "X-Hmlab-Retry": "1" } }); // invoked but still unanswered at the old 400ms cutoff
+    await vi.advanceTimersByTimeAsync(350);
+    expect(done).toBeNull();
+    expect(host.runInFlight()).toBe(true);
+    expect(done).toBeNull();
+    host.dispose();
+  });
+
   it("a failed run or a Reset still resolves at once, with its reason", async () => {
     vi.useFakeTimers();
     const host = createHost({ settleMs: 400 });
@@ -57,6 +77,26 @@ describe("waitForRun resolves only after the page has drawn the run (STORY-2)", 
 });
 
 describe("one viewer action announces one run (STORY-2)", () => {
+  it("start fires on invocation and end fires exactly once for success or rejection", async () => {
+    const { workspaceFetch } = await import("./workspace.js");
+    for (const reject of [false, true]) {
+      const events = [];
+      const host = createHost({ settleMs: 0 });
+      host.onRun(() => events.push(`${host.runInFlight() ? "busy" : "idle"}:${host.mark().ends}`));
+      window.fetch = vi.fn(() => (reject ? Promise.reject(new Error("offline")) : Promise.resolve({ ok: true, status: 200 })));
+      const pending = workspaceFetch("/api/transfer", { method: "POST", body: "{}" });
+      expect(host.mark()).toMatchObject({ starts: 1, ends: 0 });
+      await pending.catch(() => {});
+      await Promise.resolve();
+      expect(host.mark()).toMatchObject({ starts: 1, ends: 1 });
+      expect(host.runInFlight()).toBe(false);
+      await Promise.resolve();
+      expect(host.mark().ends).toBe(1);
+      host.dispose();
+    }
+  });
+
+
   it("the scenario's setup write (POST /api/policy) is a step for the run record but not a run", async () => {
     const { setPolicy } = await import("./api.js");
     const events = [];

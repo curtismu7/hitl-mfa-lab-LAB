@@ -17,16 +17,23 @@ export function workspaceId() {
 // and a caller that knows better passes announce: false and calls announceStep itself (the real call's automatic retry: a still-held answer adds nothing).
 export const announceStep = () => { try { window.dispatchEvent(new Event("hmlab-step")); } catch { /* no window */ } };
 // Story mode (shared/story/README.md): every write is also a run the Story engine can wait for. ok is false only when the request itself failed.
+// Start is announced at invocation, never at fulfillment: an approver's quick response must not settle Story before its slow retry starts.
 export const announceRun = (ok) => {
   try { window.dispatchEvent(new Event("hmlab:run-start")); } catch { /* no window */ }
-  return (r) => { try { window.dispatchEvent(new CustomEvent("hmlab:run-end", { detail: { ok: ok(r) } })); } catch { /* no window */ } return r; };
+  let ended = false;
+  return (r) => {
+    if (!ended) { ended = true; try { window.dispatchEvent(new CustomEvent("hmlab:run-end", { detail: { ok: ok(r) } })); } catch { /* no window */ } }
+    return r;
+  };
 };
 export const workspaceFetch = (url, { announce = true, ...opts } = {}) => {
+  const isRun = announce && opts.method && opts.method !== "GET";
+  // A 4xx answer is DATA (a hold, a deny, a beat): the run ended and the story shows what the page shows. Only a request that never completed is a failed run.
+  const end = isRun ? announceRun(() => true) : null;
   const p = fetch(url, { ...opts, headers: { "content-type": "application/json", ...(opts.headers || {}), "x-workspace": workspaceId() } });
-  if (announce && opts.method && opts.method !== "GET") {
+  if (isRun) {
     p.then(announceStep, announceStep);
-    // A 4xx answer here is DATA (a hold, a deny, a beat): the run ended and the story shows what the page shows. Only a request that never completed is a failed run.
-    p.then(announceRun(() => true), () => { try { window.dispatchEvent(new CustomEvent("hmlab:run-end", { detail: { ok: false } })); } catch { /* no window */ } });
+    p.then(end, (error) => { end({ ok: false }); });
   }
   return p;
 };

@@ -85,9 +85,15 @@ export default function AgentRunTab({ story, resetSignal }) {
   const [pending, setPending] = useState(null); // { kind } while a human beat is open
   const [replayDue, setReplayDue] = useState(false);
   const replayed = useRef(false);
+  // Reset (and unmount) invalidates the whole run, including promises the mock cannot abort.
+  // Every continuation checks the generation after its await before touching another run.
+  const generation = useRef(0);
+  const beginRun = () => { generation.current += 1; return generation.current; };
+  const currentRun = (token) => generation.current === token;
+  useEffect(() => () => { generation.current += 1; }, []);
   const live = useRevealedHops({ hops: run.hops, runKey: run.key });
   useEffect(() => { if (live.last) setSelected(live.last.n); }, [live.revealed, run.key]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { setRun({ hops: [], key: 0 }); setTurns([]); setPending(null); setReplayDue(false); setChosen(cases[0]); setRan(cases[0]); }, [resetSignal]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setRun({ hops: [], key: 0 }); setTurns([]); setPending(null); setReplayDue(false); setChosen(cases[0]); setRan(cases[0]); generation.current += 1; }, [resetSignal]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The reveal reaches a hold or the end: only then does the turn read its answer and the approval card appear.
   const reached = live.held || live.done;
@@ -97,6 +103,7 @@ export default function AgentRunTab({ story, resetSignal }) {
 
   const runCase = async (useCase) => {
     if (!useCase) return;
+    const token = beginRun();
     setRan(useCase);
     replayed.current = false;
     setReplayDue(false);
@@ -106,6 +113,7 @@ export default function AgentRunTab({ story, resetSignal }) {
     setSelected(null);
     setPending(null);
     const res = await runTool(callOf(useCase)).catch(() => ({ ok: false, status: 0, body: {} }));
+    if (!currentRun(token)) return;
     const body = res.body || {};
     setRun((r) => ({ hops: body.demoHops || [], key: r.key + 1, body, status: res.status }));
     finishTurn(id, you, body, res.status);
@@ -114,14 +122,18 @@ export default function AgentRunTab({ story, resetSignal }) {
 
   // The hold answers inside the turn: the human-beat endpoints clear it, then the retry joins the same run (same key): the hops already drawn stay, the new ones draw.
   const decide = async (approved) => {
+    const token = beginRun();
     setPending(null);
     const id = Date.now();
+    const action = approved ? "approval" : "decline";
     const you = approved ? "The approver approved it" : "The approver declined it";
-    setTurns((t) => [...t, { id, you }]);
     const b = run.body || {};
+    setTurns((t) => [...t, { id, you }]);
     const beat = await answerBeat(b, approved);
-    if (approved && !beat.ok) {   // the lab refused the answer (or could not be reached): say so, retry nothing, keep the box so it can be tried again
-      setTurns((t) => t.map((x) => (x.id === id ? { id, you, result: { who: "Agent", outcome: "ERROR", text: "The approval did not go through (the lab refused it or did not answer), so I did not retry the call. It is still waiting for you." } } : x)));
+    if (!currentRun(token)) return;
+    // Approve and Decline have the same contract: only an accepted answer ends the hold.
+    if (!beat.ok) {
+      setTurns((t) => t.map((x) => (x.id === id ? { id, you, result: { who: "Agent", outcome: "ERROR", text: `The ${action} did not go through (the lab refused it or did not answer), so I did not retry the call. It is still waiting for you.` } } : x)));
       setPending(pendingOf(b));
       return;
     }
@@ -131,6 +143,7 @@ export default function AgentRunTab({ story, resetSignal }) {
       return;
     }
     const res = await runTool(callOf(ran), { retry: true, approvalId: beat.approvalId }).catch(() => ({ ok: false, status: 0, body: {} }));
+    if (!currentRun(token)) return;
     const body = res.body || {};
     setRun((r) => ({ hops: body.demoHops?.length ? body.demoHops : r.hops, key: r.key, body, status: res.status }));
     finishTurn(id, you, body, res.status);
@@ -144,10 +157,12 @@ export default function AgentRunTab({ story, resetSignal }) {
     setReplayDue(false);
     replayed.current = true;
     (async () => {
+      const token = beginRun();
       const id = Date.now();
       const you = "Replay: the same call, the receipt already used";
       setTurns((t) => [...t, { id, you }]);
       const res = await runTool(callOf(ran)).catch(() => ({ ok: false, status: 0, body: {} }));
+      if (!currentRun(token)) return;
       const body = res.body || {};
       setRun((r) => ({ hops: body.demoHops || [], key: r.key + 1, body, status: res.status }));
       finishTurn(id, you, body, res.status, heldKindOf(body) ? { text: "I sent the same call again. The approval was single-use and is already spent, so the gate challenged it again." } : {});
