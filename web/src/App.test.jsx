@@ -866,6 +866,14 @@ describe("talk track and presenter mode", () => {
     await ready();
     await userEvent.click(screen.getByRole("link", { name: "Talk track" }));
     expect(screen.getByTestId("talk-track")).toHaveTextContent("Everything is simulated.");
+    expect(screen.getByRole("heading", { name: "The scenarios" })).toBeInTheDocument();
+    expect(within(screen.getByTestId("talk-scenarios")).getAllByRole("listitem")).toHaveLength(STORY.scenarios.length);
+    for (const sc of STORY.scenarios) {
+      const card = screen.getByTestId(`talk-scenario-${sc.id}`);
+      expect(within(card).getByRole("heading")).toHaveTextContent(sc.title);
+      expect(card).toHaveTextContent(sc.lesson);
+      expect(within(card).getByRole("heading").textContent.endsWith(".")).toBe(false); // the Markdown generator adds this separator
+    }
     expect(screen.getByRole("link", { name: "Talk track" })).toHaveAttribute("aria-current", "page"); // shell-nav pill marks the current section
     await userEvent.click(screen.getByRole("link", { name: "Transfer gate" }));
     await userEvent.click(screen.getByTestId("presenter")); // the toolbar button: the open modal swallows the P key
