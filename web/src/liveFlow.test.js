@@ -153,7 +153,7 @@ describe("blockedBy", () => {
 
 describe("the Privilege hold", () => {
   const approval = { status: "pending_approval", instruction_id: "ins_000001", policy_ids: ["ai-transfer-hitl:1"], reason: "r", retry_header: "X-Procyon-Approval-Id", open_for_s: 120, retry_within_s: 90 };
-  const held = { decision: "STEP_UP", error: "pending_approval", step_up_method: "privilege", tool: "create_transfer", amount: 150, approval, hops: [hop(1, "agent", "policy", "Agent attempts"), hop(2, "policy", "policy", "Gate evaluates"), hop(3, "policy", "approver", "HELD: the Privilege gateway queues a human-approval request")] };
+  const held = { decision: "STEP_UP", error: "pending_approval", step_up_method: "privilege", tool: "create_transfer", amount: 150, approval, hops: [hop(1, "agent", "policy", "Agent attempts"), hop(2, "policy", "policy", "Gate evaluates"), hop(3, "policy", "approver", "HELD: the AI Gateway queues a human-approval request")] };
   const done = { decision: "PERMIT", receipt: "ins_000001", receiptKind: "privilege", tool: "create_transfer", amount: 150, approval: { id: "ins_000001", method: "push", status: "used" }, hops: [hop(1, "agent", "policy", "a"), hop(2, "policy", "policy", "b"), hop(3, "policy", "approver", "HELD"), hop(4, "approver", "pingid", "PingID confirms the approver"), hop(5, "policy", "transfer", "Receipt presented")] };
   const NODES2 = [...NODES, "approver", "pingid"];
 
@@ -193,7 +193,7 @@ describe("the Privilege hold", () => {
     expect(c.slice(1).map((x) => `${x.id}:${x.status}:${x.state}`)).toEqual(["challenge:blocked:rejected", "pingid:blocked:not asked", "receipt:blocked:none issued", "outcome:blocked:not executed"]);
   });
   it("says it in words", () => {
-    expect(nowLine(held)).toMatch(/Privilege gateway.*HITL Requests.*PingID/);
+    expect(nowLine(held)).toMatch(/AI Gateway.*HITL Requests.*PingID/);
     expect(nowLine(done)).toMatch(/PingID confirmed/);
     expect(nowLine({ error: "approval_rejected" })).toMatch(/rejected/);
     expect(nowLine({ ...held, approval: { ...approval, rejected_approval: { id: "ins_000001", reason: "already_used" } } })).toMatch(/retry was refused \(already_used\).*fresh hold/);
@@ -208,7 +208,7 @@ describe("Real mode runs", () => {
     expect(r).toMatchObject({ real: true, decision: "STEP_UP", error: "pending_approval", evidence: "observed", approval: { instruction_id: "ins_real1" } });
     expect(beatOf(r)).toBe("privilege");
     expect(hopSteps(r).map((s) => `${s.from}>${s.to}`)).toEqual(["agent>policy", "policy>approver"]);
-    expect(nowLine(r)).toMatch(/your Privilege gateway \(observed\).*HITL Requests.*PingID/);
+    expect(nowLine(r)).toMatch(/your AI Gateway \(observed\).*HITL Requests.*PingID/);
     expect(realRun({ ...heldRes, basis: "inferred" }).evidence).toBe("inferred");
   });
   it("the retry run walks hold, PingID (inferred) and transfer, and the reel says PingID is inferred, never reported", () => {

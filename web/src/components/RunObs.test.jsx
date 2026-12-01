@@ -12,7 +12,7 @@ vi.mock("../api", () => ({ getRunObservability: vi.fn() }));
 const REAL_RECORD = {
   runId: "run-real-1", window: { from: "2026-11-22T10:00:00.000Z", to: "2026-11-22T10:00:03.000Z" }, source: "real", excerpt: true, truncated: false,
   rows: [
-    { id: "r1", at: "2026-11-22T10:00:01.000Z", atExact: "2026-11-22T10:00:01.000Z", layer: "gateway", product: "Privilege gateway reply", outcome: "info", message: "The gateway held the tools/call for human approval: HTTP 403 pending_approval. A hold, not a refusal. This is the reply the lab received, not a log line.", origin: "response" },
+    { id: "r1", at: "2026-11-22T10:00:01.000Z", atExact: "2026-11-22T10:00:01.000Z", layer: "gateway", product: "AI Gateway in PingOne Privilege reply", outcome: "info", message: "The gateway held the tools/call for human approval: HTTP 403 pending_approval. A hold, not a refusal. This is the reply the lab received, not a log line.", origin: "response" },
     { id: "n-person", at: null, layer: "person", product: "none", outcome: "info", message: "The lab never calls PingID or PingOne.", origin: "not-logged" },
   ],
   coverage: { person: "not-logged", agent: "not-logged", authorize: "not-logged", privilege: "not-logged", gateway: "response", resource: "not-logged" },

@@ -11,6 +11,7 @@ import { norm, tryNext } from "./tryNext";
 //   agent      { initials, name, actingFor }        header line "<name> acting for <actingFor>"
 //   status     "idle"|"ready"|"running"|"waiting"|"held"|"handoff"|"done"|"refused"   the tag in the header (a word, never colour alone)
 //   now        nowOf(live) from ./nowLine.js, or null  the Now line: one sentence of what the run is doing, read from the hops
+//   beat       node, usually <Beat>                  docked above Now and the composer; Send/Run wait until this approval closes
 //   starter    node, or { title, blurb }            shown until the first turn
 //   turns      array, and renderTurn(turn) => <li>  the lab's own turn (its replies, hand-off cards, notes); default: one You / AI exchange
 //              default turn fields: { id, you, who, text, outcome, working, workingNode, extra, governance }   governance = governanceOf(hops)
@@ -81,9 +82,9 @@ function DefaultTurn({ t }) {
 // same breath is blocked by the next render and cannot start a second run on top of the first.
 const busyOf = (composer, turns) => Boolean((composer && composer.running) || turns.some((t) => t && t.working));
 
-function Composer({ composer, turns, inputRef }) {
+function Composer({ composer, turns, inputRef, beatOpen = false }) {
   const hintId = useId();
-  const busy = busyOf(composer, turns);
+  const busy = busyOf(composer, turns) || beatOpen;
   const [own, setOwn] = useState("");
   const [pos, setPos] = useState(null); // null: a fresh draft; a number: the prompt from history being shown
   const draft = useRef("");
@@ -92,12 +93,12 @@ function Composer({ composer, turns, inputRef }) {
   const inputId = composer.inputId || "composer-input"; // two agent columns on one page pass different ids
   if (composer.kind === "run") {
     const off = Boolean(busy || composer.disabled);
-    const why = busy ? "A run is in progress." : composer.disabledReason || "Not available right now.";
+    const why = beatOpen ? "Respond to the approval request first." : busy ? "A run is in progress." : composer.disabledReason || "Not available right now.";
     return (
       <>
         <button type="button" className="primary agentcol__run" aria-disabled={off ? "true" : undefined} aria-describedby={off ? hintId : undefined}
           onClick={() => { if (!off) composer.onSubmit(); }} data-testid="composer-run">
-          {busy ? "Running…" : composer.label || "Run"}
+          {busyOf(composer, turns) ? "Running…" : beatOpen ? "Approval required" : composer.label || "Run"}
         </button>
         <span id={hintId} className="sr-only">{off ? why : ""}</span>
       </>
@@ -108,7 +109,7 @@ function Composer({ composer, turns, inputRef }) {
   const setText = (v) => (controlled ? composer.onChange(v) : setOwn(v));
   const empty = !String(text).trim();
   const blocked = busy || empty;
-  const why = busy ? "The agent is working. Wait for its answer." : empty ? "Type a message to send." : "";
+  const why = beatOpen ? "Respond to the approval request first." : busy ? "The agent is working. Wait for its answer." : empty ? "Type a message to send." : "";
   const history = historyOf(composer, turns);
   const submit = (e) => {
     e.preventDefault();
@@ -143,7 +144,7 @@ function Composer({ composer, turns, inputRef }) {
         <input id={inputId} ref={input} type="text" value={text} maxLength={composer.maxLength} autoComplete="off" data-testid="composer-input"
           onChange={(e) => { setPos(null); setText(e.target.value); }} onKeyDown={keys} placeholder={composer.placeholder} />
         <button type="submit" className="primary" aria-disabled={blocked ? "true" : undefined} aria-describedby={blocked ? hintId : undefined} data-testid="composer-send">
-          {busy ? "Running…" : "Send"}
+          {busyOf(composer, turns) ? "Running…" : beatOpen ? "Approval required" : "Send"}
         </button>
         <span id={hintId} className="sr-only">{blocked ? why : ""}</span>
       </form>
@@ -233,7 +234,7 @@ function Chips({ chips, used, busy, focusInput }) {
   );
 }
 
-export default function AgentColumn({ agent, status = "ready", now, starter, turns = [], renderTurn, scrollKey, chips, picker, foot, composer }) {
+export default function AgentColumn({ agent, status = "ready", now, beat, starter, turns = [], renderTurn, scrollKey, chips, picker, foot, composer }) {
   const [state, label] = STATUS[status] || STATUS.ready;
   const box = useRef(null);
   const follow = useRef(true);       // the visitor is parked at the newest end
@@ -315,6 +316,14 @@ export default function AgentColumn({ agent, status = "ready", now, starter, tur
     return () => ro.disconnect();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const inputRef = useRef(null);
+  const beatDock = useRef(null);
+  const hadBeat = useRef(false);
+  useEffect(() => {
+    const open = Boolean(beat);
+    if (open && !hadBeat.current && !beatDock.current?.contains(document.activeElement)) beatDock.current?.querySelector(".beat")?.focus({ preventScroll: true });
+    else if (!open && hadBeat.current) inputRef.current?.focus({ preventScroll: true });
+    hadBeat.current = open;
+  }, [Boolean(beat)]);
   const focusInput = () => { if (inputRef.current) inputRef.current.focus(); };
 
   const start = starter && !turns.length;
@@ -328,7 +337,7 @@ export default function AgentColumn({ agent, status = "ready", now, starter, tur
       </header>
       {/* the status region is always mounted, so the first announcement (the text appearing in an existing region) is spoken */}
       <span className="sr-only" role="status" data-testid="now-announce">{now ? now.announce : ""}</span>
-      {now && <p className="agentcol__now" data-state={now.state} data-testid="now-line"><span className="agentcol__now-k">{now.word}</span> <span>{now.text}</span></p>}
+      {/* The Now line shares the dock with the approval, prompts and composer, so the chat never ends under them. */}
       <div className="agentcol__body">
         <div className="agentcol__scroll" ref={box} role="region" aria-label="Conversation, scrollable" tabIndex={0} onScroll={onScroll} data-testid="conversation">
           {start ? (
@@ -348,13 +357,15 @@ export default function AgentColumn({ agent, status = "ready", now, starter, tur
       </div>
       {/* the foot (chips or the lab's note), the picker and the composer sit in one dock, pinned to the window's bottom edge on the tall column, so none can cover another */}
       <div className="agentcol__dock">
+        {beat && <div className="agentcol__beat" ref={beatDock}>{beat}</div>}
+        {now && <p className="agentcol__now now" data-state={now.state} data-testid="now-line"><span className="agentcol__now-k">{now.word}</span> <span>{now.text}</span></p>}
         <span className="sr-only" role="status" data-testid="jump-announce">{missed > 0 || behind ? `New reply${arrivals > 1 ? ` (${arrivals})` : ""}. Jump to latest is available.` : ""}</span>
         {(missed > 0 || behind) && (
           <button type="button" className="agentcol__jump" onClick={jump} data-testid="jump-latest">{missed > 0 ? `${missed} new` : "New reply"} · Jump to latest</button>
         )}
-        {foot ? <div className="agentcol__foot">{foot}</div> : chips && chips.items.length > 0 && <Chips chips={chips} used={used} busy={composer && composer.kind !== "run" ? busyOf(composer, turns) : false} focusInput={composer && composer.kind !== "run" ? focusInput : null} />}
-        {picker && <Picker picker={picker} used={used} busy={composer && composer.kind !== "run" ? busyOf(composer, turns) : false} focusInput={composer && composer.kind !== "run" ? focusInput : null} />}
-        {composer && <div className="agentcol__compose"><Composer composer={composer} turns={turns} inputRef={inputRef} /></div>}
+        {foot ? <div className="agentcol__foot">{foot}</div> : chips && chips.items.length > 0 && <Chips chips={chips} used={used} busy={composer && composer.kind !== "run" ? busyOf(composer, turns) || Boolean(beat) : Boolean(beat)} focusInput={composer && composer.kind !== "run" ? focusInput : null} />}
+        {picker && <Picker picker={picker} used={used} busy={composer && composer.kind !== "run" ? busyOf(composer, turns) || Boolean(beat) : Boolean(beat)} focusInput={composer && composer.kind !== "run" ? focusInput : null} />}
+        {composer && <div className="agentcol__compose"><Composer composer={composer} turns={turns} inputRef={inputRef} beatOpen={Boolean(beat)} /></div>}
       </div>
     </section>
   );

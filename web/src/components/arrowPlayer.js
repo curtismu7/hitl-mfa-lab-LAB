@@ -78,6 +78,8 @@ export function createArrowPlayer({ getRoot, getPacket, animate, nextFrame = def
           showPacket(true);
         },
         onComplete: () => {
+          // Motion can report completion even after stop(). A newer play owns this path now: a stale callback restores nothing.
+          if (my !== token) { resolve(); return; }
           restoreArrow(path);
           borrowed.delete(path);
           showPacket(false);

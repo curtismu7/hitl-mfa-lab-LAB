@@ -10,9 +10,23 @@ import { createHost, buildSteps, openGateTab } from "./storyWiring.js";
 
 const storage = () => { try { return window.localStorage; } catch { return null; } };
 
+/** A failed tab switch must not look like a Story running over an empty page. The error bar supplies the only safe exit. */
+export async function startStoryOnGate(story, options = {}) {
+  const { shouldStart = () => true, reset = () => {}, ...openOptions } = options;
+  // The sibling Agent run may have a write in flight. It must not look like
+  // this Story's run, so ignore all page events until the gate is ready.
+  reset();
+  try {
+    if (!(await openGateTab(openOptions))) throw new Error("Transfer gate did not open. Exit Story and try again.");
+    reset();
+    if (shouldStart()) story.start();
+  } catch (error) { reset(); throw error; }
+}
+
 export default function StoryRoot({ mode, onExit, prefix = "hmlab" }) {
   const [story, setStory] = useState(null);
   const [error, setError] = useState("");
+  const hostRef = useRef(null);
   const modeRef = useRef(mode);
   modeRef.current = mode;
 
@@ -33,6 +47,9 @@ export default function StoryRoot({ mode, onExit, prefix = "hmlab" }) {
         const s = createStory({ steps: buildSteps({ captions, host }), captions, overlay, host, store: storage(), prefix });
         let wasActive = false;
         s.subscribe((st) => { if (wasActive && !st.active && live) onExit(); wasActive = st.active; });
+        const gate = document.querySelector('[data-testid=hops]');
+        if (gate) host.reset();
+        hostRef.current = host;
         parts = { host, overlay, s };
         setStory(s);
       })
@@ -54,7 +71,8 @@ export default function StoryRoot({ mode, onExit, prefix = "hmlab" }) {
   useEffect(() => {
     if (!story || started.current) return;
     started.current = true;
-    openGateTab().then(() => { if (!gone.current) story.start(); });
+    startStoryOnGate(story, { shouldStart: () => !gone.current, reset: () => hostRef.current?.reset() })
+      .catch((e) => { if (!gone.current) setError(e.message || "Story could not open the Transfer gate."); });
   }, [story]);
 
   if (error) {

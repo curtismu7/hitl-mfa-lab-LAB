@@ -1,6 +1,6 @@
 // Agent run tab adoption (guide §11): default tab, old tabs and hashes, reply derived from the run, plus the fixes of 2026-11-30:
 // the verdict comes from the HTTP status, Approve really clears each beat, a retry joins the same run, the box shows at the held hop,
-// the header counts "n of N hops", the tab is honestly the mock engine, and REPLAY / BOUND show their lesson (or are not offered).
+// the header counts "n of N hops", the tab is honestly the mock engine, and REPLAY / BOUND remain available with their own calls.
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, act } from "@testing-library/react";
 import AgentRunTab, { replyOf } from "./AgentRunTab.jsx";
@@ -28,6 +28,7 @@ const SC = {
   deny: scenario("deny-ceiling", "DENY: $2500", { tool: "create_transfer", amount: 2500 }),
   replay: scenario("receipt-replay", "REPLAY: spent receipt", { tool: "create_transfer", amount: 300, replay: true }),
   bound: scenario("receipt-amount-bound", "BOUND: $300 is not $600", { tool: "create_transfer", amount: 600, reuseReceiptFor: 300 }),
+  allow: scenario("permit-low-value", "ALLOW: $120 refund", { tool: "create_transfer", amount: 120 }),
 };
 const storyOf = (...cases) => ({ scenarios: cases, banner: "b", intro: "i", talkTrack: [], verticals: ["retail"], hosted: false });
 
@@ -50,8 +51,12 @@ describe("replyOf derives the reply from the run", () => {
     expect(replyOf({ decision: "DENY", reason: "over the ceiling" })).toMatchObject({ outcome: "DENY" });
     expect(replyOf({ decision: "DENY" }).text).toMatch(/could not complete/i);
   });
-  it("HOLD (pending_approval)", () => {
-    expect(replyOf({ error: "pending_approval", decision: null })).toMatchObject({ outcome: "HOLD" });
+  it("HOLD (pending_approval) names the product, and lab errors do not pretend there is a separate gateway", () => {
+    expect(replyOf({ error: "pending_approval", decision: null })).toMatchObject({ outcome: "HOLD", who: "AI Gateway" });
+    expect(replyOf({ error: "pending_approval", decision: null }).text).toMatch(/AI Gateway.*held/);
+    expect(replyOf({ error: "amount_required" }, 400)).toMatchObject({ who: "Transfer gate" });
+    expect(replyOf({ error: "internal" }, 500)).toMatchObject({ who: "Lab server" });
+    expect(replyOf({ error: "amount_required" }, 400).text).not.toMatch(/gateway/i);
   });
   it("PERMIT with a receipt", () => {
     expect(replyOf({ decision: "PERMIT", amount: 300, receipt: "rcpt_1" })).toMatchObject({ outcome: "PERMIT" });
@@ -78,6 +83,22 @@ describe("AgentRunTab", () => {
     expect(screen.getByTestId("agent-column")).toBeTruthy();
     expect(screen.getByTestId("evidence-column")).toBeTruthy();
     expect(screen.getByText("DENY: $2500")).toBeTruthy();
+  });
+
+  it("offers the approved low-value refund as a real opt-in PERMIT case, including BOUND", () => {
+    mount(SC.consent, SC.deny, SC.bound, SC.allow);
+    expect(screen.getByText("ALLOW: $120 refund")).toBeTruthy();
+    expect(screen.getByText("BOUND: $300 is not $600")).toBeTruthy();
+    expect(screen.getByText("AirGuard Airline", { exact: false })).toBeTruthy();
+  });
+
+  it("the BOUND case runs its own $600 step-up instead of silently substituting another scenario", async () => {
+    runTool.mockResolvedValue(blocked("mcp_step_up_required", { step_up_method: "p1mfa" }, 428));
+    mount(SC.consent, SC.bound);
+    pick("BOUND: $300 is not $600");
+    run();
+    await waitFor(() => expect(runTool).toHaveBeenCalledWith({ tool: "create_transfer", amount: 600 }));
+    expect(await screen.findByTestId("approval")).toBeTruthy();
   });
 
   it("a run fills the evidence column with the run's demoHops, counted n of N", async () => {
@@ -248,6 +269,24 @@ describe("Approve really clears the beat and the retry joins the same run (SEQ-3
     expect(screen.getByTestId("approval-approve")).toBeTruthy();
   });
 
+  it.each([
+    ["an HTTP failure", { ok: false, status: 500, body: {} }],
+    ["a network failure", null],
+  ])("Decline with %s stays pending and never claims the action was declined", async (_label, answer) => {
+    runTool.mockResolvedValueOnce(blocked("mcp_hitl_required", { challengeId: "c1", amount: 300 }));
+    if (answer) respondConsent.mockResolvedValue(answer);
+    else respondConsent.mockRejectedValue(new Error("offline"));
+    mount(SC.consent);
+    run();
+    await waitFor(() => expect(screen.getByTestId("approval")).toBeTruthy());
+    fireEvent.click(screen.getByTestId("approval-decline"));
+    await waitFor(() => expect(document.body.textContent).toMatch(/did not go through/));
+    expect(runTool).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("approval-decline")).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/The action was declined/);
+    expect(document.body.textContent).not.toMatch(/declined; nothing ran/);
+  });
+
   it("Decline tells the gate it was refused, runs nothing, and the Run button works again", async () => {
     runTool.mockResolvedValueOnce(blocked("mcp_hitl_required", { challengeId: "c1", amount: 300 }));
     respondConsent.mockResolvedValue({ ok: true, status: 200, body: {} });
@@ -264,9 +303,9 @@ describe("Approve really clears the beat and the retry joins the same run (SEQ-3
 });
 
 describe("REPLAY and BOUND on the Agent run tab (SEQ-10)", () => {
-  it("BOUND is not offered here (the lab's server cannot show amount binding); REPLAY is", () => {
+  it("BOUND is offered as its own step-up; the smaller receipt arrives only from an earlier HITL run; REPLAY is offered", () => {
     mount(SC.consent, SC.replay, SC.bound);
-    expect(screen.queryByText(SC.bound.title)).toBeNull();
+    expect(screen.getByText(SC.bound.title)).toBeTruthy();
     expect(screen.getByText(SC.replay.title)).toBeTruthy();
   });
 
@@ -286,6 +325,220 @@ describe("REPLAY and BOUND on the Agent run tab (SEQ-10)", () => {
     expect(runTool.mock.calls[2][1]).toBeUndefined(); // a fresh call, not a retry that joins the run
     await waitFor(() => expect(document.body.textContent).toMatch(/spent|already used|used once/i));
     expect(respondConsent).toHaveBeenCalledTimes(1); // the replay is not approved for the viewer
+  });
+});
+
+describe("Reset invalidates every async continuation", () => {
+  const deferred = () => { let resolve; const promise = new Promise((r) => { resolve = r; }); return { promise, resolve }; };
+  const reset = (view) => view.rerender(<AgentRunTab story={storyOf(SC.consent)} mode="mock" resetSignal={1} />);
+
+  it("a held approval answered after Reset adds no turn, approval or retry", async () => {
+    runTool.mockResolvedValueOnce(blocked("mcp_hitl_required", { challengeId: "c1", amount: 300 }));
+    const answer = deferred();
+    respondConsent.mockReturnValue(answer.promise);
+    const view = mount(SC.consent);
+    run();
+    await waitFor(() => expect(screen.getByTestId("approval")).toBeTruthy());
+    approve();
+    reset(view);
+    await act(async () => { answer.resolve({ ok: true, status: 200, body: {} }); await answer.promise; });
+    expect(runTool).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId("approval")).toBeNull();
+    expect(screen.getByTestId("agent-column").textContent).not.toMatch(/approver approved/);
+  });
+
+  it("an automatic retry resolved after Reset adds no result or approval", async () => {
+    const retry = deferred();
+    runTool
+      .mockResolvedValueOnce(blocked("mcp_hitl_required", { challengeId: "c1", amount: 300 }))
+      .mockReturnValueOnce(retry.promise);
+    respondConsent.mockResolvedValue({ ok: true, status: 200, body: {} });
+    const view = mount(SC.consent);
+    run();
+    await waitFor(() => expect(screen.getByTestId("approval")).toBeTruthy());
+    approve();
+    await waitFor(() => expect(runTool).toHaveBeenCalledTimes(2));
+    reset(view);
+    await act(async () => { retry.resolve({ ...permitted, body: { ...permitted.body, amount: 300 } }); await retry.promise; });
+    expect(screen.queryByTestId("approval")).toBeNull();
+    expect(screen.getByTestId("agent-column").textContent).not.toMatch(/the approver approved|executed after/);
+    expect(screen.getByTestId("evidence-count").textContent).toMatch(/nothing run yet/);
+  });
+
+  it("an approval resolved after unmount cannot send its retry", async () => {
+    runTool.mockResolvedValueOnce(blocked("mcp_hitl_required", { challengeId: "c1", amount: 300 }));
+    const answer = deferred();
+    respondConsent.mockReturnValue(answer.promise);
+    const view = mount(SC.consent);
+    run();
+    await waitFor(() => expect(screen.getByTestId("approval")).toBeTruthy());
+    approve();
+    await waitFor(() => expect(respondConsent).toHaveBeenCalledTimes(1));
+    view.unmount();
+    await act(async () => { answer.resolve({ ok: true, status: 200, body: {} }); await answer.promise; });
+    expect(runTool).toHaveBeenCalledTimes(1); // the component no longer owns a run to retry
+  });
+
+  it("an old response cannot overwrite a newer run after Reset", async () => {
+    const old = deferred();
+    runTool.mockReturnValueOnce(old.promise).mockResolvedValueOnce({ ok: true, status: 200, body: { decision: "DENY", reason: "new run", demoHops: [hop(9, "policy-check", "deny")] } });
+    const view = mount(SC.consent);
+    run();
+    await waitFor(() => expect(runTool).toHaveBeenCalledTimes(1));
+    reset(view);
+    run();
+    await waitFor(() => expect(screen.getByTestId("evidence-count").textContent).toMatch(/1 of 1 hops/));
+    await act(async () => { old.resolve(blocked("mcp_hitl_required", { challengeId: "old", amount: 300 })); await old.promise; });
+    expect(screen.getByTestId("evidence-count").textContent).toMatch(/1 of 1 hops/);
+    expect(screen.getByTestId("verdict-banner").textContent).toMatch(/new run/);
+    expect(screen.queryByTestId("approval")).toBeNull();
+    expect(screen.getByTestId("turns").textContent).not.toMatch(/gateway held/);
+  });
+
+  it("an automatic replay response after Reset cannot add its turn or hops", async () => {
+    const replay = deferred();
+    runTool
+      .mockResolvedValueOnce(blocked("mcp_hitl_required", { challengeId: "c1", amount: 300 }))
+      .mockResolvedValueOnce({ ...permitted, body: { ...permitted.body, amount: 300 } })
+      .mockReturnValueOnce(replay.promise);
+    respondConsent.mockResolvedValue({ ok: true, status: 200, body: {} });
+    const view = mount(SC.replay);
+    run();
+    await waitFor(() => expect(screen.getByTestId("approval")).toBeTruthy());
+    approve();
+    await waitFor(() => expect(runTool).toHaveBeenCalledTimes(3));
+    reset(view);
+    await act(async () => { replay.resolve(blocked("mcp_hitl_required", { challengeId: "old-replay", amount: 300 })); await replay.promise; });
+    expect(screen.queryByTestId("approval")).toBeNull();
+    expect(screen.getByTestId("agent-column").textContent).not.toMatch(/receipt already used/);
+    expect(screen.getByTestId("evidence-count").textContent).toMatch(/nothing run yet/);
+  });
+});
+
+describe("six-view selected-run evidence", () => {
+  it("defaults to Flow and offers Timeline, reel, topology, tokens, Flow and Raw event one at a time", async () => {
+    runTool.mockResolvedValue(permitted);
+    mount(SC.allow);
+    expect(screen.getByTestId("evtab-flow")).toHaveAttribute("aria-pressed", "true");
+    for (const [id, label] of [["sequence", "Timeline"], ["reel", "Movie reel"], ["topology", "Topology"], ["tokens", "Tokens"], ["flow", "Flow"], ["raw", "Raw event"]]) expect(screen.getByTestId(`evtab-${id}`)).toHaveTextContent(label);
+    run();
+    await waitFor(() => expect(screen.getByTestId("evidence-count")).toHaveTextContent("4 of 4 hops"));
+    fireEvent.click(screen.getByTestId("evtab-raw"));
+    expect(screen.getByTestId("raw-event")).toHaveTextContent("tool-call");
+    fireEvent.click(screen.getByTestId("raw-event-step-1"));
+    fireEvent.click(screen.getByTestId("raw-selected-json-raw"));
+    expect(screen.getByTestId("raw-selected-json")).toHaveTextContent('"kind": "tool-call"');
+    expect(screen.getByTestId("evidence-stock-view")).toHaveAttribute("hidden");
+    fireEvent.click(screen.getByTestId("evtab-reel"));
+    expect(screen.queryByTestId("raw-event")).toBeNull();
+    expect(screen.getByTestId("evidence-stock-view")).not.toHaveAttribute("hidden");
+  });
+
+  it("opens the selected hop in a read-only drawer with a mock request-shape viewer and no executable Swagger action", async () => {
+    runTool.mockResolvedValue(permitted);
+    mount(SC.allow); run();
+    await waitFor(() => expect(screen.getByTestId("evidence-count")).toHaveTextContent("4 of 4 hops"));
+    fireEvent.click(screen.getByTestId("evtab-raw"));
+    fireEvent.click(screen.getByTestId("raw-event-step-1"));
+    expect(await screen.findByTestId("run-detail-dialog")).toHaveTextContent("Step 1");
+    fireEvent.click(screen.getByTestId("request-shape-toggle"));
+    fireEvent.click(screen.getByTestId("request-shape-json-raw"));
+    expect(screen.getByTestId("request-shape-json")).toHaveTextContent('"/api/transfer"');
+    expect(screen.getByTestId("request-shape")).toHaveTextContent("example only; it sends nothing");
+    expect(screen.getByTestId("operation-select")).toHaveValue("transfer");
+    fireEvent.change(screen.getByTestId("operation-select"), { target: { value: "unknown" } });
+    expect(screen.getByRole("alert")).toHaveTextContent("Unknown operation; no request was sent");
+    expect(runTool).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByTestId("run-detail-dialog")).toBeNull());
+  });
+
+  it("opens Flow's selected hop in the shared drawer and restores focus when Escape closes it", async () => {
+    runTool.mockResolvedValue(permitted);
+    mount(SC.allow); run();
+    await waitFor(() => expect(screen.getByTestId("evidence-count")).toHaveTextContent("4 of 4 hops"));
+    fireEvent.click(screen.getByTestId("evtab-flow"));
+    const frame = screen.getByTestId("flow-rail").querySelector("button");
+    frame.focus();
+    fireEvent.click(frame);
+    expect(await screen.findByTestId("run-detail-dialog")).toHaveTextContent("Step 1");
+    expect(screen.getByTestId("run-detail-dialog")).toHaveTextContent("Request");
+    expect(document.activeElement).toBe(screen.getByLabelText("Close", { selector: "[data-testid=run-detail-dialog] button" }));
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByTestId("run-detail-dialog")).toBeNull());
+    expect(document.activeElement).toBe(frame);
+    expect(runTool).toHaveBeenCalledTimes(1);
+  });
+
+  it("Decisions is optional and derives its rows from actual hops", async () => {
+    runTool.mockResolvedValue(permitted);
+    mount(SC.allow); run();
+    await waitFor(() => expect(screen.getByTestId("evidence-count")).toHaveTextContent("4 of 4 hops"));
+    fireEvent.click(screen.getByTestId("decisions-toggle"));
+    expect(screen.getByTestId("run-decisions")).toHaveTextContent("tool-dispatched");
+    expect(screen.getByTestId("run-decisions")).toHaveTextContent("Recorded mock hop");
+  });
+
+  it("downloads JSON and Markdown; imports a read-only run without executing any call", async () => {
+    runTool.mockResolvedValue(permitted);
+    vi.stubGlobal("createObjectURL", undefined);
+    Object.defineProperty(URL, "createObjectURL", { configurable: true, value: vi.fn(() => "blob:local-run") });
+    Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: vi.fn() });
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    mount(SC.allow); run();
+    await waitFor(() => expect(screen.getByTestId("evidence-count")).toHaveTextContent("4 of 4 hops"));
+    fireEvent.click(screen.getByTestId("download-json"));
+    expect(URL.createObjectURL).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByTestId("download-markdown"));
+    expect(URL.createObjectURL).toHaveBeenCalledTimes(2);
+    const blob = URL.createObjectURL.mock.calls[0][0];
+    const text = await (blob.text ? blob.text() : new Promise((resolve) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.readAsText(blob); }));
+    const file = new File([text], "evidence.json", { type: "application/json" });
+    fireEvent.change(screen.getByTestId("import-run"), { target: { files: [file] } });
+    expect(await screen.findByTestId("import-notice")).toHaveTextContent("read-only");
+    expect(screen.getByTestId("evidence-count")).toHaveTextContent("Imported");
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(screen.getByTestId("import-notice")).toHaveTextContent("read-only"); // effects must not erase the successful import notice
+    expect(runTool).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId("composer-run")).toBeNull();
+    expect(screen.getByTestId("verdict-banner")).toHaveTextContent("ALLOWED"); // this rich export contains the actual HTTP answer
+    const canonicalFile = new File([JSON.stringify({ format: "agent-run/1", turns: [], hops: permitted.body.demoHops })], "canonical.json");
+    fireEvent.change(screen.getByTestId("import-run"), { target: { files: [canonicalFile] } });
+    await waitFor(() => expect(screen.queryByTestId("verdict-banner")).toBeNull()); // the canonical JSON has no HTTP answer: no verdict can be invented
+    fireEvent.change(screen.getByTestId("import-run"), { target: { files: [file] } });
+    await screen.findByTestId("verdict-banner");
+    const richText = text;
+    expect(JSON.parse(richText).response).toEqual({ status: 200, body: permitted.body });
+    fireEvent.change(screen.getByTestId("import-run"), { target: { files: [new File([richText], "evidence-rich.json")] } });
+    expect(await screen.findByTestId("verdict-banner")).toHaveTextContent("ALLOWED");
+    expect(runTool).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByTestId("leave-import"));
+    expect(screen.getByTestId("composer-run")).toBeTruthy();
+  });
+
+  it("leaving an import cancels an invalidated approval without a retry", async () => {
+    runTool.mockResolvedValue(blocked("mcp_step_up_required", { step_up_method: "p1mfa" }));
+    mount(SC.mfa); run();
+    await waitFor(() => expect(screen.getByTestId("approval-approve")).toBeTruthy());
+    fireEvent.change(screen.getByTestId("import-run"), { target: { files: [new File([JSON.stringify({ format: "agent-run/1", turns: [], hops: [hop(1, "tool-call"), hop(2, "verdict")] })], "held.json")] } });
+    await screen.findByTestId("leave-import");
+    fireEvent.click(screen.getByTestId("leave-import"));
+    expect(screen.queryByTestId("approval-approve")).toBeNull();
+    expect(screen.getByTestId("evidence-count")).toHaveTextContent("nothing run yet");
+    expect(screen.queryByTestId("import-notice")).toBeNull();
+    expect(startMfa).not.toHaveBeenCalled();
+    expect(verifyMfa).not.toHaveBeenCalled();
+    expect(runTool).toHaveBeenCalledTimes(1); // no stale retry, no silent success
+  });
+
+  it("a bad import leaves the current run untouched and reports recovery", async () => {
+    runTool.mockResolvedValue(permitted);
+    mount(SC.allow); run();
+    await waitFor(() => expect(screen.getByTestId("evidence-count")).toHaveTextContent("4 of 4 hops"));
+    fireEvent.change(screen.getByTestId("import-run"), { target: { files: [new File(["{}"], "bad.json")] } });
+    expect(await screen.findByRole("alert")).toHaveTextContent("Choose a run exported by this lab");
+    expect(screen.queryByTestId("evidence-count")).toHaveTextContent("4 of 4 hops");
+    expect(runTool).toHaveBeenCalledTimes(1);
   });
 });
 

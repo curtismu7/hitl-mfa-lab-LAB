@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Tests for the video's bridge to the shared Story code. Run: python3 video/test_story_bridge.py   (needs node; the real-browser checks in InABrowser run when Playwright and its Chromium are installed and are skipped otherwise)
-The golden numbers are what take.py's own formulas gave before it moved to the shared hold.js (max(5.0, words*0.30+2.2) and min(10.0, max(6.0, words*0.25+3.0)))."""
+The golden numbers are the current shared hold.js formulas (max(5.0, words*0.30+2.2) and min(15.0, max(6.0, words*0.25+3.0)), including the owner-approved 15-second slide ceiling from 2026-11-30)."""
 import json, os, shutil, subprocess, sys, tempfile, threading, unittest
 from unittest import mock
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -40,7 +40,7 @@ class Classic(unittest.TestCase):
 
 class Holds(unittest.TestCase):
     @unittest.skipUnless(HAVE_NODE, "node not available")
-    def test_normal_speed_equals_the_numbers_take_py_always_produced(self):
+    def test_normal_speed_matches_the_current_shared_readable_holds(self):
         hold = story_bridge.classic("hold.js")
         code = hold + """
         const w = (n) => Array.from({ length: n }, (_, i) => 'w' + i).join(' ');
@@ -53,7 +53,7 @@ class Holds(unittest.TestCase):
         got = json.loads(node(code))
         self.assertEqual(got["bubble"], [5.0, 5.0, 5.2, 8.2, 20.2])
         self.assertEqual(got["quirk"], [6.1, 8.8])
-        self.assertEqual(got["slide"], [6.0, 6.25, 8.25, 10.0, 10.0])
+        self.assertEqual(got["slide"], [6.0, 6.25, 8.25, 13.25, 15.0])
 
 class Payload(unittest.TestCase):
     CFG = {"image": None, "wide": False, "title": "T", "lead": "L", "col_a_heading": "A", "col_a_lines": ["a1"], "col_b_heading": "B", "col_b_lines": ["b1", "b2"], "verdict": "V"}
@@ -68,6 +68,13 @@ class Payload(unittest.TestCase):
             (Path(d) / "shot.jpg").write_bytes(b"\xff\xd8\xff")
             p = story_bridge.slide_payload({**self.CFG, "image": "shot.jpg", "wide": True}, d)
         self.assertTrue(p["image"].startswith("data:image/jpeg;base64,")); self.assertTrue(p["wide"])
+
+class TakeShell(unittest.TestCase):
+    def test_the_take_sets_the_theme_through_the_final_ui_view_controls(self):
+        source = (Path(__file__).resolve().parent / "take.py").read_text()
+        self.assertIn('page.locator(f"[data-testid=top-theme-{THEME}]")', source)
+        self.assertNotIn('#theme-select', source)
+
 
 class Wording(unittest.TestCase):
     STORY = {

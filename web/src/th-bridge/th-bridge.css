@@ -1,0 +1,66 @@
+/* th-bridge: maps the --th-* theme tokens that the diagram components read onto the shared stylesheet's tokens.
+   Vendor it beside standalone-ui.css and load it after it. It holds no colour literals and no media query, so a
+   palette change is one edit to shared/standalone-ui.css plus a re-vendor (rule T4, one palette).
+   It is the colour subset of the block the already migrated labs (observability-LAB, pingcli-LAB, ...) carry in their tokens.css,
+   plus a fallback on the page background and the extra names the labs with their own hex palette use. It carries no
+   --radius-*, --font-size-* or --btn-radius: a lab keeps those where they are.
+   --th-deny and the *-text tokens map to --danger-text / --status-* (readable on --surface in dark and light);
+   --th-accent maps to --accent and is for fills and edges, not for text on a dark surface. */
+:root {
+  --th-bg-page: var(--bg-lab, var(--bg));
+  --th-bg-card: var(--surface);
+  --th-bg-inset: var(--surface-2);
+  --th-bg-hover: var(--surface-2);
+  --th-text: var(--text);
+  --th-text-muted: var(--muted);
+  --th-border: color-mix(in srgb, var(--border) 40%, var(--surface));
+  --th-border-strong: var(--border);
+  --th-status-info: var(--status-info);
+  --th-status-info-text: var(--status-info);
+  --th-status-info-bg: color-mix(in srgb, var(--status-info) 12%, var(--surface));
+  --th-status-warning: var(--status-warn);
+  --th-status-warning-text: var(--status-warn);
+  --th-status-warning-bg: color-mix(in srgb, var(--status-warn) 14%, var(--surface));
+  --th-accent: var(--accent);
+  --th-ok: var(--status-ok);
+  --th-ok-text: var(--status-ok);
+  --th-ok-bg: color-mix(in srgb, var(--status-ok) 14%, var(--surface));
+  --th-deny: var(--danger-text);
+  --th-deny-text: var(--danger-text);
+  --th-deny-bg: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  --th-accent-bg: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  --th-status-ok: var(--status-ok);
+  --th-status-ok-text: var(--status-ok);
+  --th-status-danger: var(--danger-text);
+  --th-status-danger-text: var(--danger-text);
+  --th-status-error: var(--danger-text);
+  --th-status-error-text: var(--danger-text);
+  --th-status-error-bg: var(--accent-soft);
+  /* learning-hub-LAB names */
+  --th-bg: var(--surface);
+  --th-bad: var(--danger-text);
+  --th-mark: color-mix(in srgb, var(--status-warn) 30%, transparent);
+}
+
+/* Final UI standard (2026-11-29, wave 1): the new shared tokens, under --th-* names,
+   so the --th-* labs read them without migrating. --th-status-warning and --th-ok etc.
+   already map above; these are the NEW wave-1 names. */
+:root {
+  --th-link: var(--link);
+  --th-accent-line: var(--accent-line);
+  --th-hairline: var(--hairline);
+  --th-status-deny: var(--status-deny);
+  --th-ok-bg: var(--ok-bg);
+  --th-warn-bg: var(--warn-bg);
+  --th-info-bg: var(--info-bg);
+  --th-deny-bg: var(--deny-bg);
+  --th-shell-edge: var(--shell-edge);
+  --th-node-rest: var(--node-rest);
+  --th-on-box-line: var(--on-box-line);
+  --th-on-box-mock: var(--on-box-mock);
+  --th-on-box-real: var(--on-box-real);
+  --th-flow-canvas: var(--flow-canvas);
+  --th-flow-beam-idle: var(--flow-beam-idle);
+  --th-flow-beam-seen: var(--flow-beam-seen);
+  --th-flow-glow: var(--flow-glow);
+}

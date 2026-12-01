@@ -39,27 +39,46 @@ export function firstSentence(s, limit = 150) {
 
 export function createHost({ win = window, doc = document, mode = () => 'mock', settleMs = 400 } = {}) {
   const runs = { starts: 0, ends: 0, lastOk: true };
+  // The gate and Agent run are sibling tabs. Read evidence only from the gate Story is walking, using its explicit, minimal
+  // proof publication. Ordinary workspace steps carry no such detail and cannot make another tab's hops appear as this one's.
+  let gateHops = [];
   const waiters = new Set();
   const timers = new Set();
   const watchers = new Set();
-  const onStart = () => { runs.starts += 1; watchers.forEach((f) => f()); };
+  // The gate publishes after its own state render; run-start invalidates the preceding run synchronously. No guessed timer
+  // can substitute for that publication: a second run with the same number of hops is still a new proof.
+  const onProof = (e) => {
+    if (!q('[data-testid=hops]')) return;
+    gateHops = e.detail?.hops || [];
+    watchers.forEach((f) => f());
+  };
+  const readHops = () => q('[data-testid=hops]') ? gateHops : [];
+  const header = () => doc.querySelector('header');
+  const onStart = () => { runs.starts += 1; gateHops = []; watchers.forEach((f) => f()); };
   const onEnd = (e) => {
     runs.ends += 1; runs.lastOk = e.detail ? e.detail.ok !== false : true;
     for (const w of [...waiters]) w(runs.lastOk);
-    watchers.forEach((f) => f());
   };
   // A Reset empties the page: a step waiting for a run is told so.
-  const onReset = () => { for (const w of [...waiters]) w(false, 'The page was reset. Press Next to carry on, or Exit.'); };
+  const onReset = () => { gateHops = []; for (const w of [...waiters]) w(false, 'The page was reset. Press Next to carry on, or Exit.'); };
   win.addEventListener('hmlab:run-start', onStart);
   win.addEventListener('hmlab:run-end', onEnd);
   win.addEventListener('hmlab:reset', onReset);
+  win.addEventListener('hmlab:gate-proof', onProof);
 
   const q = (sel) => doc.querySelector(sel);
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   return {
+    reset() {
+      runs.starts = 0; runs.ends = 0; runs.lastOk = true; gateHops = [];
+      for (const w of [...waiters]) w(false, 'The Story restarted. Press Next to carry on, or Exit.');
+      watchers.forEach((f) => f());
+    },
     mode,
     query: q,
+    runHops: readHops,
+    headerBottom: () => header()?.getBoundingClientRect().bottom ?? 0,
     mark: () => ({ starts: runs.starts, ends: runs.ends }),
     runStarted: (m) => runs.starts > m.starts,
     runInFlight: () => runs.starts > runs.ends,
@@ -108,7 +127,7 @@ export function createHost({ win = window, doc = document, mode = () => 'mock', 
     // One page with tabs: the tab is the hash. A scenario hash (#scenario-x) is already the gate tab.
     switchTab(tab) { const h = win.location.hash; if (tab && h !== `#${tab}` && !(tab === 'gate' && h.startsWith('#scenario-'))) win.location.hash = tab; },
     assetUrl: () => null,   // no screenshot ships; a slide is text-only
-    dispose() { win.removeEventListener('hmlab:run-start', onStart); win.removeEventListener('hmlab:run-end', onEnd); win.removeEventListener('hmlab:reset', onReset); timers.forEach(clearTimeout); timers.clear(); waiters.clear(); watchers.clear(); },
+    dispose() { win.removeEventListener('hmlab:run-start', onStart); win.removeEventListener('hmlab:run-end', onEnd); win.removeEventListener('hmlab:reset', onReset); win.removeEventListener('hmlab:gate-proof', onProof); timers.forEach(clearTimeout); timers.clear(); waiters.clear(); watchers.clear(); },
     _sleep: sleep, _settleMs: settleMs,
   };
 }
@@ -148,7 +167,7 @@ export const NOT_YET = [];
 export function buildSteps({ captions, host, doc = document, win = window, script = STEPS, sampleNote = SAMPLE_NOTE, notYet = NOT_YET }) {
   const all = sampleNote ? [sampleNote, ...script] : script;
   return all.filter((s) => !notYet.includes(s.key)).map((s) => {
-    const step = { key: s.key, tab: s.tab, type: s.type, trigger: s.trigger, modes: s.modes, sampleKey: s.sampleKey, prefer: s.prefer, place: s.place, fixedSecs: s.fixedSecs, frameTimeoutMs: s.frameTimeoutMs };
+    const step = { key: s.key, tab: s.tab, type: s.type, trigger: s.trigger, modes: s.modes, sampleKey: s.sampleKey, prefer: s.prefer, place: s.place, fixedSecs: s.fixedSecs, frameTimeoutMs: s.frameTimeoutMs, spot: s.spot, scene: s.scene };
     if (s.prompt && (!s.prompt.modes || s.prompt.modes.includes(host.mode()))) step.prompt = s.prompt;
     if (s.type === 'bubble') {
       step.target = targetFor(doc, s.target, host);

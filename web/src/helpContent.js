@@ -18,8 +18,8 @@ export const HELP_SECTIONS = [
   {
     heading: "How to use the page",
     body: [
-      "Tabs: Transfer gate, Diagram, Talk track. The header has the Mock/Real select, a Vertical select (retail and friends), theme, Present, Talk track, Help and Reset.",
-      "On Transfer gate: pick one of the eight scenarios (HITL: $300 needs human consent, MFA: $600 steps up to device MFA, CIBA: $150, approved out-of-band on the phone, PUSH, DENY: $2500 exceeds the hard limit, PRIVILEGE, REPLAY, BOUND) — or type your own Amount (USD) and press Call as the agent. Transfer-gate bands (admin-editable, live) lets you edit the bands and Save bands; the same call flips with no restart.",
+      "The default tab is Agent run: choose a use, send its mock call, answer the human beat and inspect the evidence. The other tabs are Transfer gate, Diagram and Talk track. The Mock/Real selector and compact Menu are in the shell; the View menu holds theme and text size. Present, Help and Reset remain available, with the business-pack picker in compact Menu on a narrow screen.",
+      "On Transfer gate: pick one of the nine scenarios — ALLOW: $120 and PUSH: $150, plus HITL: $300 (human consent), MFA: $600 (device MFA), CIBA: $150 (out-of-band phone approval), DENY: $2500 (over the hard limit), PRIVILEGE, REPLAY and BOUND — or type your own Amount (USD) and press Call as the agent. Transfer-gate bands (admin-editable, live) lets you edit the bands and Save bands; the same call flips with no restart.",
       "When the gate raises HITL, an Approve / Deny consent modal appears. Approvals are receipts: single-use, amount-bound, and the MFA credit expires after five minutes.",
       "Talk track is the presenter script; Present (P key) shows the per-tab say lines alongside the page."
     ]
@@ -28,7 +28,7 @@ export const HELP_SECTIONS = [
     heading: "Mock and Real",
     body: [
       "Mock is fully offline: mock gate, mock MFA, mock CIBA, mock Privilege hold, mock PingID. Nothing here calls a real gateway, identity provider or tenant by default.",
-      "Real is owner-run and makes ONE scenario real: the PRIVILEGE scenario sends a real tools/call to the Privilege gateway in this lab's .env, and the approval is the tenant's own (HITL Requests plus a real PingID push). While Real is on the lab may reach exactly that one host; Mock closes it. Unconfigured, the toggle is disabled with a how-to tooltip and POST /api/mode answers 409."
+      "Real is owner-run: whichever scenario is selected sends its real gateway call as a tools/call to the AI Gateway in PingOne Privilege configured in this lab's .env; its approval is the tenant's own (HITL Requests plus a real PingID push). Receipt-specific REPLAY and BOUND mechanics are still lab simulations. This describes where the call goes, not evidence that a Real call was executed for this review. While Real is on the lab may reach exactly that one host; Mock closes it. Unconfigured, the toggle is disabled with a how-to tooltip and POST /api/mode answers 409."
     ]
   }
 ];

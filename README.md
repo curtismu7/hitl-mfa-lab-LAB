@@ -11,7 +11,7 @@ Three ideas:
 2. **Highest gate wins.** DENY > STEP_UP > HITL, and most-specific obligation classification (HITL_CONSENT before HITL) so one policy intent can never gate twice in one engine and pass in another.
 3. **Approvals are receipts, not vibes.** Single-use (consume-on-use, so a replay re-challenges), amount-bound (approving $300 cannot discharge $600), and the MFA credit expires after five minutes. CIBA is triggered by the agent context plus the sensitivity of the action, NOT by amount: a $150 transfer in-browser needs no step-up, but an AGENT moving money gets out-of-band approval on the user's phone — a compromised browser or rogue agent cannot self-approve.
 
-Mock + Real (rule 19): Mock is fully offline (mock gate, mock MFA, mock CIBA, mock Privilege hold and PingID). Real is owner-run and makes ONE scenario real: with `HMLAB_REAL_URL`, `HMLAB_REAL_AGENT_KEY` and `HMLAB_REAL_TOOL` in this lab's `.env`, the PRIVILEGE scenario sends a real MCP `tools/call` to your Privilege gateway door and shows the real answer through the shared "What Privilege did" panel (each decision observed or inferred). The approval is Privilege's: with tenant MFA on, the hold itself makes Privilege send a PingID push to the policy's approvers, and you approve on the phone (or in HITL Requests). **The lab never calls PingID or PingOne**; it retries the same call every 3 s with the approval id in `X-Procyon-Approval-Id` until the call runs, is refused or the hold lapses (a still-held call just answers the same hold). A gateway published on the Docker host as plain http can be used with `HMLAB_REAL_ALLOW_HTTP_HOSTS=<that host name>` plus `HMLAB_REAL_ALLOW_PRIVATE=1`. Every other scenario stays simulated. While Real is on the lab may reach exactly that one host (netguard allowlist, https, no redirects); Mock closes it. Unconfigured, the toggle is disabled with a how-to tooltip and `POST /api/mode` answers 409. Not yet run against a real tenant: whether our gateway answers 403 or a 200 saying `pending_approval`, and whether the approval id equals the instruction id, are UNVERIFIED (both answers are read; the id box is editable).
+Mock + Real (rule 19): Mock is fully offline (mock gate, mock MFA, mock CIBA, mock Privilege hold and PingID). Real is owner-run: with `HMLAB_REAL_URL`, `HMLAB_REAL_AGENT_KEY` and `HMLAB_REAL_TOOL` in this lab's `.env`, each selected scenario sends its real gateway call as an MCP `tools/call` to your Privilege gateway door and shows the real answer through the shared "What Privilege did" panel (each decision observed or inferred). The approval is Privilege's: with tenant MFA on, the hold itself makes Privilege send a PingID push to the policy's approvers, and you approve on the phone (or in HITL Requests). **The lab never calls PingID or PingOne**; it retries the same call every 3 s with the approval id in `X-Procyon-Approval-Id` until the call runs, is refused or the hold lapses (a still-held call just answers the same hold). A gateway published on the Docker host as plain http can be used with `HMLAB_REAL_ALLOW_HTTP_HOSTS=<that host name>` plus `HMLAB_REAL_ALLOW_PRIVATE=1`. Receipt-specific REPLAY and BOUND mechanics remain simulated; this describes the available owner-run route, not a claim that Real was executed during this review. While Real is on the lab may reach exactly that one host (netguard allowlist, https, no redirects); Mock closes it. Unconfigured, the toggle is disabled with a how-to tooltip and `POST /api/mode` answers 409. Not yet run against a real tenant: whether our gateway answers 403 or a 200 saying `pending_approval`, and whether the approval id equals the instruction id, are UNVERIFIED (both answers are read; the id box is editable).
 
 Scaffold copied from mcp-gateway-lab-LAB (fork rule 4 attribution); every surface here is this lab's own. No cross-repo imports.
 
@@ -20,7 +20,19 @@ Scaffold copied from mcp-gateway-lab-LAB (fork rule 4 attribution); every surfac
 - `./scripts/run.sh` — host-run on port 7680 (Node >= 26), opens the browser.
 - Docker: `HOST_PORT=7680 docker compose up --build -d` (published on 127.0.0.1 only).
 - Through the shared lab-proxy: `https://local.ping-devops.com:8443/hitl-mfa-lab/` (never a raw loopback URL).
-- Tests: `npm ci && npm test` — 166 server + 258 web + 32 packaging and pin tests.
+## The converted UI
+
+Four sections — **Agent run**, **Transfer gate**, **Diagram** and **Talk track** — sit under the compact shell. The View control persists theme and text size; the compact Menu on a narrow screen also carries the business-pack picker. The opening airline cast still has four packs (`airlines`, `retail`, `health`, `finance`). Story mode starts on Agent run; the original gate remains available as a numbered walk.
+
+- **Agent run:** the agent's tool call, the human beats, and six synchronized evidence views. Flow is the default; Topology, Steps, Context, Tokens and Run record are also selectable. Details open in one drawer. Decisions, the standard JSON export and the lab's rich export/import round trip are opt-in.
+- **Transfer gate:** choose any of nine uses, change the amount bands, make the agent call, point to the mock HITL Requests, approve the PingID beat and inspect the receipt, trace and run record. The gate's visual flow links to the same run evidence.
+- **Diagram:** the whole flow with Next/Previous/Draw/Stop, draggable boxes, box detail and a copyable `?box=` link. Reset clears steps and positions together.
+- **Talk track:** the presenter lessons and all nine scenario notes, generated from the same story data as `docs/talk-track.md`.
+
+## Verification and attribution
+
+- Tests: `npm ci && npm test` (server, browser DOM and packaging/pin suites).
+- Conversion evidence, verified browser routes, retained shared-component pins and deferred shared-lane naming are in `docs/FINAL-UI-CONVERSION.md`.
 
 ## Run from a clone
 
@@ -85,6 +97,8 @@ Time is when the lab recorded the decision (Mock) or received the reply (Real): 
 Every value is cut to safe characters and masked like the row, the words the family's matchers read as a decision are cut out of a typed name, and no token, key or code is ever in it. It streams nowhere today: the family log collector (`shared/ping-log-collector/vector.yaml`) does not list this lab's container. If it did, the SIEM `@timestamp` would be Docker's wall-clock time for each line. This lab reads no product logs, so it vendors only the shared core (no readers file), sets no `RUN_OBS_*` variable and never mounts the Docker socket. Not logged today: PingOne Authorize has no container log (the amount-band gate here is a mock), the Privilege gateway's own policy and approval events are not read (the hosted gateway's events live in the Privilege SIEM index and the console Activity Logs), gateway refusal and block line shapes are unconfirmed, and the PingOne audit reader does not exist.
 
 ## Scenarios
+
+In addition to **ALLOW: $120 refund needs no human beat**, which requires no approval, and **PUSH: $150 approved with a PingID push on the phone** (the in-page mock phone), the other seven are:
 
 1. **HITL: $300 needs human consent** — the agent pauses, a consent modal is surfaced, and only an explicit human approval (a single-use receipt) lets it proceed (UC8).
 2. **MFA: $600 steps up to device MFA** — step-up outranks the consent gate; the demo OTP is 123123, a labelled demo bypass (UC7).

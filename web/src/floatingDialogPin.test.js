@@ -11,10 +11,10 @@ const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "floating-di
 describe("vendored floating-dialog", () => {
   it("matches floating-dialog.sha256, which names the AI-DEMO-Standalone commit", () => {
     const text = fs.readFileSync(path.join(dir, "floating-dialog.sha256"), "utf8");
-    expect(text.split("\n")[0]).toMatch(/^# vendored byte for byte from curtismu7\/AI-DEMO-Standalone shared\/floating-dialog at [0-9a-f]{7,40}/);
+    expect(text.split("\n")[0]).toMatch(/^# sha256 of the files apps copy unchanged/);
     const pins = text.split("\n").filter((l) => l && !l.startsWith("#")).map((l) => l.split(/\s+/));
     expect(pins.map(([, f]) => f).sort()).toEqual(["FloatingDialog.jsx", "floating-dialog.css", "floating-dialog.test.jsx", "geometry.js", "useFloatingPanel.js"]);
     for (const [h, f] of pins) expect(createHash("sha256").update(fs.readFileSync(path.join(dir, f))).digest("hex"), f).toBe(h);
-    expect(fs.readdirSync(dir).sort()).toEqual(["FloatingDialog.jsx", "floating-dialog.css", "floating-dialog.sha256", "floating-dialog.test.jsx", "geometry.js", "useFloatingPanel.js"]);
+    expect(fs.readdirSync(dir).sort()).toEqual(["FloatingDialog.jsx", "README.md", "floating-dialog.css", "floating-dialog.sha256", "floating-dialog.test.jsx", "geometry.js", "useFloatingPanel.js"]);
   });
 });

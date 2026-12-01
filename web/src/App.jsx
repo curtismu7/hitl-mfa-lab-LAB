@@ -5,12 +5,13 @@ import TalkTrack from "./components/TalkTrack";
 import AgentRunTab from "./AgentRunTab";
 import HelpDialog from "./help-dialog/HelpDialog";
 import { HELP_SECTIONS } from "./helpContent";
-import ShelfLink from "./components/ShelfLink";
+import "./components/VerifyMark.css";
 import VerifyMark from "./components/VerifyMark.jsx";
-import TopMenu from "./top-menu/TopMenu";
+import TopMenu, { applyFontSize } from "./top-menu/TopMenu";
+import { readShellPrefs, saveShellPref } from "./shellPrefs";
 import ReturnLink from "./return-link/ReturnLink.jsx";
 import ModeModal from "./mode-modal/ModeModal.jsx";
-import StoryToggle, { storyKey } from "./story/StoryToggle.jsx";
+import StoryToggle, { readView, storyKey } from "./story/StoryToggle.jsx";
 import { StoryBoundary } from "./StoryBoundary.jsx";
 import { readReturnContext } from "./return-link/returnTargets.js";
 import { scenarioFor, verticalFor } from "./handoffMap";
@@ -30,10 +31,17 @@ export const TABS = [
 const TAIL = "Nothing here calls a real gateway, identity provider or tenant.";
 // Local Mock only: the MFA step-up asks real PingID for its code whenever a PingOne worker is set in the lab's .env (PolicyGate checks /api/mfa/real-otp/status in any mode).
 const TAIL_LOCAL = "Nothing here calls a real gateway, identity provider or tenant, except the MFA step-up when a PingOne worker is set in this lab's .env.";
-const MOCK_PARTS = "a mock transfer gate, mock MFA step-up, a mock CIBA out-of-band approval and a mock Privilege gateway hold confirmed by a mock PingID";
+const REAL_HINT = "Real is owner-run: it needs HMLAB_REAL_URL, HMLAB_REAL_AGENT_KEY and HMLAB_REAL_TOOL in this lab's .env. In Real mode every scenario calls your real gateway with its own amount; the human beats stay simulated.";
+const MOCK_PARTS = "a mock transfer gate, mock MFA step-up, a mock CIBA out-of-band approval and a mock AI Gateway hold confirmed by a mock PingID";
+const WORKSPACES = Object.freeze({
+  airlines: "AirGuard Operations - Flight Irregularity Operations",
+  retail: "AirGuard Airline · flight-recovery refunds",
+  health: "AirGuard Clinics · flight-recovery refunds",
+  finance: "AirGuard TravelPay · flight-recovery refunds",
+});
 export const LINE_LOCAL = `SIMULATED: ${MOCK_PARTS}. ${TAIL_LOCAL}`;
 const LINE_HOSTED = `HOSTED SIMULATION: ${MOCK_PARTS}. ${TAIL}`;
-const LINE_REAL = "Every scenario is real in Real mode: each one sends a real tools/call with its own amount to the Privilege gateway configured in this lab's .env, and the gateway's own policy decides. The approval is yours, confirmed with a real PingID push. The human beats the lab shows besides the call (the OTP screen, the mock phone, the consent and CIBA panels) stay simulated, and the MFA step-up is real only when the PingOne worker is configured.";
+const LINE_REAL = "Every scenario is real in Real mode: each one sends a real tools/call with its own amount to the AI Gateway configured in this lab's .env, and the gateway's own policy decides. The approval is yours, confirmed with a real PingID push. The human beats the lab shows besides the call (the OTP screen, the mock phone, the consent and CIBA panels) stay simulated, and the MFA step-up is real only when the PingOne worker is configured.";
 
 const hashParts = () => {
   const h = window.location.hash.replace("#", "");
@@ -45,27 +53,41 @@ const hashParts = () => {
 export default function App() {
   // Opened from Customer Agent LAB: preselect the matching scenario and vertical (handoffMap.js), once, on load.
   const [handoff] = useState(() => readReturnContext(window.location.search));
-  const [vertical, setVertical] = useState(() => verticalFor(handoff) || "retail");
+  const [vertical, setVertical] = useState(() => verticalFor(handoff) || "airlines");
   const [story, setStory] = useState(null);
+  const [shelf, setShelf] = useState(null);
   const [info, setInfo] = useState(undefined); // undefined = loading, null = failed
   const [error, setError] = useState(null);
   const [tab, setTab] = useState(hashParts().tab);
   const [requested, setRequested] = useState(() => hashParts().scenario || scenarioFor(handoff));
   const [presenter, setPresenter] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
-  const [storyOn, setStoryOn] = useState(false);
+  const [storyOn, setStoryOn] = useState(() => readView(STORY_PREFIX) === "story");
+  const [shellPrefs, setShellPrefs] = useState(readShellPrefs);
+  const { theme, fontSize } = shellPrefs;
   const [toggleKey, setToggleKey] = useState(0);
   const [resetSignal, setResetSignal] = useState(0);
   const [resetMsg, setResetMsg] = useState("");
 
   useEffect(() => { getJson("/api/info").then(setInfo, () => setInfo(null)); }, []);
+  useEffect(() => { getJson("/api/shelf").then(setShelf, () => setShelf(null)); }, []);
+  useEffect(() => { document.documentElement.dataset.theme = theme; saveShellPref("theme", theme); }, [theme]);
+  useEffect(() => { applyFontSize(fontSize); saveShellPref("fontSize", fontSize); }, [fontSize]);
   useEffect(() => { getJson(`/api/scenarios?vertical=${encodeURIComponent(vertical)}`).then((j) => { setStory(j); setError(null); }, (e) => setError(e.message)); }, [vertical]);
   useEffect(() => {
     const on = () => { const p = hashParts(); setTab(p.tab); setRequested(p.scenario); };
     window.addEventListener("hashchange", on);
     return () => window.removeEventListener("hashchange", on);
   }, []);
-  const select = (id) => { setTab(id); setRequested(null); try { window.history.replaceState(null, "", `#${id}`); } catch { /* ignore */ } };
+  const closeSheet = useCallback(() => {
+    document.querySelector('[data-testid="menu-button"][aria-expanded="true"]')?.click();
+  }, []);
+  const select = (id) => { closeSheet(); setTab(id); setRequested(null); try { window.history.replaceState(null, "", `#${id}`); } catch { /* ignore */ } };
+  useEffect(() => {
+    const on = (event) => { if (event.detail?.on) closeSheet(); setStoryOn(!!event.detail?.on); };
+    window.addEventListener("story:view", on);
+    return () => window.removeEventListener("story:view", on);
+  }, [closeSheet]);
   const pickScenario = (sid) => { try { window.history.replaceState(null, "", `#scenario-${sid}`); } catch { /* ignore */ } };
 
   useEffect(() => {
@@ -89,6 +111,7 @@ export default function App() {
   const leaveStory = useCallback(() => {
     try { localStorage.setItem(storyKey(STORY_PREFIX), "demo"); } catch { /* storage blocked */ }
     try { const u = new URL(window.location.href); if (u.searchParams.has("story")) { u.searchParams.delete("story"); window.history.replaceState(null, "", u); } } catch { /* no address to tidy */ }
+    setStoryOn(false);
     setToggleKey((k) => k + 1);
   }, []);
 
@@ -105,31 +128,49 @@ export default function App() {
     <div className={`app${presenter ? " app--presenter" : ""}`}>
       <header className="shell-bar">
         <span className="shell-brand">
-          <span className="shell-logo" aria-hidden="true">HITL</span>
-          <h1>HITL MFA Lab</h1>
+          <span className="shell-logo brand-mark" aria-hidden="true">HITL</span>
+          <span className="shell-brand__text">
+            <span className="shell-brand__name">HITL MFA Lab</span>
+            <span className="shell-brand__tag" title={WORKSPACES[vertical]}>{WORKSPACES[vertical]}</span>
+          </span>
           {info?.mode === "real"
-            ? <span className="shell-badge shell-badge--real" data-testid="mode-badge">Real</span>
-            : <span className="shell-badge" data-testid="mode-badge">Mock</span>}
+            ? <span className="mode-chip" data-mode="real" data-testid="mode-badge">Real</span>
+            : <span className="mode-chip" data-mode="mock" data-testid="mode-badge">Mock</span>}
         </span>
-        <nav className="shell-nav" aria-label="Lab sections">
-          {TABS.map((t) => (
-            <a key={t.id} href={`#${t.id}`} aria-current={tab === t.id ? "page" : undefined}
-              onClick={(e) => { e.preventDefault(); select(t.id); }}>{t.label}</a>
-          ))}
-        </nav>
         <TopMenu
-          mode={{ value: info?.mode === "real" ? "real" : "mock", onChange: switchMode, realAvailable: info?.realAvailable ?? null, realHint: "Real is owner-run: it needs HMLAB_REAL_URL, HMLAB_REAL_AGENT_KEY and HMLAB_REAL_TOOL in this lab's .env. In Real mode every scenario calls your real gateway with its own amount; the human beats stay simulated." }}
-          vertical={{ value: vertical, onChange: setVertical, options: story ? story.verticals : ["retail"] }}
+          mode={{ value: info?.mode === "real" ? "real" : "mock", onChange: switchMode, realAvailable: info?.realAvailable ?? null, realHint: REAL_HINT }}
+          theme={{ value: theme, onChange: (value) => setShellPrefs((old) => ({ ...old, theme: value })) }}
+          fontSize={{ value: fontSize, onChange: (value) => setShellPrefs((old) => ({ ...old, fontSize: value })) }}
           present={{ active: presenter, onToggle: () => setPresenter((v) => !v) }}
           talkTrack={{ active: tab === "talk", onToggle: () => select("talk") }}
           help={{ onClick: () => setHelpOpen(true), title: "What this lab is, and what is simulated" }}
           version={info?.version || null}
+          shelfUrl={shelf?.shelfUrl || null}
           onReset={reset}
-          extra={<StoryToggle key={toggleKey} prefix={STORY_PREFIX} onChange={setStoryOn} />}
         >
-          <ReturnLink app="hitl-mfa-lab" variant="header" />
-          <ShelfLink />
-          <VerifyMark id="hitl-mfa-lab" />
+          <nav className="shell-nav shell-bar__nav" aria-label="Lab sections">
+            <span className="shell-nav__list">
+              {TABS.map((t) => (
+                <a key={t.id} href={`#${t.id}`} aria-current={tab === t.id ? "page" : undefined}
+                  onClick={(e) => { e.preventDefault(); select(t.id); }}>{t.label}</a>
+              ))}
+            </span>
+            <StoryToggle key={toggleKey} prefix={STORY_PREFIX} />
+            <label className="shell-business top-menu__ctl">Business pack
+              <select aria-label="Business" data-testid="vertical-select" value={vertical} onChange={(e) => setVertical(e.target.value)}>
+                {(story ? story.verticals : ["airlines"]).map((v) => <option key={v} value={v}>{v}</option>)}
+              </select>
+            </label>
+            <span className="shell-sheet-mode">
+              <span className="section-label" id="sheet-mode-label">Mode</span>
+              <span className="seg" role="group" aria-labelledby="sheet-mode-label">
+                <button type="button" aria-pressed={info?.mode !== "real"} data-testid="sheet-mode-mock" onClick={() => switchMode("mock")}>Mock</button>
+                <button type="button" aria-pressed={info?.mode === "real"} aria-disabled={info?.realAvailable === false} data-testid="sheet-mode-real" title={info?.realAvailable === false ? REAL_HINT : undefined} onClick={() => { if (info?.realAvailable !== false) switchMode("real"); }}>Real{info?.realAvailable === false ? <svg className="ic" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" width="1.25em" height="1.25em"><rect x="5" y="10.5" width="14" height="10" rx="2" /><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3M12 14.5v2" /></svg> : null}</button>
+              </span>
+            </span>
+            <ReturnLink app="hitl-mfa-lab" variant="header" className="shell-return" />
+            <VerifyMark id="hitl-mfa-lab" className="shell-verify" />
+          </nav>
         </TopMenu>
       </header>
       <main className="page">
@@ -148,7 +189,7 @@ export default function App() {
               {tab === "agent" && <AgentRunTab story={story} mode={info?.mode === "real" ? "real" : "mock"} resetSignal={resetSignal} />}
               {tab === "gate" && <PolicyGate key={vertical} vertical={vertical} mode={info?.mode === "real" ? "real" : "mock"} story={story} resetSignal={resetSignal} requestedId={requested} onSelect={pickScenario} />}
               {tab === "diagram" && <DiagramTab vertical={vertical} resetSignal={resetSignal} />}
-              {tab === "talk" && <TalkTrack talk={story.talkTrack} />}
+              {tab === "talk" && <TalkTrack talk={story.talkTrack} scenarios={story.scenarios} />}
             </>
           )}
         </div>

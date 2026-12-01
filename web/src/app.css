@@ -1,23 +1,80 @@
+:root { --head-h: 60px; }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--th-bg-page); color: var(--th-text); font-family: var(--font-sans); font-size: var(--font-size-base); }
 code { font-family: var(--font-mono); font-size: var(--font-size-2xs); }
 /* No side padding or width cap here: the body already has the 16px gutter, so the shell bar (-16px) runs edge to edge and .page centres the content. */
 .app { padding: 0 0 32px; }
-/* Shell bar (STANDALONE-UI-PATTERNS.md section 1): Core Dark in both themes, Ping Red gradient rule, full-bleed (the -16px
-   cancels the body gutter); wraps at 600px. position: relative anchors the TopMenu sign-in slot. */
-.shell-bar { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; margin: 0 -16px; padding: 10px 20px;
+/* Core Dark in both themes, with the shared 3px brand gradient and menu/popover
+   anchor. Geometry is app-owned; brand sizing stays in the pinned shared sheet. */
+.shell-bar { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 350; display: flex; flex-wrap: nowrap; align-items: center; gap: 8px 20px; margin: 0 -16px; padding: 7px 20px;
   background: var(--box-dark); color: var(--on-box); border-bottom: 3px solid transparent; border-image: var(--accent-gradient) 1; }
-.shell-bar h1 { margin: 0; color: var(--on-box); font-size: var(--font-size-lg); }
-.shell-brand  { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 10px; font-weight: 700; letter-spacing: 0.02em; }
+.shell-brand  { flex: 0 1 auto; font-weight: 700; letter-spacing: 0; }
+.shell-brand__text { max-width: 22rem; }
+.shell-brand__tag { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .shell-logo { display: inline-grid; place-items: center; min-width: 30px; height: 30px; padding: 0 4px; border-radius: var(--radius-sm); background: var(--accent-gradient); color: var(--on-accent); font: 800 var(--font-size-xs) var(--font-mono); }
-.shell-badge { padding: 2px 8px; border-radius: var(--radius-pill); border: 1px solid transparent; background: var(--accent-gradient); color: var(--on-accent); font: 700 var(--font-size-xs) var(--font-mono); letter-spacing: 0.06em; text-transform: uppercase; }
-.shell-badge--real { background: var(--surface-2); color: var(--status-warn); border-color: var(--status-warn); }
-.shell-nav { display: flex; gap: 4px; flex: 1 1 auto; } /* one row of pills, as in ui-standard-mock; when the bar is full the TopMenu wraps below, not the nav */
-.shell-nav a { padding: 5px 12px; border-radius: var(--radius-pill); border: 1px solid transparent; color: var(--on-box); text-decoration: none; font-size: var(--font-size-sm); font-weight: 500; white-space: nowrap; }
-.shell-nav a:hover { border-color: var(--on-box); }
-.shell-nav a[aria-current="page"] { background: var(--accent-gradient); color: var(--on-accent); font-weight: 600; }
-.shell-bar .shell-right { margin-left: auto; } /* TopMenu renders .top-menu.shell-right; its own layout stays */
-@media (max-width: 600px) { .shell-bar { gap: 10px; padding: 10px 16px; } .shell-nav { order: 3; flex-basis: 100%; flex-wrap: wrap; } .shell-nav a { display: inline-flex; align-items: center; min-height: 44px; } } /* four tabs (Agent run first) are wider than a phone: wrap, never scroll the page sideways */
+.shell-bar > .shell-brand { flex: 0 1 auto; min-width: 0; }
+.shell-brand__text { max-width: 18rem; }
+.shell-bar > .top-menu { flex: 1 1 0; margin-left: auto; min-width: 0; padding-left: 0; }
+.shell-bar .top-menu__row { flex: 1 1 auto; flex-wrap: nowrap; min-width: 0; }
+.shell-bar .shell-nav { order: -1; display: flex; flex: 0 1 auto; align-items: center; gap: 8px; min-width: 0; }
+.shell-bar .shell-nav > * { flex: 0 0 auto; }
+.shell-bar .shell-nav .shell-nav__list { display: flex; align-items: center; flex-wrap: nowrap; gap: 4px; }
+.shell-bar .shell-nav a { display: inline-flex; align-items: center; padding: 5px 12px; border: 1px solid transparent; border-radius: var(--r-md); color: var(--on-box); text-decoration: none; font-size: var(--font-size-sm); font-weight: var(--w-semi); white-space: nowrap; }
+.shell-bar .shell-nav a:hover { background: color-mix(in srgb, var(--on-box) 10%, transparent); }
+.shell-bar .shell-nav a[aria-current="page"] { background: color-mix(in srgb, var(--on-box) 16%, transparent); box-shadow: inset 0 -3px 0 var(--on-box-line); font-weight: var(--w-bold); }
+.shell-bar .story-toggle { display: inline-flex; white-space: nowrap; }
+.shell-bar .story-toggle button { background: transparent; color: var(--on-box); border-color: color-mix(in srgb, var(--on-box) 30%, transparent); }
+.shell-bar .sheet > .shell-nav { display: grid; gap: 12px; }
+.shell-bar .sheet .shell-nav a { color: var(--text); }
+.shell-bar .sheet .story-toggle { justify-self: start; }
+.shell-bar .sheet .story-toggle button { background: var(--surface); color: var(--text); }
+.shell-bar .sheet .story-toggle button[aria-pressed="true"] { background: var(--surface-2); color: var(--text); }
+.shell-bar .sheet .shell-business { display: inline-flex; justify-self: start; margin: 0; color: var(--text); }
+.shell-bar .sheet .shell-sheet-mode .seg { justify-self: start; }
+.shell-bar .sheet .verify { display: flex; }
+@container shell (max-width: 1799px) {
+  .shell-bar > .top-menu > .top-menu__row > .shell-bar__nav > .shell-business,
+  .shell-bar > .top-menu > .top-menu__row > .shell-bar__nav > .shell-verify { display: none; }
+}
+@container shell (max-width: 1599px) {
+  .shell-bar > .top-menu > .top-menu__row > [data-testid="talk-track-toggle"],
+  .shell-bar > .top-menu > .top-menu__row > [data-testid="version"] { display: none; }
+}
+@container shell (min-width: 900px) and (max-width: 1399px) {
+  .shell-bar .shell-brand__tag { display: none; }
+  .shell-bar > .top-menu > .top-menu__row > :not(.shell-bar__nav):not(.shell__menu):not(.seg) { display: none; }
+  .shell-bar > .top-menu > .top-menu__row > .shell__menu { display: inline-flex; }
+  .shell-bar .shell-nav a { padding-inline: 8px; }
+  .shell-bar, .shell-bar .top-menu__row { gap: 6px; }
+}
+@container shell (min-width: 1400px) and (max-width: 1599px) {
+  .shell-bar > .top-menu > .top-menu__row > [data-testid="presenter"] { display: none; }
+  .shell-bar .shell-brand__tag { display: none; }
+}
+@container shell (min-width: 600px) and (max-width: 899px) {
+  .shell-bar .shell-brand__tag { display: none; }
+  .shell-bar > .top-menu > .top-menu__row > .shell-bar__nav { display: none; }
+  .shell-bar > .top-menu > .top-menu__row > :not(.shell__menu):not(.seg):not(.shell-bar__nav) { display: none; }
+  .shell-bar > .top-menu > .top-menu__row > .shell__menu { display: inline-flex; }
+}
+.shell-bar > .top-menu > .top-menu__row > .shell-bar__nav > .shell-sheet-mode { display: none; }
+@container shell (max-width: 599px) {
+  .shell-bar { gap: 10px; padding: 7px 16px; }
+  .shell-bar > .top-menu > .top-menu__row > .seg,
+  .shell-bar > .top-menu > .top-menu__row > .shell-bar__nav { display: none; }
+  .sheet { max-height: calc(100dvh - var(--head-h)); overflow-y: auto; }
+  .shell-bar .sheet .shell-nav { display: grid; gap: 8px; }
+  .shell-bar .sheet .shell-nav .shell-nav__list { display: grid; gap: 2px; }
+  .shell-bar .sheet .shell-nav a { display: flex; min-height: 44px; padding: 11px 12px; color: var(--text); border-radius: var(--r-sm); white-space: normal; }
+  .shell-bar .sheet .shell-nav a[aria-current="page"] { background: var(--surface-2); box-shadow: inset 0 -3px 0 var(--accent-line); }
+  .shell-bar .sheet .shell-business { display: grid; align-items: start; height: auto; margin: 0; color: var(--text); }
+  .shell-bar .sheet .shell-business select { min-height: 44px; }
+  .shell-bar .sheet .pop__row > .seg { justify-self: start; }
+  .shell-bar .sheet .shell-sheet-mode { display: grid; gap: 6px; }
+  .shell-bar .sheet .story-toggle button { min-height: 44px; }
+  .shell-bar .sheet .shell-return { min-height: 44px; }
+}
+@media (max-width: 599px) { :root { --head-h: 64px; } .shell-brand__text { max-width: min(13rem, calc(100vw - 13rem)); } }
 /* Page frame (section 3): one centred 1100px column; the intro and the return strip follow the header. */
 .page { max-width: 2200px; margin: 0 auto; padding: 4px 0 32px; }
 .page-head { margin: 12px 0; }
@@ -54,7 +111,7 @@ label.inline { display: inline-flex; margin-top: 0; font-weight: 400; }
 .panel--warn { color: var(--th-status-warning-text); background: var(--th-status-warning-bg); border-color: var(--th-status-warning); margin: 0; }
 .seg { display: flex; flex-wrap: wrap; gap: 6px; }
 /* The picked scenario: a quiet tint plus the bar, the look the shared columns use, so the one solid red button on a page is the action (fleet UI standard, section 13). The in-flight "running" look (owner request 2026-11-19) is restated for .seg below, because this rule has more specificity than button.running. */
-.seg button[aria-pressed="true"] { background: var(--accent-soft); background-image: none; color: var(--th-text); border: 1px solid var(--th-accent); font-weight: 700; box-shadow: inset 0 -3px 0 var(--th-accent); }
+.gate .seg button[aria-pressed="true"] { background: var(--accent-soft); background-image: none; color: var(--th-text); border: 1px solid var(--th-accent); font-weight: 700; box-shadow: inset 0 -3px 0 var(--th-accent); }
 .lesson { margin: 10px 0 0; line-height: 1.5; }
 .json { margin: 4px 0; padding: 10px; background: var(--th-bg-inset); border-radius: var(--radius-md); font-family: var(--font-mono); font-size: var(--font-size-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
 .tag { display: inline-block; padding: 1px 8px; border-radius: var(--radius-pill); border: 1px solid var(--th-border-strong); background: var(--th-bg-inset); font-size: var(--font-size-2xs); font-weight: 600; }
@@ -75,6 +132,37 @@ label.inline { display: inline-flex; margin-top: 0; font-weight: 400; }
 .kv { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 10px 0 0; font-size: var(--font-size-sm); }
 .kv dt { font-weight: 600; color: var(--th-text-muted); } .kv dd { margin: 0; overflow-wrap: anywhere; } .kv ul { margin: 4px 0 0; padding-left: 18px; }
 @media (max-width: 480px) { .kv { grid-template-columns: 1fr; gap: 0; } .kv dd { margin-bottom: 8px; } }
+/* Agent evidence is app-owned composition around unchanged canonical views. Flow keeps
+   only its compact rail here: selecting any hop opens the shared floating detail dialog. */
+.run-evidence .flow-view { grid-template-columns: minmax(0, 1fr); }
+.run-evidence .flow-detail { display: none; }
+.run-evidence .flow-rail .rl { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
+.run-evidence .evcol__head > [data-testid="evidence-count"] { flex: 1 1 240px; }
+.run-evidence .evcol__act[aria-disabled="true"] { opacity: 0.6; }
+.run-evidence > * { min-width: 0; }
+.run-evidence-tabs { width: 100%; max-width: 100%; min-width: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; }
+.run-evidence-tabs button { flex: 0 0 auto; }
+.run-import { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; margin: 0; white-space: nowrap; }
+.run-import input { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
+.run-import:focus-within { outline: 2px solid var(--focus); outline-offset: 3px; border-radius: var(--r-sm); }
+.raw-event { display: grid; gap: 12px; min-width: 0; }
+.raw-event > p { margin: 0; }
+.raw-event__list { display: grid; gap: 8px; }
+.raw-event__list button { display: grid; grid-template-columns: 1.7rem minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; min-width: 0; padding: 10px; text-align: left; }
+.raw-event__list button > span:first-child { grid-row: 1 / 3; font: 700 var(--fs-sm) var(--font-mono); }
+.raw-event__list button code { min-width: 0; font: var(--font-size-2xs) var(--font-mono); overflow-wrap: anywhere; }
+.raw-event__list button > span:last-child { grid-column: 3; grid-row: 1 / 3; font-size: var(--fs-xs); }
+.raw-event-disclosure, .request-shape { margin: 8px 0; }
+.request-shape > .link { padding: 8px 0; }
+.request-shape label { display: flex; align-items: center; gap: 8px; }
+.run-decisions h2 { font-size: var(--fs-md); }
+@media (max-width: 599px) {
+  .run-evidence .evcol__head { align-items: stretch; }
+  .run-evidence .evcol__head > [data-testid="evidence-count"] { flex-basis: calc(100% - 90px); }
+  .run-evidence .flow-view__controls { justify-content: flex-start; }
+  .run-evidence .flow-rail .rl { grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); }
+}
+/* The legacy segmented style belongs to the old gate, never the neutral shared evidence tabs. */
 .field-error { color: var(--th-deny-text); background: var(--th-deny-bg); border: 1px solid var(--th-deny); border-radius: var(--radius-md); padding: 6px 10px; font-size: var(--font-size-sm); }
 details { margin: 6px 0; } summary { cursor: pointer; font-size: var(--font-size-sm); font-weight: 600; }
 .talk { padding-left: 22px; max-width: 80ch; } .talk h2 { font-size: var(--font-size-lg); margin: 14px 0 4px; } .talk p { margin: 0; line-height: 1.55; }
@@ -99,7 +187,7 @@ details { margin: 6px 0; } summary { cursor: pointer; font-size: var(--font-size
 /* The vendored ReturnLink uses the shared token names; map them to this app's tokens, for the return link only. */
 .return-link { --border: var(--th-border-strong); --surface: var(--th-bg-card); --text: var(--th-text); --focus: var(--th-status-info); }
 /* The vendored FloatingDialog (src/floating-dialog) uses the shared token names; map them to this app's tokens, for the dialog only. */
-.fd-backdrop, .fd-panel, .fd-placeholder, .fd-popout-document { --surface: var(--th-bg-card); --surface-2: var(--th-bg-inset); --border: var(--th-border-strong); --text: var(--th-text); --focus: var(--th-status-info); --accent: var(--th-accent); --accent-soft: var(--th-bg-hover); --status-warn: var(--th-status-warning); --font-primary: var(--font-sans); --shadow-ink: color-mix(in srgb, var(--th-text-lt) 45%, transparent); }
+.fd-backdrop, .fd-panel, .fd-placeholder, .fd-popout-document { --surface: var(--th-bg-card); --surface-2: var(--th-bg-inset); --border: var(--th-border-strong); --text: var(--th-text); --focus: var(--th-status-info); --accent: var(--th-accent); --accent-soft: var(--th-bg-hover); --status-warn: var(--th-status-warning); --font-primary: var(--font-sans); --shadow-ink: color-mix(in srgb, var(--th-text) 45%, transparent); }
 
 /* Numbered step badge next to panel headings. */
 .step-num { display: inline-grid; place-items: center; min-width: 22px; height: 22px; border-radius: 50%;

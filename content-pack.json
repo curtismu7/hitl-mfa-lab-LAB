@@ -6,7 +6,7 @@
   "demo": {
     "id": "hitl-mfa-lab",
     "name": "HITL MFA Lab",
-    "catalog": "D999",
+    "catalog": "D119",
     "baseUrl": "http://localhost:7680",
     "doctor": "/api/health",
     "tags": [
@@ -15,7 +15,8 @@
       "ciba",
       "authorize",
       "policy",
-      "mock-only"
+      "mock",
+      "owner-real"
     ]
   },
   "glossary": [
@@ -77,8 +78,19 @@
   ],
   "cards": [
     {
+      "id": "try-permit-low-value",
+      "label": "Scenario 1: ALLOW: $120 refund needs no human beat",
+      "description": "The refund is below the confirm bar. The same create_transfer engine permits it immediately: no consent, receipt or step-up is invented.",
+      "group": "try-it",
+      "action": {
+        "type": "route",
+        "href": "/#scenario-permit-low-value"
+      },
+      "story": "S01"
+    },
+    {
       "id": "try-consent-hitl",
-      "label": "Scenario 1: HITL: $300 needs human consent",
+      "label": "Scenario 2: HITL: $300 needs human consent",
       "description": "The amount clears the confirm bar but not the MFA bar: the agent pauses, a consent modal is surfaced, and only an explicit human approval (a single-use receipt) lets it proceed.",
       "group": "try-it",
       "action": {
@@ -88,11 +100,11 @@
       "terms": [
         "hitl"
       ],
-      "story": "S01"
+      "story": "S02"
     },
     {
       "id": "try-mfa-step-up",
-      "label": "Scenario 2: MFA: $600 steps up to device MFA",
+      "label": "Scenario 3: MFA: $600 steps up to device MFA",
       "description": "The amount clears the MFA bar: step-up OUTRANKS the consent gate — the human must complete device MFA (demo OTP 123123, a simulated device, not a real PingOne MFA code), then the policy re-evaluates to PERMIT.",
       "group": "try-it",
       "action": {
@@ -102,11 +114,11 @@
       "terms": [
         "mfa"
       ],
-      "story": "S02"
+      "story": "S03"
     },
     {
       "id": "try-ciba-150",
-      "label": "Scenario 3: CIBA: $150, approved out-of-band on the phone",
+      "label": "Scenario 4: CIBA: $150, approved out-of-band on the phone",
       "description": "Note the amount — below every band. A person in-browser would sail through. But an AGENT moving money is a sensitive agent-initiated action, so approval is requested out-of-band (bc-authorize, then poll) on the user's phone. Amount-independent by design.",
       "group": "try-it",
       "action": {
@@ -116,11 +128,11 @@
       "terms": [
         "ciba"
       ],
-      "story": "S03"
+      "story": "S04"
     },
     {
       "id": "try-pingid-push",
-      "label": "Scenario 4: PUSH: $150 approved with a PingID push on the phone",
+      "label": "Scenario 5: PUSH: $150 approved with a PingID push on the phone",
       "description": "The policy requires a PingID push for this agent call, whatever the amount. In this standalone beat the phone is an in-page mock and the push is simulated — the lab never calls PingID here (the PRIVILEGE scenario's approval push is the real tenant one). Approve mints a single-use, amount-bound credit and the retry runs once, \"No, it's not me\" leaves it held. In your own PingOne environment the same push goes to a real phone (see the PingID setup wizard).",
       "group": "try-it",
       "action": {
@@ -131,11 +143,11 @@
         "mfa",
         "ciba"
       ],
-      "story": "S04"
+      "story": "S05"
     },
     {
       "id": "try-deny-ceiling",
-      "label": "Scenario 5: DENY: $2500 exceeds the hard limit",
+      "label": "Scenario 6: DENY: $2500 exceeds the hard limit",
       "description": "Above the ceiling the policy denies outright. DENY outranks every obligation — no receipt, no MFA, no approval can clear it.",
       "group": "try-it",
       "action": {
@@ -145,12 +157,12 @@
       "terms": [
         "deny"
       ],
-      "story": "S05"
+      "story": "S06"
     },
     {
       "id": "try-privilege-pingid",
-      "label": "Scenario 6: PRIVILEGE: $150 held for PingID approval",
-      "description": "An AI policy on the Privilege gateway holds this agent call (403 pending_approval) whatever the amount. The approver opens HITL Requests, approves, and PingID confirms them with a push or a passcode. The agent retries with the approval id inside 90 seconds and the transfer runs, once. Reject, or refuse the PingID prompt, and nothing runs.",
+      "label": "Scenario 7: PRIVILEGE: $150 held for PingID approval",
+      "description": "An AI policy enforced by the AI Gateway in PingOne Privilege holds this agent call (403 pending_approval) whatever the amount. The approver opens HITL Requests, approves, and PingID confirms them with a push or a passcode. The agent retries with the approval id inside 90 seconds and the transfer runs, once. Reject, or refuse the PingID prompt, and nothing runs.",
       "group": "try-it",
       "action": {
         "type": "route",
@@ -160,11 +172,11 @@
         "hitl",
         "mfa"
       ],
-      "story": "S06"
+      "story": "S07"
     },
     {
       "id": "try-receipt-replay",
-      "label": "Scenario 7: REPLAY: the same approved receipt cannot be used twice",
+      "label": "Scenario 8: REPLAY: the same approved receipt cannot be used twice",
       "description": "An approved $300 consent receipt discharges the gate ONCE (consume-on-use). Retrying the same transfer after the credit is spent re-challenges — a stolen receipt cannot approve a second transfer.",
       "group": "try-it",
       "action": {
@@ -174,11 +186,11 @@
       "terms": [
         "receipts"
       ],
-      "story": "S07"
+      "story": "S08"
     },
     {
       "id": "try-receipt-amount-bound",
-      "label": "Scenario 8: BOUND: approving $300 does not authorize $600",
+      "label": "Scenario 9: BOUND: approving $300 does not authorize $600",
       "description": "The receipt is amount-bound: a credit approved for $300 discharges only calls at or below $300. The $600 call ignores it and steps up to MFA.",
       "group": "try-it",
       "action": {
@@ -188,7 +200,7 @@
       "terms": [
         "receipts"
       ],
-      "story": "S08"
+      "story": "S09"
     },
     {
       "id": "concept-editor",
@@ -214,41 +226,46 @@
   "stories": [
     {
       "id": "S01",
+      "title": "ALLOW: $120 refund needs no human beat",
+      "say": "The refund is below the confirm bar. The same create_transfer engine permits it immediately: no consent, receipt or step-up is invented."
+    },
+    {
+      "id": "S02",
       "title": "HITL: $300 needs human consent",
       "say": "The amount clears the confirm bar but not the MFA bar: the agent pauses, a consent modal is surfaced, and only an explicit human approval (a single-use receipt) lets it proceed."
     },
     {
-      "id": "S02",
+      "id": "S03",
       "title": "MFA: $600 steps up to device MFA",
       "say": "The amount clears the MFA bar: step-up OUTRANKS the consent gate — the human must complete device MFA (demo OTP 123123, a simulated device, not a real PingOne MFA code), then the policy re-evaluates to PERMIT."
     },
     {
-      "id": "S03",
+      "id": "S04",
       "title": "CIBA: $150, approved out-of-band on the phone",
       "say": "Note the amount — below every band. A person in-browser would sail through. But an AGENT moving money is a sensitive agent-initiated action, so approval is requested out-of-band (bc-authorize, then poll) on the user's phone. Amount-independent by design."
     },
     {
-      "id": "S04",
+      "id": "S05",
       "title": "PUSH: $150 approved with a PingID push on the phone",
       "say": "The policy requires a PingID push for this agent call, whatever the amount. In this standalone beat the phone is an in-page mock and the push is simulated — the lab never calls PingID here (the PRIVILEGE scenario's approval push is the real tenant one). Approve mints a single-use, amount-bound credit and the retry runs once, \"No, it's not me\" leaves it held. In your own PingOne environment the same push goes to a real phone (see the PingID setup wizard)."
     },
     {
-      "id": "S05",
+      "id": "S06",
       "title": "DENY: $2500 exceeds the hard limit",
       "say": "Above the ceiling the policy denies outright. DENY outranks every obligation — no receipt, no MFA, no approval can clear it."
     },
     {
-      "id": "S06",
+      "id": "S07",
       "title": "PRIVILEGE: $150 held for PingID approval",
-      "say": "An AI policy on the Privilege gateway holds this agent call (403 pending_approval) whatever the amount. The approver opens HITL Requests, approves, and PingID confirms them with a push or a passcode. The agent retries with the approval id inside 90 seconds and the transfer runs, once. Reject, or refuse the PingID prompt, and nothing runs."
+      "say": "An AI policy enforced by the AI Gateway in PingOne Privilege holds this agent call (403 pending_approval) whatever the amount. The approver opens HITL Requests, approves, and PingID confirms them with a push or a passcode. The agent retries with the approval id inside 90 seconds and the transfer runs, once. Reject, or refuse the PingID prompt, and nothing runs."
     },
     {
-      "id": "S07",
+      "id": "S08",
       "title": "REPLAY: the same approved receipt cannot be used twice",
       "say": "An approved $300 consent receipt discharges the gate ONCE (consume-on-use). Retrying the same transfer after the credit is spent re-challenges — a stolen receipt cannot approve a second transfer."
     },
     {
-      "id": "S08",
+      "id": "S09",
       "title": "BOUND: approving $300 does not authorize $600",
       "say": "The receipt is amount-bound: a credit approved for $300 discharges only calls at or below $300. The $600 call ignores it and steps up to MFA."
     }
