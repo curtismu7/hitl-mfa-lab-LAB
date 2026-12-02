@@ -3,7 +3,7 @@
 // the header counts "n of N hops", the tab is honestly the mock engine, and REPLAY / BOUND remain available with their own calls.
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, act, within } from "@testing-library/react";
-import AgentRunTab, { replyOf } from "./AgentRunTab.jsx";
+import AgentRunTab, { replyOf, promptOf, caseFor } from "./AgentRunTab.jsx";
 
 // The reveal hook is the vendored real one; this wrapper only records what the tab hands it and lets a test hold the reveal at a chosen point.
 const hookCalls = [];
@@ -41,10 +41,13 @@ const permitted = { ok: true, status: 200, body: { decision: "PERMIT", amount: 1
 beforeEach(() => { window.location.hash = ""; hookCalls.length = 0; force.live = null; });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
-const run = () => fireEvent.click(screen.getByTestId("composer-run"));
-const pick = (title) => fireEvent.click(screen.getByText(title));
+// The tab is a chat: run() types the current use case's prompt and presses Send; pick(title) chooses which use case run() asks for.
+let current = null;
+const say = (text) => { fireEvent.change(screen.getByTestId("composer-input"), { target: { value: text } }); fireEvent.click(screen.getByTestId("composer-send")); };
+const run = () => say(promptOf(current));
+const pick = (title) => { current = Object.values(SC).find((s) => s.title === title); };
 const approve = () => fireEvent.click(screen.getByTestId("approval-approve"));
-const mount = (...cases) => render(<AgentRunTab story={storyOf(...cases)} mode="mock" resetSignal={0} />);
+const mount = (...cases) => { current = cases[0]; return render(<AgentRunTab story={storyOf(...cases)} mode="mock" resetSignal={0} />); };
 
 describe("replyOf derives the reply from the run", () => {
   it("DENY", () => {
@@ -78,17 +81,17 @@ describe("replyOf derives the reply from the run", () => {
 });
 
 describe("AgentRunTab", () => {
-  it("renders the use-case picker, run composer and evidence column", async () => {
+  it("renders the chat (prompt list and composer) and the evidence column", async () => {
     mount(SC.consent, SC.deny);
     expect(screen.getByTestId("agent-column")).toBeTruthy();
     expect(screen.getByTestId("evidence-column")).toBeTruthy();
-    expect(screen.getByText("DENY: $2500")).toBeTruthy();
+    expect(screen.getByRole("option", { name: promptOf(SC.deny) })).toBeTruthy();
   });
 
   it("offers the approved low-value refund as a real opt-in PERMIT case, including BOUND", () => {
     mount(SC.consent, SC.deny, SC.bound, SC.allow);
-    expect(screen.getByText("ALLOW: $120 refund")).toBeTruthy();
-    expect(screen.getByText("BOUND: $300 is not $600")).toBeTruthy();
+    expect(screen.getByRole("option", { name: promptOf(SC.allow) })).toBeTruthy();
+    expect(screen.getByRole("option", { name: promptOf(SC.bound) })).toBeTruthy();
     expect(within(screen.getByTestId("agent-column")).getByText("AirGuard Airline", { exact: false })).toBeTruthy();
   });
 
@@ -119,6 +122,7 @@ describe("AgentRunTab", () => {
   it("the header counts n of N while the run is drawn, and says MOCK engine in both switch states (SEQ-9, SEQ-7)", async () => {
     runTool.mockResolvedValue(blocked("mcp_hitl_required", { challengeId: "c1" }));
     for (const mode of ["mock", "real"]) {
+      current = SC.consent;
       const { unmount } = render(<AgentRunTab story={storyOf(SC.consent)} mode={mode} resetSignal={0} />);
       force.live = { revealed: 1, held: false, playing: true, done: false, shown: held3.slice(0, 1), last: held3[0] };
       run();
@@ -287,7 +291,7 @@ describe("Approve really clears the beat and the retry joins the same run (SEQ-3
     expect(document.body.textContent).not.toMatch(/declined; nothing ran/);
   });
 
-  it("Decline tells the gate it was refused, runs nothing, and the Run button works again", async () => {
+  it("Decline tells the gate it was refused, runs nothing, and Send works again", async () => {
     runTool.mockResolvedValueOnce(blocked("mcp_hitl_required", { challengeId: "c1", amount: 300 }));
     respondConsent.mockResolvedValue({ ok: true, status: 200, body: {} });
     mount(SC.consent);
@@ -297,7 +301,8 @@ describe("Approve really clears the beat and the retry joins the same run (SEQ-3
     await waitFor(() => expect(respondConsent).toHaveBeenCalledWith({ challengeId: "c1", decision: "denied" }));
     expect(runTool).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(screen.queryByTestId("approval")).toBeNull());
-    expect(screen.getByTestId("composer-run").disabled).toBe(false);
+    fireEvent.change(screen.getByTestId("composer-input"), { target: { value: "refund $120" } });
+    expect(screen.getByTestId("composer-send").getAttribute("aria-disabled")).toBeNull();
     expect(screen.getByTestId("agent-status").textContent).not.toMatch(/held|waiting/i);
   });
 });
@@ -305,8 +310,8 @@ describe("Approve really clears the beat and the retry joins the same run (SEQ-3
 describe("REPLAY and BOUND on the Agent run tab (SEQ-10)", () => {
   it("BOUND is offered as its own step-up; the smaller receipt arrives only from an earlier HITL run; REPLAY is offered", () => {
     mount(SC.consent, SC.replay, SC.bound);
-    expect(screen.getByText(SC.bound.title)).toBeTruthy();
-    expect(screen.getByText(SC.replay.title)).toBeTruthy();
+    expect(screen.getByRole("option", { name: promptOf(SC.bound) })).toBeTruthy();
+    expect(screen.getByRole("option", { name: promptOf(SC.replay) })).toBeTruthy();
   });
 
   it("REPLAY: after the approved retry runs once, the same call is sent again and the spent receipt is challenged again", async () => {
@@ -500,7 +505,7 @@ describe("six-view selected-run evidence", () => {
     await new Promise((resolve) => setTimeout(resolve, 40));
     expect(screen.getByTestId("import-notice")).toHaveTextContent("read-only"); // effects must not erase the successful import notice
     expect(runTool).toHaveBeenCalledTimes(1);
-    expect(screen.queryByTestId("composer-run")).toBeNull();
+    expect(screen.queryByTestId("composer-input")).toBeNull();
     expect(screen.getByTestId("verdict-banner")).toHaveTextContent("ALLOWED"); // this rich export contains the actual HTTP answer
     const canonicalFile = new File([JSON.stringify({ format: "agent-run/1", turns: [], hops: permitted.body.demoHops })], "canonical.json");
     fireEvent.change(screen.getByTestId("import-run"), { target: { files: [canonicalFile] } });
@@ -513,7 +518,7 @@ describe("six-view selected-run evidence", () => {
     expect(await screen.findByTestId("verdict-banner")).toHaveTextContent("ALLOWED");
     expect(runTool).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByTestId("leave-import"));
-    expect(screen.getByTestId("composer-run")).toBeTruthy();
+    expect(screen.getByTestId("composer-input")).toBeTruthy();
   });
 
   it("leaving an import cancels an invalidated approval without a retry", async () => {
@@ -548,5 +553,69 @@ describe("the tab is the mock engine and says so (SEQ-7)", () => {
     expect(document.body.textContent).toMatch(/mock engine/i);
     expect(document.body.textContent).toMatch(/Transfer gate/);
     expect(document.body.textContent).not.toMatch(/REAL gateway/);
+  });
+});
+
+// Owner 2026-12-02: "we seem to have lost the Agent interface, which was the whole idea". The tab is a chat with the agent, as in the approved
+// mock (AI-DEMO-Standalone docs/final-ui-standard/after-hitl-full-app.html): a greeting, prompts, a type box with Send, the visitor's own words.
+describe("the agent is a chat (CHAT-1..7)", () => {
+  it("CHAT-1 greets the visitor and offers a type box with Send, not a Run button", () => {
+    mount(SC.allow, SC.consent, SC.deny);
+    expect(within(screen.getByTestId("agent-column")).getByText("Ask me to refund a passenger")).toBeTruthy();
+    expect(screen.getByTestId("composer-input").getAttribute("placeholder")).toBe("Try: refund $300");
+    expect(screen.getByTestId("composer-send")).toBeTruthy();
+    expect(screen.queryByTestId("composer-run")).toBeNull();
+  });
+
+  it("CHAT-2 a typed amount is sent as it is, and the turn shows the visitor's own words", async () => {
+    runTool.mockResolvedValue({ ok: true, status: 200, body: { decision: "PERMIT", amount: 450, demoHops: [hop(1, "tool-call"), hop(2, "verdict")] } });
+    mount(SC.allow, SC.consent, SC.deny);
+    say("Please refund $450 to Dana");
+    await waitFor(() => expect(runTool).toHaveBeenCalledWith({ tool: "create_transfer", amount: 450 }));
+    expect(within(screen.getByTestId("turns")).getByText("Please refund $450 to Dana")).toBeTruthy();
+  });
+
+  it("CHAT-3 a typed amount that matches a use case runs that use case", async () => {
+    runTool.mockResolvedValue(blocked("mcp_hitl_required", { challengeId: "c1", amount: 300 }));
+    mount(SC.allow, SC.consent, SC.deny);
+    say("refund 300 dollars please");
+    await waitFor(() => expect(runTool).toHaveBeenCalledWith({ tool: "create_transfer", amount: 300 }));
+    expect(await screen.findByTestId("approval")).toBeTruthy();
+  });
+
+  it("CHAT-4 asking for the phone, a push or Privilege runs that use case with its own call", async () => {
+    runTool.mockResolvedValue(blocked("ciba_required", { amount: 150 }));
+    mount(SC.allow, SC.ciba, SC.push, SC.priv);
+    say("do it, but ask me on my phone");
+    await waitFor(() => expect(runTool).toHaveBeenCalledWith({ tool: "create_transfer", amount: 150, step_up_method: "ciba" }));
+  });
+
+  it("CHAT-5 no amount: the agent asks for one, sends nothing, and is not left working", async () => {
+    mount(SC.allow, SC.consent);
+    say("refund the passenger");
+    expect(await screen.findByText(/How much should I refund\?/)).toBeTruthy();
+    expect(runTool).not.toHaveBeenCalled();
+    expect(screen.queryByText("Working on it…")).toBeNull();
+  });
+
+  it("CHAT-6 a prompt picked from All prompts is sent at once, in the prompt's words", async () => {
+    runTool.mockResolvedValue(blocked("mcp_step_up_required", { step_up_method: "p1mfa" }, 428));
+    mount(SC.allow, SC.consent, SC.bound);
+    fireEvent.change(screen.getByTestId("wtt-select"), { target: { value: SC.bound.id } });
+    await waitFor(() => expect(runTool).toHaveBeenCalledWith({ tool: "create_transfer", amount: 600 }));
+    expect(within(screen.getByTestId("turns")).getByText(promptOf(SC.bound))).toBeTruthy();
+  });
+
+  it("CHAT-7 promptOf reads each use case's own call; caseFor reads typed text back to the same case", () => {
+    const all = Object.values(SC);
+    expect(promptOf(SC.allow)).toBe("Refund $120");
+    expect(promptOf(SC.deny)).toBe("Refund $2,500");
+    expect(promptOf(SC.ciba)).toBe("Refund $150, ask me on my phone");
+    expect(promptOf(SC.bound)).toBe("Use my $300 approval to refund $600");
+    for (const sc of all) expect(caseFor(promptOf(sc), all)).toBe(sc);
+    expect(caseFor("send $75", all).call).toEqual({ tool: "create_transfer", amount: 75 });
+    expect(caseFor("refund $1,250.50", all).call.amount).toBe(1250.5);
+    expect(caseFor("hello", all)).toBeNull();
+    expect(caseFor("same call again", all)).toBe(SC.replay);
   });
 });
