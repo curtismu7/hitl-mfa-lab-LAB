@@ -712,29 +712,109 @@ describe("createOverlay", () => {
     } finally { o.destroy(); if (oldScrollHeight) Object.defineProperty(HTMLElement.prototype, "scrollHeight", oldScrollHeight); else delete HTMLElement.prototype.scrollHeight; HTMLElement.prototype.getBoundingClientRect = orig; Object.defineProperties(window, oldSize); }
   });
 
-  test("long informational captions and video prompts retain their whole unclipped presentation", () => {
-    document.body.innerHTML = '<button id="go">Go</button>';
+  test("long informational captions, native controls and video prompts retain their whole unclipped presentation", () => {
+    document.body.innerHTML = '<button id="go">Go</button><section id="panel"><p>long informational panel</p></section><div class="story-bar"></div>';
     const rect = (x) => ({ ...x, right: x.left + x.width, bottom: x.top + x.height });
     const go = document.getElementById("go");
     go.scrollIntoView = vi.fn();
-    document.getElementById("go").getBoundingClientRect = () => rect({ left: 46, top: 481, width: 134, height: 44 });
+    document.getElementById("panel").scrollIntoView = vi.fn();
+    go.getBoundingClientRect = () => rect({ left: 46, top: 481, width: 134, height: 44 });
+    document.getElementById("panel").getBoundingClientRect = () => rect({ left: 17, top: 477, width: 356, height: 121 });
+    document.querySelector(".story-bar").getBoundingClientRect = () => rect({ left: 14, top: 593, width: 362, height: 163 });
     const orig = HTMLElement.prototype.getBoundingClientRect;
     HTMLElement.prototype.getBoundingClientRect = function () { return this.classList.contains("story-bub") ? rect({ left: 0, top: 0, width: 366, height: 371 }) : orig.call(this); };
     const oldSize = Object.fromEntries(["innerWidth", "innerHeight"].map((name) => [name, Object.getOwnPropertyDescriptor(window, name)]));
     Object.defineProperties(window, { innerWidth: { value: 390, configurable: true }, innerHeight: { value: 844, configurable: true } });
     try {
-      mk().cap({ n: 1, total: 1, title: "Full facts", text: "All text stays.", target: go });
+      mk().cap({ n: 1, total: 1, title: "Native control", text: "All text stays.", target: go });
       expect(document.querySelector(".story-bub").style.maxHeight).toBe("");
       expect(document.querySelector(".story-bub").getAttribute("tabindex")).toBeNull();
+      mk().cap({ n: 1, total: 1, title: "Full facts", text: "All text stays.", target: "#panel" });
+      expect(document.querySelector(".story-bub").style.maxHeight).toBe("");
+      expect(document.querySelector(".story-bub").getAttribute("tabindex")).toBeNull();
+      expect(document.getElementById("panel").scrollIntoView).not.toHaveBeenCalledWith(expect.objectContaining({ block: "center" }));
       mk({ follow: false }).cap({ n: 1, total: 1, title: "Video facts", text: "All text stays.", target: go, actionTarget: go });
       expect(document.querySelector(".story-bub").style.maxHeight).toBe("");
       expect(document.querySelector(".story-bub").getAttribute("tabindex")).toBeNull();
     } finally { HTMLElement.prototype.getBoundingClientRect = orig; Object.defineProperties(window, oldSize); }
   });
 
-  // A non-actionable panel taller than the remaining phone band cannot be
-  // separated from a full-width caption without changing the presentation.
-  // Browser evidence keeps this residual intersection explicit and failing.
+  test("regression: a non-actionable phone caption keeps its complete text above its small evidence target", () => {
+    document.body.innerHTML = '<p id="evidence">403 pending approval</p><div class="story-bar"></div>';
+    const evidence = document.getElementById("evidence");
+    evidence.scrollIntoView = vi.fn();
+    const rect = (x) => ({ ...x, right: x.left + x.width, bottom: x.top + x.height });
+    evidence.getBoundingClientRect = () => rect({ left: 17, top: 477, width: 356, height: 85 });
+    const bar = { left: 14, top: 593, width: 362, height: 163 };
+    document.querySelector(".story-bar").getBoundingClientRect = () => rect(bar);
+    const orig = HTMLElement.prototype.getBoundingClientRect;
+    const oldSize = Object.fromEntries(["innerWidth", "innerHeight"].map((name) => [name, Object.getOwnPropertyDescriptor(window, name)]));
+    Object.defineProperties(window, { innerWidth: { value: 390, configurable: true }, innerHeight: { value: 844, configurable: true } });
+    HTMLElement.prototype.getBoundingClientRect = function () {
+      if (this.classList.contains("story-bub")) {
+        const height = this.style.maxHeight ? Math.min(338, parseFloat(this.style.maxHeight)) : 338;
+        return rect({ left: parseFloat(this.style.left) || 0, top: parseFloat(this.style.top) || 0, width: 366, height });
+      }
+      return orig.call(this);
+    };
+    const oldScrollHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollHeight");
+    Object.defineProperty(HTMLElement.prototype, "scrollHeight", { configurable: true, get() { return this.classList.contains("story-bub") ? 338 : 0; } });
+    const o = mk({ follow: true });
+    o.proof({ cells: [{ label: "hops run", value: 1 }], top: () => 0 });
+    document.querySelector(".story-proof").getBoundingClientRect = () => rect({ left: 0, top: 61, width: 390, height: 73 });
+    try {
+      o.cap({ n: 3, total: 9, title: "Held, not refused", text: "Every original word remains present.", target: "#evidence", prefer: "left", lines: ["403 pending approval"] });
+      // End-scrolling an 85 px evidence item to the proof strip at 134 px
+      // leaves <100 px above it and used to put the caption on top of it.
+      // Keep this small evidence in the usable band instead.
+      expect(evidence.scrollIntoView).toHaveBeenCalledWith({ block: "center", inline: "nearest", behavior: "instant" });
+      const bubble = document.querySelector(".story-bub");
+      const box = bubble.getBoundingClientRect();
+      const target = evidence.getBoundingClientRect();
+      const ring = { left: target.left - 5, top: target.top - 5, right: target.right + 5, bottom: target.bottom + 5 };
+      expect(evidence.scrollIntoView).toHaveBeenCalledWith({ block: "center", inline: "nearest", behavior: "instant" });
+      expect(under(box, ring, box.width, box.height)).toBe(false);
+      expect(under(box, bar, box.width, box.height)).toBe(false);
+      expect(parseFloat(bubble.style.maxHeight)).toBe(box.height);
+      expect(box.height).toBeLessThan(338);
+      expect(bubble.tabIndex).toBe(0);
+      expect(bubble.getAttribute("aria-label")).toContain("Scroll for the complete instruction.");
+      expect(bubble.querySelector("h3").textContent).toBe("Held, not refused");
+      expect(bubble.querySelector("p").textContent).toBe("Every original word remains present.");
+      expect(bubble.querySelector("li").textContent).toBe("403 pending approval");
+      bubble.focus();
+      fireEvent.keyDown(bubble, { key: "End" });
+      expect(bubble.scrollTop).toBe(338);
+      fireEvent.keyDown(bubble, { key: "Home" });
+      expect(bubble.scrollTop).toBe(0);
+    } finally {
+      o.destroy();
+      if (oldScrollHeight) Object.defineProperty(HTMLElement.prototype, "scrollHeight", oldScrollHeight); else delete HTMLElement.prototype.scrollHeight;
+      HTMLElement.prototype.getBoundingClientRect = orig;
+      Object.defineProperties(window, oldSize);
+    }
+  });
+
+  test("a too-small evidence band is reported by unchanged geometry, not by deducing a false clear placement", () => {
+    document.body.innerHTML = '<p id="evidence">small band</p><div class="story-bar"></div>';
+    const evidence = document.getElementById("evidence");
+    evidence.scrollIntoView = vi.fn();
+    const rect = (x) => ({ ...x, right: x.left + x.width, bottom: x.top + x.height });
+    evidence.getBoundingClientRect = () => rect({ left: 17, top: 210, width: 356, height: 25 });
+    document.querySelector(".story-bar").getBoundingClientRect = () => rect({ left: 14, top: 593, width: 362, height: 163 });
+    const orig = HTMLElement.prototype.getBoundingClientRect;
+    const oldSize = Object.fromEntries(["innerWidth", "innerHeight"].map((name) => [name, Object.getOwnPropertyDescriptor(window, name)]));
+    Object.defineProperties(window, { innerWidth: { value: 390, configurable: true }, innerHeight: { value: 844, configurable: true } });
+    HTMLElement.prototype.getBoundingClientRect = function () { return this.classList.contains("story-bub") ? rect({ left: 0, top: 0, width: 366, height: 338 }) : orig.call(this); };
+    const o = mk({ follow: true });
+    o.proof({ cells: [{ label: "hops run", value: 1 }], top: () => 0 });
+    document.querySelector(".story-proof").getBoundingClientRect = () => rect({ left: 0, top: 61, width: 390, height: 73 });
+    try {
+      o.cap({ n: 1, total: 1, title: "Small band", text: "Keep every word.", target: evidence });
+      expect(document.querySelector(".story-bub").style.maxHeight).toBe("");
+      expect(document.querySelector(".story-bub").getAttribute("tabindex")).toBeNull();
+    } finally { o.destroy(); HTMLElement.prototype.getBoundingClientRect = orig; Object.defineProperties(window, oldSize); }
+  });
 
   test("regression: a fully clipped target has no zero-sized placement highlight", () => {
     document.body.innerHTML = '<button id="t">offscreen</button>';

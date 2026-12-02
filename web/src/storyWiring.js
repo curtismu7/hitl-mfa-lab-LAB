@@ -134,12 +134,21 @@ export function createHost({ win = window, doc = document, mode = () => 'mock', 
 
 // ---- finding what a bubble points at
 // A step's target is mode-dependent: the mock beat shows the Privilege modal / phone; the real path shows the gateway trace / waiting panel.
-function targetFor(doc, t, host) {
+function targetFor(doc, t, host, compact = false, win = window) {
   if (!t) return null;
   if (typeof t === 'string') return t;
   if (t.selector) {
     const real = t.real && host.mode() === 'real' ? t.real : null;
-    return () => doc.querySelector(real || t.selector);
+    return () => {
+      const present = (el) => el?.isConnected === false ? null : el;
+      const full = present(doc.querySelector(real || t.selector));
+      // The viewport is known here, not in the script's pure data. A phone focuses
+      // the fact being narrated; desktop and Real keep their existing panel target.
+      if (compact && !real && t.desktop) {
+        return win.innerWidth < 600 ? (full || present(doc.querySelector(t.desktop))) : present(doc.querySelector(t.desktop));
+      }
+      return full;
+    };
   }
   return null;
 }
@@ -170,7 +179,7 @@ export function buildSteps({ captions, host, doc = document, win = window, scrip
     const step = { key: s.key, tab: s.tab, type: s.type, trigger: s.trigger, modes: s.modes, sampleKey: s.sampleKey, prefer: s.prefer, place: s.place, fixedSecs: s.fixedSecs, frameTimeoutMs: s.frameTimeoutMs, spot: s.spot, scene: s.scene };
     if (s.prompt && (!s.prompt.modes || s.prompt.modes.includes(host.mode()))) step.prompt = s.prompt;
     if (s.type === 'bubble') {
-      step.target = targetFor(doc, s.target, host);
+      step.target = targetFor(doc, s.target, host, true, win);
       const lines = linesFor(doc, s);
       if (lines) step.lines = lines;
     }

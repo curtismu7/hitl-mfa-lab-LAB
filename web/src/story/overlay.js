@@ -437,10 +437,17 @@ export function createOverlay({ scale = 1, follow = true, doc = (typeof document
     const shortPhone = follow && vw < 600;
     const oversized = tr0 && tr0.bottom - tr0.top > vh - vt - 240;
     const action = resolve(o.actionTarget);
+    // Small means at most 120 CSS px tall. A larger informational panel, or a
+    // native control without an explicit actionTarget, is not evidence to clip.
+    const smallEvidence = !action && tr0 && tr0.height <= 120 && !t.matches('button,input,select,textarea,a[href],[role=button]');
     const anchor = action || (shortPhone && oversized ? t.querySelector('button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),a[href]') || t : t);
     if (scroll && anchor && anchor.scrollIntoView) {
       phoneScrollRoom(anchor, true, tallBelow && !action, tr0);
-      if (!shortPhone) anchor.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+      // Small phone evidence belongs in the narrow evidence band below the
+      // proof strip. Scrolling it all the way to that strip leaves nowhere
+      // for its caption and breaks the resulting highlight/caption intersection.
+      if (shortPhone && smallEvidence) anchor.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+      else if (!shortPhone) anchor.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
     }
     // A non-action fixed sheet remains app-owned content: do not move the
     // entire sheet, or hide a header, to force a caption fit.
@@ -473,14 +480,14 @@ export function createOverlay({ scale = 1, follow = true, doc = (typeof document
     }
     b.style.visibility = 'hidden'; root().appendChild(b); els.push(b);
     let br = b.getBoundingClientRect();
-    // The phone prompt is an instruction beside a control. If its full
-    // reading card cannot coexist with that control and the bar, keep every
-    // word in a keyboard-focusable scroll area rather than covering the only
-    // enabled press target. Desktop/video and informational panels are intact.
+    // A phone prompt must leave its press target clear; a small evidence
+    // element needs the same clearance for a caption whose full size cannot
+    // coexist with it. Keep every word in a keyboard-focusable reading card.
+    // Desktop/video captions and a too-small band are unchanged.
     const actionBefore = r0 || action?.getBoundingClientRect();
     const actionBar = doc.querySelector('.story-bar')?.getBoundingClientRect();
     /* Geometry is measured, not assumed, on every redraw. */
-    if (shortPhone && action && actionBefore && actionBar?.width) {
+    if (shortPhone && (action || smallEvidence) && actionBefore && actionBar?.width) {
       const available = Math.min(br.height, actionBefore.top - vt - GAP, actionBar.top - vt - M * 2);
       if (available >= 100 && available < br.height) {
         b.classList.add('story-bub-action');

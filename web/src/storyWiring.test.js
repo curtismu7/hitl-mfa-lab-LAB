@@ -278,6 +278,51 @@ describe("the live Story effects describe the gate walk (S5)", () => {
   });
 });
 
+describe("compact phone retains the existing push and approval beats with ordinary controls", () => {
+  it("both widths preserve the original captions with no app-only caption composition", () => {
+    for (const innerWidth of [390, 1440]) {
+      const host = createHost();
+      const built = buildSteps({ captions: CAPTIONS, host, win: { innerWidth } });
+      for (const key of ["push", "approve"]) {
+        expect(built.find((s) => s.key === key).sampleKey).toBe(`sample_${key}`);
+        // The shared engine selects the Mock wording from this unchanged sampleKey.
+        expect(built.find((s) => s.key === key).transform).toBeUndefined();
+        expect(built.find((s) => s.key === key).actionTarget).toBeUndefined();
+      }
+      host.dispose();
+    }
+  });
+});
+
+describe("compact phone evidence targets (owner visual review)", () => {
+  const cases = {
+    hold: { selector: '[data-testid=privilege-queue]', desktop: '[data-testid=privilege-modal]', real: '[data-testid=gateway-trace] details.gw-ex' },
+    push: { selector: '[data-testid=pingid-phone-screen] .phone__msg', desktop: '[data-testid=pingid-phone-screen]', real: '[data-testid=real-waiting]' },
+    retry: { selector: '[data-testid=receipt]', desktop: '[data-testid=verdict]', real: '[data-testid=gateway-trace] details.gw-ex:last-of-type' },
+    boundary: { selector: '[data-testid=block]', desktop: '[data-testid=verdict]' },
+  };
+  for (const key of Object.keys(cases)) {
+    it(`${key} points at its narrated text, not a whole dialog or verdict card`, () => {
+      const host = createHost();
+      const source = STEPS.find((s) => s.key === key);
+      expect(source.target).toEqual(cases[key]);
+      expect(source.prefer).toBe("left");
+      const built = buildSteps({ captions: CAPTIONS, host }).find((s) => s.key === key);
+      const { selector, desktop, real = selector } = cases[key];
+      const element = () => document.body.appendChild(document.createElement('div'));
+      const elements = new Map([[selector, element()], [desktop, element()], [real, element()]]);
+      const width = vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(390);
+      const query = vi.spyOn(document, 'querySelector').mockImplementation((value) => elements.get(value) || null);
+      try {
+        expect(built.target()).toBe(elements.get(selector));
+        width.mockReturnValue(1440);
+        expect(built.target()).toBe(elements.get(desktop));
+      } finally { width.mockRestore(); query.mockRestore(); }
+      host.dispose();
+    });
+  }
+});
+
 describe("the verdict bubble reads the heading, not the run-together text (STORY-7b)", () => {
   it("verdict1 shows the heading line only, then the receipt", () => {
     document.body.innerHTML = `<div data-testid="verdict"><strong class="verdict__word">PERMITTED — the policy allows this transfer; it executed</strong><p class="reason">amount-independent</p><p data-testid="receipt">Receipt <code>ins_1</code> presented — single-use.</p></div>`;

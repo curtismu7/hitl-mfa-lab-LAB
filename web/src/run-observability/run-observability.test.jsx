@@ -14,6 +14,17 @@ describe("RunObservability", () => {
     expect(screen.getByText("Excerpt of this run's logs. Ids, tokens and addresses are masked.")).toBeInTheDocument();
   });
 
+  test("static event summaries have no invalid aria-label; glyphs retain their accessible event names and count", () => {
+    render(<RunObservability record={mockRecord} source="mock" />);
+    const marks = [...document.querySelectorAll(".ro-marks")];
+    expect(marks).toHaveLength(6);
+    marks.forEach((mark) => mark.children.length ? expect(mark).toHaveAccessibleName(`${mark.children.length} events`) : expect(mark).not.toHaveAttribute("aria-label"));
+    const count = Number(document.querySelector('[data-testid="ro-lane-person"] .ro-marks').children.length);
+    const glyphs = within(screen.getByTestId("ro-lane-person")).getAllByRole("img");
+    expect(glyphs).toHaveLength(count);
+    glyphs.forEach((glyph) => expect(glyph).toHaveAccessibleName(/^(allowed|refused|blocked|info) at /));
+  });
+
   test("no record yet: an explicit empty state, no table", () => {
     render(<RunObservability record={null} source="real" />);
     expect(screen.getByTestId("ro-empty")).toHaveTextContent(/Run the demo/);
@@ -164,6 +175,18 @@ describe("RunObservability", () => {
     expect(screen.queryByTestId("ro-detail-r4")).toBeNull();
     expect(screen.queryByTestId("ro-filter-note")).toBeNull();
     expect(screen.getAllByTestId(/^ro-row-.*-line$/)).toHaveLength(6);
+  });
+
+  test("empty lanes have no prohibited generic aria-label; populated lanes group their event glyphs with a count", () => {
+    const { unmount } = render(<RunObservability record={emptyRecord} source="real" />);
+    expect(screen.queryByRole("group", { name: "0 events" })).not.toBeInTheDocument();
+    for (const lane of document.querySelectorAll(".ro-lane")) expect(lane.querySelector(".ro-marks")).toBeEmptyDOMElement();
+    unmount();
+    render(<RunObservability record={mockRecord} source="mock" />);
+    const groups = screen.getAllByRole("group", { name: /^\d+ events$/ });
+    expect(groups.length).toBeGreaterThan(0);
+    for (const group of groups) expect(group.querySelectorAll(".ro-mark")).toHaveLength(Number(group.getAttribute("aria-label").split(" ")[0]));
+    expect(screen.getAllByRole("group", { name: "1 events" })[0].querySelector(".ro-mark")).toHaveAttribute("role", "img");
   });
 
   test("aria-controls only points at a row that exists (none while collapsed)", () => {

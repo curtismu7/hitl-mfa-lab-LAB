@@ -2,7 +2,7 @@
 // entry into an engine step (a selector, a press prompt, a live line). The wording is in video/captions.md; test/story.test.js checks the two agree, and
 // that the order, the numbered-bubble counts and the fixed holds equal take.py's.
 //
-//   target   a CSS selector | { selector } an element | { selector, check } only while the named page-state check holds
+//   target   a CSS selector | { selector } an element | { selector, desktop, real } small narrated text on a phone, larger region on desktop
 //            A bubble whose target is not there is skipped.
 //   press    the page's own button the viewer (or Play) presses: { selector, prepare? } (prepare: [{ open } | { fill, value } | { select, value }] done first)
 //   tab      the page's tab the step lives on: the host opens it
@@ -26,15 +26,15 @@ export const STEPS = [
   { key: 'mfa_video', tab: 'gate', type: 'bubble', trigger: 'load', target: '[data-testid=mfa-modal]', prefer: 'left', modes: ['real'] },
   { key: 'pick', tab: 'gate', type: 'bubble', trigger: 'frame', target: '[data-testid=step-pick]', prefer: 'below', lines: 'scenario', sampleKey: 'sample_pick',
     prompt: { press: { selector: `[data-testid=step-pick] [data-scenario=${REAL_STEP}]` } }, fixedSecs: null },
-  { key: 'hold', tab: 'gate', type: 'bubble', trigger: 'run-done', target: { selector: '[data-testid=privilege-modal]', real: '[data-testid=gateway-trace] details.gw-ex' }, prefer: 'left', lines: 'hold', sampleKey: 'sample_hold' },
+  { key: 'hold', tab: 'gate', type: 'bubble', trigger: 'run-done', target: { selector: '[data-testid=privilege-queue]', desktop: '[data-testid=privilege-modal]', real: '[data-testid=gateway-trace] details.gw-ex' }, prefer: 'left', lines: 'hold', sampleKey: 'sample_hold' },
   // take.py: after the instruction bubble it presses Approve in HITL Requests, which opens the PingID phone
   { key: 'instruction', tab: 'gate', type: 'bubble', trigger: 'run-done', target: { selector: '[data-testid=privilege-queue]', real: '[data-testid=real-approval]' }, prefer: 'left', lines: 'instructionId', sampleKey: 'sample_instruction',
     prompt: { press: { selector: '[data-testid=privilege-approve]' }, modes: ['mock'] } },
-  { key: 'push', tab: 'gate', type: 'bubble', trigger: 'frame', target: { selector: '[data-testid=pingid-phone-screen]', real: '[data-testid=real-waiting]' }, prefer: 'left', lines: 'push', sampleKey: 'sample_push' },
+  { key: 'push', tab: 'gate', type: 'bubble', trigger: 'frame', target: { selector: '[data-testid=pingid-phone-screen] .phone__msg', desktop: '[data-testid=pingid-phone-screen]', real: '[data-testid=real-waiting]' }, prefer: 'left', lines: 'push', sampleKey: 'sample_push' },
   // take.py: it taps Approve on the mock phone after this bubble; the decision and the automatic retry are the two writes the next step waits for
   { key: 'approve', tab: 'gate', type: 'bubble', trigger: 'load', target: { selector: '[data-testid=pingid-phone-screen]', real: '[data-testid=real-waiting]' }, prefer: 'left', lines: 'approve', sampleKey: 'sample_approve',
     prompt: { press: { selector: '[data-testid=pingid-approve]' }, modes: ['mock'] } },
-  { key: 'retry', tab: 'gate', type: 'bubble', trigger: 'run-done', target: { selector: '[data-testid=verdict]', real: '[data-testid=gateway-trace] details.gw-ex:last-of-type' }, prefer: 'below', lines: 'retryId', sampleKey: 'sample_retry' },
+  { key: 'retry', tab: 'gate', type: 'bubble', trigger: 'run-done', target: { selector: '[data-testid=receipt]', desktop: '[data-testid=verdict]', real: '[data-testid=gateway-trace] details.gw-ex:last-of-type' }, prefer: 'left', lines: 'retryId', sampleKey: 'sample_retry' },
   // take.py: after the executed bubble it opens "try your own call", enters 600, declares the Privilege step-up and presses Call: the boundary run
   { key: 'executed', tab: 'gate', type: 'bubble', trigger: 'run-done', target: '[data-testid=verdict]', prefer: 'below', lines: 'verdict1', sampleKey: 'sample_executed',
     prompt: { press: { selector: '[data-testid=call-run]', prepare: [
@@ -42,7 +42,7 @@ export const STEPS = [
       { fill: '[data-testid=call-amount]', value: '600' },
       { select: '[data-testid=call-declared]', value: 'privilege' },
     ] }, modes: ['mock'] } },
-  { key: 'boundary', tab: 'gate', type: 'bubble', trigger: 'run-done', target: '[data-testid=verdict]', prefer: 'below', lines: 'boundary', sampleKey: 'sample_boundary' },
+  { key: 'boundary', tab: 'gate', type: 'bubble', trigger: 'run-done', target: { selector: '[data-testid=block]', desktop: '[data-testid=verdict]' }, prefer: 'left', lines: 'boundary', sampleKey: 'sample_boundary' },
   { key: 'audit', tab: 'gate', type: 'bubble', trigger: 'load', target: { selector: '[data-testid=hops] .hop-label', real: '[data-testid=gateway-trace]' }, place: 'bl', sampleKey: 'sample_audit' },
 
   // the slides the video shows between the bubbles
