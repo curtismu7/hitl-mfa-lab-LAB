@@ -12,6 +12,8 @@ vi.mock("./agent-run/useRevealedHops.js", async (orig) => {
   const m = await orig();
   return { ...m, default: (args) => { hookCalls.push({ runKey: args.runKey, hops: args.hops }); const live = m.default(args); return force.live ? { ...live, ...force.live } : live; } };
 });
+vi.mock("./agent-run/runFile.js", async (orig) => ({ ...(await orig()), saveRun: vi.fn() }));
+import { saveRun } from "./agent-run/runFile.js";
 vi.mock("./api", () => ({
   runTool: vi.fn(), respondConsent: vi.fn(), startMfa: vi.fn(), verifyMfa: vi.fn(), startPush: vi.fn(), respondPush: vi.fn(), pollPush: vi.fn(),
   bcAuthorize: vi.fn(), respondCiba: vi.fn(), decidePrivilege: vi.fn(),
@@ -45,7 +47,7 @@ afterEach(() => { cleanup(); vi.clearAllMocks(); });
 let current = null;
 const say = (text) => { fireEvent.change(screen.getByTestId("composer-input"), { target: { value: text } }); fireEvent.click(screen.getByTestId("composer-send")); };
 const run = () => say(promptOf(current));
-const pick = (title) => { current = Object.values(SC).find((s) => s.title === title); };
+const pick = (title) => { current = Object.values(SC).find((s) => s.title === title); if (!current) throw new Error(`no use case titled ${title}`); };
 const approve = () => fireEvent.click(screen.getByTestId("approval-approve"));
 const mount = (...cases) => { current = cases[0]; return render(<AgentRunTab story={storyOf(...cases)} mode="mock" resetSignal={0} />); };
 
@@ -568,11 +570,11 @@ describe("the agent is a chat (CHAT-1..7)", () => {
   });
 
   it("CHAT-2 a typed amount is sent as it is, and the turn shows the visitor's own words", async () => {
-    runTool.mockResolvedValue({ ok: true, status: 200, body: { decision: "PERMIT", amount: 450, demoHops: [hop(1, "tool-call"), hop(2, "verdict")] } });
+    runTool.mockResolvedValue({ ok: true, status: 200, body: { decision: "PERMIT", amount: 90, demoHops: [hop(1, "tool-call"), hop(2, "verdict")] } });
     mount(SC.allow, SC.consent, SC.deny);
-    say("Please refund $450 to Dana");
-    await waitFor(() => expect(runTool).toHaveBeenCalledWith({ tool: "create_transfer", amount: 450 }));
-    expect(within(screen.getByTestId("turns")).getByText("Please refund $450 to Dana")).toBeTruthy();
+    say("Please refund $90 to Dana");
+    await waitFor(() => expect(runTool).toHaveBeenCalledWith({ tool: "create_transfer", amount: 90 }));
+    expect(within(screen.getByTestId("turns")).getByText("Please refund $90 to Dana")).toBeTruthy();
   });
 
   it("CHAT-3 a typed amount that matches a use case runs that use case", async () => {
@@ -611,12 +613,66 @@ describe("the agent is a chat (CHAT-1..7)", () => {
     expect(promptOf(SC.allow)).toBe("Refund $120");
     expect(promptOf(SC.deny)).toBe("Refund $2,500");
     expect(promptOf(SC.ciba)).toBe("Refund $150, ask me on my phone");
-    expect(promptOf(SC.bound)).toBe("Use my $300 approval to refund $600");
+    expect(promptOf(SC.bound)).toBe("Refund $600, more than the $300 I approved");
     for (const sc of all) expect(caseFor(promptOf(sc), all)).toBe(sc);
     expect(caseFor("send $75", all).call).toEqual({ tool: "create_transfer", amount: 75 });
     expect(caseFor("refund $1,250.50", all).call.amount).toBe(1250.5);
-    expect(caseFor("hello", all)).toBeNull();
+    expect(caseFor("hello", all).question).toMatch(/How much should I refund\?/);
     expect(caseFor("same call again", all)).toBe(SC.replay);
+  });
+
+  // Review of #100 (2026-12-02). Each failed before the fix.
+  it("CHAT-8 an approval keyword with a different amount sends the typed amount with that step-up; the engine decides it", () => {
+    const all = Object.values(SC);
+    expect(caseFor("Refund $5,000 through Privilege", all)).toMatchObject({ call: { tool: "create_transfer", amount: 5000 }, declaredStepUp: "privilege" });
+    expect(caseFor("refund $2,500 to my phone", all)).toMatchObject({ call: { amount: 2500 }, declaredStepUp: "ciba" });
+    expect(caseFor("refund $150, ask me on my phone please", all)).toBe(SC.ciba);
+  });
+  it("CHAT-9 a prepared example asked for with another amount, or two approvals at once: the agent asks, nothing is guessed", () => {
+    const all = Object.values(SC);
+    expect(caseFor("refund $2500 again", all).question).toMatch(/its own amount/);
+    expect(caseFor("refund $300 with my approval", all).question).toMatch(/its own amount/);
+    expect(caseFor("send a PingID push to my phone", all).question).toMatch(/Which one should I use/);
+  });
+  it("CHAT-10 amounts: $ wins over a bare number; malformed, negative, several or over the limit are asked about, never guessed", () => {
+    const all = Object.values(SC);
+    expect(caseFor("refund passenger 2 $300", all)).toBe(SC.consent);
+    expect(caseFor("refund $.50", all).call.amount).toBe(0.5);
+    for (const text of ["refund -500", "refund 1e6", "refund $5 then $5000", "refund $1,2,3", "refund 1.2.3", "refund $0"]) expect(caseFor(text, all).question, text).toBeTruthy();
+    expect(caseFor("refund $2,000,000", all).question).toMatch(/up to \$1,000,000/);
+    expect(caseFor("refund 999999999999999999999", all).question).toMatch(/up to/);
+  });
+  it("CHAT-11 a question the agent asks sends nothing and is never saved as the run's turn", async () => {
+    runTool.mockResolvedValue({ ok: true, status: 200, body: { decision: "PERMIT", amount: 120, demoHops: [hop(1, "tool-call"), hop(2, "verdict")] } });
+    mount(SC.allow);
+    say("Refund $120");
+    await waitFor(() => expect(runTool).toHaveBeenCalledTimes(1));
+    say("refund the passenger");
+    expect(await screen.findByText(/How much should I refund\?/)).toBeTruthy();
+    expect(runTool).toHaveBeenCalledTimes(1);
+    force.live = { done: true, playing: false, held: false, revealed: 2, shown: [hop(1, "tool-call"), hop(2, "verdict")] };
+    say("refund $5 then $5000"); // re-render with the forced reveal; this question sends nothing either
+    expect(runTool).toHaveBeenCalledTimes(1);
+    fireEvent.click(await screen.findByTestId("save-run"));
+    expect(saveRun).toHaveBeenCalledTimes(1);
+    expect(saveRun.mock.calls[0][0].turns.map((t) => t.you)).toEqual(["Refund $120"]);
+  });
+  it("CHAT-12 Up arrow recalls the visitor's own prompts, never the lines the tab writes (approver, replay)", async () => {
+    runTool.mockResolvedValueOnce(blocked("mcp_hitl_required", { challengeId: "c1", amount: 300 })).mockResolvedValue(permitted);
+    respondConsent.mockResolvedValue({ ok: true, status: 200, body: {} });
+    mount(SC.consent);
+    run();
+    await waitFor(() => expect(screen.getByTestId("approval")).toBeTruthy());
+    approve();
+    await waitFor(() => expect(runTool).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(document.body.textContent).toMatch(/The approver approved it/));
+    const input = screen.getByTestId("composer-input");
+    fireEvent.keyDown(input, { key: "ArrowUp" });
+    expect(input.value).toBe("Refund $300");
+  });
+  it("CHAT-13 the greeting claims no AI Gateway call (the tab runs the lab's own transfer gate)", () => {
+    mount(SC.allow);
+    expect(screen.getByTestId("agent-column").textContent).not.toMatch(/AI Gateway first/);
   });
 });
 
