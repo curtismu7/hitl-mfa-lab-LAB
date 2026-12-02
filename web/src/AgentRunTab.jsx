@@ -145,7 +145,11 @@ export default function AgentRunTab({ story, resetSignal }) {
   const reached = live.held || live.done;
   const reply = reached && run.body ? (run.declined ? { who: "Agent", outcome: "DENY", text: "The action was declined; nothing ran." } : replyOf(run.body, run.status)) : null;
 
-  const finishTurn = (id, you, body, status, extra = {}) => setTurns((t) => t.map((x) => (x.id === id ? { id, you, result: { ...replyOf(body, status), governance: governanceOf(body.demoHops || []), ...extra } } : x)));
+  // A turn keeps the run it belongs to (key), where its own steps start in that run's hops (start), and the hops its answer brought (hops),
+  // so the agent's reply lists only the steps it took: a retry after an approval lists the steps after the hold.
+  const keyRef = useRef(0);
+  keyRef.current = run.key;
+  const finishTurn = (id, you, body, status, extra = {}, steps = {}) => setTurns((t) => t.map((x) => (x.id === id ? { id, you, ...steps, result: { ...replyOf(body, status), governance: governanceOf(body.demoHops || []), ...extra } } : x)));
 
   const runCase = async (useCase, said) => {
     if (!useCase) return;
@@ -162,8 +166,9 @@ export default function AgentRunTab({ story, resetSignal }) {
     const res = await runTool(callOf(useCase)).catch(() => ({ ok: false, status: 0, body: {} }));
     if (!currentRun(token)) return;
     const body = res.body || {};
+    const key = keyRef.current + 1;
     setRun((r) => ({ hops: body.demoHops || [], key: r.key + 1, body, status: res.status }));
-    finishTurn(id, you, body, res.status);
+    finishTurn(id, you, body, res.status, {}, { key, start: 0, hops: body.demoHops || [] });
     setPending(pendingOf(body));
   };
 
@@ -184,7 +189,10 @@ export default function AgentRunTab({ story, resetSignal }) {
     const action = approved ? "approval" : "decline";
     const you = approved ? "The approver approved it" : "The approver declined it";
     const b = run.body || {};
-    setTurns((t) => [...t, { id, you }]);
+    const key = run.key;
+    const start = run.hops.length; // the steps already drawn belong to the turn that was held
+    const heldHops = run.hops;
+    setTurns((t) => [...t, { id, you, key, start }]);
     const beat = await answerBeat(b, approved);
     if (!currentRun(token)) return;
     // Approve and Decline have the same contract: only an accepted answer ends the hold.
@@ -202,7 +210,7 @@ export default function AgentRunTab({ story, resetSignal }) {
     if (!currentRun(token)) return;
     const body = res.body || {};
     setRun((r) => ({ hops: body.demoHops?.length ? body.demoHops : r.hops, key: r.key, body, status: res.status }));
-    finishTurn(id, you, body, res.status);
+    finishTurn(id, you, body, res.status, {}, { key, start, hops: body.demoHops?.length ? body.demoHops : heldHops });
     setPending(pendingOf(body)); // held again (the beat did not clear it): the box stays
     if (!heldKindOf(body) && ran.call?.replay && !replayed.current && body.decision === "PERMIT") setReplayDue(true);
   };
@@ -220,8 +228,9 @@ export default function AgentRunTab({ story, resetSignal }) {
       const res = await runTool(callOf(ran)).catch(() => ({ ok: false, status: 0, body: {} }));
       if (!currentRun(token)) return;
       const body = res.body || {};
+      const key = keyRef.current + 1;
       setRun((r) => ({ hops: body.demoHops || [], key: r.key + 1, body, status: res.status }));
-      finishTurn(id, you, body, res.status, heldKindOf(body) ? { text: "I sent the same call again. The approval was single-use and is already spent, so the gate challenged it again." } : {});
+      finishTurn(id, you, body, res.status, heldKindOf(body) ? { text: "I sent the same call again. The approval was single-use and is already spent, so the gate challenged it again." } : {}, { key, start: 0, hops: body.demoHops || [] });
       setPending(pendingOf(body));
     })();
   }, [replayDue, live.done]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -240,12 +249,21 @@ export default function AgentRunTab({ story, resetSignal }) {
   ) : null;
 
   const last = turns[turns.length - 1];
+  // The agent's steps inside its reply (shared TurnSteps): a turn of the run on screen lists what has been drawn so far, up to where the next
+  // turn of the same run starts; a turn of an earlier run lists the hops its answer brought.
+  const stepsOf = (t) => {
+    if (t.key == null) return undefined;
+    if (t.key !== run.key) return (t.hops || []).slice(t.start || 0);
+    const same = turns.filter((x) => x.key === run.key);
+    const next = same[same.indexOf(t) + 1];
+    return live.shown.slice(t.start || 0, next ? next.start : undefined);
+  };
   const turnsForColumn = useMemo(() => turns.map((t, i) => {
     const isLast = i === turns.length - 1;
-    const base = { id: t.id, you: t.you };
+    const base = { id: t.id, you: t.you, steps: stepsOf(t) };
     if (!t.result || (isLast && !reached && !t.result.local)) return { ...base, working: true };
     return { ...base, ...t.result };
-  }), [turns, reached, pending, live.held]); // eslint-disable-line react-hooks/exhaustive-deps
+  }), [turns, reached, pending, live.held, live.shown, run.key]); // eslint-disable-line react-hooks/exhaustive-deps
   const status = live.playing ? "running" : run.declined ? "refused" : live.held ? "held" : reply ? (reply.outcome === "DENY" || reply.outcome === "ERROR" ? "refused" : "done") : "ready";
   liveRunRef.current = { run, turns, ran, live, selected, reply };
   const importedRan = imported ? { title: imported.title || "Imported agent run" } : ran;

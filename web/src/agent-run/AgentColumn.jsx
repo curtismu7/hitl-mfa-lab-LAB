@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import ToolCallLine from "./ToolCallLine";
+import TurnSteps from "./TurnSteps";
 import { useAgentFold } from "./AgentRunLayout";
 import { readPref, writePref } from "../evidence/lanes";
 import { Tag } from "../evidence/Tag";
@@ -17,7 +18,8 @@ import { norm, tryNext } from "./tryNext";
 //   beat       node, usually <Beat>                  docked above Now and the composer; Send/Run wait until this approval closes
 //   starter    node, or { title, blurb }            shown until the first turn
 //   turns      array, and renderTurn(turn) => <li>  the lab's own turn (its replies, hand-off cards, notes); default: one You / AI exchange
-//              default turn fields: { id, you, who, text, outcome, working, workingNode, extra, governance, call }   governance = governanceOf(hops)
+//              default turn fields: { id, you, who, text, outcome, working, workingNode, extra, governance, call, steps }   governance = governanceOf(hops)
+//              steps = the run's hops (usually live.shown): listed inside the reply, growing with the reveal (TurnSteps.jsx)
 //              call { hop, hops } is the turn's own tool dispatch + same run (never the selected inspector's record)
 //   scrollKey  anything that changes when the newest turn changes (smart scroll)
 //   chips      { label, items: [{ id, text, onPick, pressed, stops?, outcome? }], tryNext?: false, nextLabel?, stopsLabel? }   "What to type" chips, or use cases
@@ -64,6 +66,7 @@ function DefaultTurn({ t, newest = false }) {
       <div className="turn__agent">
         <span className="avatar avatar--agent" aria-hidden="true">AI</span>
         <div className="turn__body">
+          <TurnSteps steps={t.steps} />
           {t.working ? (t.workingNode || <PingSpinner size={44} label="Working on it…" />) : (
             <div className="turn__answer" data-testid="turn-answer">
               {t.who && <p className="turn__who kicker">{t.who}</p>}

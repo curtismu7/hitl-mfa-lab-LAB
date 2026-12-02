@@ -159,7 +159,17 @@ export const callText = (call, { compact = false } = {}) => {
   if (compact && endpoint) {
     try { endpoint = new URL(endpoint).pathname + new URL(endpoint).search; } catch { endpoint = endpoint.split(" ")[0]; }
   }
-  if (!call.request.method && !call.request.url) return visible(request.text || "No recorded request line");
+  if (!call.request.method && !call.request.url) {
+    const text = request.text || "No recorded request line";
+    if (!compact) return visible(text);
+    // Compact is one line: a request recorded as text shows its request line (method and path), else its first line; never headers or body.
+    const line = String(text).split(/\r?\n/).find((l) => l.trim()) || "";
+    const match = line.match(REQUEST_LINE);
+    if (!match) return visible(line.trim());
+    let path = match[2];
+    try { path = new URL(path).pathname + new URL(path).search; } catch { /* already a path */ }
+    return visible(`${match[1].toUpperCase()} ${path}`);
+  }
   return visible([request.method, endpoint].filter(Boolean).join(" ") || "No recorded request line");
 };
 

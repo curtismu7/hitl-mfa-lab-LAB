@@ -1,5 +1,12 @@
 # Final UI conversion: hitl-mfa-lab-LAB
 
+## 2026-12-02 the agent's steps inside its reply (owner: "add the step list inside the agent reply")
+
+- **Shared:** `web/src/agent-run/` and `web/src/evidence/` copied byte for byte from AI-DEMO-Standalone branch `final-ui/turn-steps` @ `5a7c508c` (PR open, **not merged**: re-vendor from `main` once it merges). Adds `TurnSteps.jsx` (number, title, who to whom, the call on one line, the verdict word) and makes compact call text one line (HITL records each request as `{ text }`, which had printed its headers and JSON body).
+- **HITL:** each turn keeps its run (`key`), where its steps start (`start`) and the hops its answer brought. A reply lists only the steps it took: the held turn lists the steps up to the hold, and the approver's turn lists only the steps after it (receipt, retry to the tool). Earlier runs keep their own steps. A reply that sent nothing ("How much should I refund?") lists none.
+- **Tests:** STEPS-1..3 in `AgentRunTab.test.jsx` failed against #100's tab and pass now. Web **53 files / 959 tests**. Browser (isolated Mock as before): **46/46**, 0 page errors; screenshots at 1440 and 375 inspected.
+- **Still unlike the mock:** this lab's hop titles are the MCP method (`tools/call`) where the mock says "Call the tool" or "Ask policy". That is the lab's hop data, not changed here.
+
 ## 2026-12-02 the Agent run tab is a chat with the agent again (owner: "we lost the Agent interface, which was the whole idea")
 
 - **Why:** the approved mock (AI-DEMO-Standalone `docs/final-ui-standard/after-hitl-full-app.html`) is a chat: a greeting, prompts, a type box with Send, the visitor's own words in the turn, the approval card in the chat. The build had used the adoption guide's "runner pattern" instead: a wall of nine use-case titles and one Run button. No shared file changed: the vendored `AgentColumn` already does chat; only `web/src/AgentRunTab.jsx` changed what it passes.

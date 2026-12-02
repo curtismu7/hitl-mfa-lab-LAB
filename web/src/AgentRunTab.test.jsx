@@ -619,3 +619,42 @@ describe("the agent is a chat (CHAT-1..7)", () => {
     expect(caseFor("same call again", all)).toBe(SC.replay);
   });
 });
+
+// Owner 2026-12-02: "add the step list inside the agent reply". Each reply lists the steps its own call took (shared TurnSteps).
+describe("the agent's steps inside its reply (STEPS-1..3)", () => {
+  const stepsIn = (turn) => within(turn).queryByTestId("turn-steps") ? within(within(turn).getByTestId("turn-steps")).getAllByRole("listitem").length : 0;
+  it("STEPS-1 a held run lists the steps up to the hold inside the agent's reply", async () => {
+    runTool.mockResolvedValue(blocked("mcp_hitl_required", { challengeId: "c1", amount: 300 }));
+    mount(SC.consent);
+    run();
+    await waitFor(() => expect(screen.getByTestId("approval")).toBeTruthy());
+    const [first] = screen.getAllByTestId("turn");
+    expect(stepsIn(first)).toBe(3);
+    expect(within(first).getByTestId("turn-step-3")).toHaveTextContent("held");
+  });
+  it("STEPS-2 after Approve, the approver's turn lists only the steps after the hold; the first keeps its three", async () => {
+    runTool.mockResolvedValueOnce(blocked("mcp_hitl_required", { challengeId: "c1", amount: 300 })).mockResolvedValueOnce({ ...permitted, body: { ...permitted.body, amount: 300 } });
+    respondConsent.mockResolvedValue({ ok: true, status: 200, body: {} });
+    mount(SC.consent);
+    run();
+    await waitFor(() => expect(screen.getByTestId("approval")).toBeTruthy());
+    approve();
+    await waitFor(() => expect(screen.getByTestId("evidence-count").textContent).toMatch(/4 of 4 hops/));
+    await waitFor(() => expect(stepsIn(screen.getAllByTestId("turn")[1])).toBe(1));
+    expect(stepsIn(screen.getAllByTestId("turn")[0])).toBe(3);
+    expect(within(screen.getAllByTestId("turn")[1]).getByTestId("turn-step-4")).toBeTruthy();
+  });
+  it("STEPS-3 a new run keeps the earlier reply's steps; a reply with no run lists none", async () => {
+    runTool.mockResolvedValueOnce({ ok: true, status: 200, body: { decision: "PERMIT", amount: 120, demoHops: [hop(1, "tool-call"), hop(2, "verdict")] } })
+      .mockResolvedValueOnce({ ok: true, status: 200, body: { decision: "PERMIT", amount: 75, demoHops: [hop(1, "tool-call"), hop(2, "policy-check"), hop(3, "verdict")] } });
+    mount(SC.allow);
+    run();
+    await waitFor(() => expect(stepsIn(screen.getAllByTestId("turn")[0])).toBe(2));
+    say("refund $75");
+    await waitFor(() => expect(stepsIn(screen.getAllByTestId("turn")[1])).toBe(3));
+    expect(stepsIn(screen.getAllByTestId("turn")[0])).toBe(2);
+    say("refund the passenger");
+    await waitFor(() => expect(screen.getAllByTestId("turn")).toHaveLength(3));
+    expect(stepsIn(screen.getAllByTestId("turn")[2])).toBe(0);
+  });
+});
