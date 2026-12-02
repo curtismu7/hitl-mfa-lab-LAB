@@ -230,7 +230,7 @@ export default function AgentRunTab({ story, resetSignal }) {
     const you = approved ? "The approver approved it" : "The approver declined it";
     const b = run.body || {};
     const key = run.key;
-    const start = run.hops.length; // the steps already drawn belong to the turn that was held
+    const start = live.shown.length; // the steps drawn up to the hold belong to the turn that was held (a push or CIBA response carries hops past the hold)
     const heldHops = run.hops;
     setTurns((t) => [...t, { id, you, key, start }]);
     const beat = await answerBeat(b, approved);
@@ -291,12 +291,21 @@ export default function AgentRunTab({ story, resetSignal }) {
   const last = turns[turns.length - 1];
   // The agent's steps inside its reply (shared TurnSteps): a turn of the run on screen lists what has been drawn so far, up to where the next
   // turn of the same run starts; a turn of an earlier run lists the hops its answer brought.
+  // A turn lists its own steps: from its start to where the next turn of the same run starts. The current run reads the live reveal; an earlier
+  // run reads the hops the turn kept, and a turn that ended on a hold nobody cleared stops at that hold (the hops past it were never drawn).
   const stepsOf = (t) => {
     if (t.key == null) return undefined;
-    if (t.key !== run.key) return (t.hops || []).slice(t.start || 0);
-    const same = turns.filter((x) => x.key === run.key);
+    const current = t.key === run.key;
+    const list = current ? live.shown : (t.hops || []);
+    const same = turns.filter((x) => x.key === t.key);
     const next = same[same.indexOf(t) + 1];
-    return live.shown.slice(t.start || 0, next ? next.start : undefined);
+    const from = t.start || 0;
+    let end = next ? next.start : undefined;
+    if (!current && end === undefined) {
+      const held = list.findIndex((h, i) => i >= from && h.verdict === "held");
+      if (held >= 0) end = held + 1;
+    }
+    return list.slice(from, end);
   };
   const turnsForColumn = useMemo(() => turns.map((t, i) => {
     const isLast = i === turns.length - 1;

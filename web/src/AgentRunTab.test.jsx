@@ -713,4 +713,35 @@ describe("the agent's steps inside its reply (STEPS-1..3)", () => {
     await waitFor(() => expect(screen.getAllByTestId("turn")).toHaveLength(3));
     expect(stepsIn(screen.getAllByTestId("turn")[2])).toBe(0);
   });
+  // Review of #101: a push or CIBA hold response carries hops past the hold (the reveal stops at the hold). Both failed before the fix.
+  const pastHold = [hop(1, "tool-call"), hop(2, "policy-check"), hop(3, "step-up", "held"), hop(4, "hitl-receipt"), hop(5, "ciba-poll")];
+  it("STEPS-4 push: the held reply keeps the steps drawn up to the hold; the approver's turn lists the ones after it", async () => {
+    runTool.mockResolvedValueOnce(blocked("mcp_step_up_required", { step_up_method: "pingid-push", amount: 150, demoHops: pastHold }))
+      .mockResolvedValueOnce({ ok: true, status: 200, body: { decision: "PERMIT", amount: 150, receipt: "rcpt_1", demoHops: [...pastHold.slice(0, 2), hop(3, "step-up"), ...pastHold.slice(3), hop(6, "tool-dispatched")] } });
+    startPush.mockResolvedValue({ ok: true, status: 200, body: { challenge: { id: "p1" } } });
+    respondPush.mockResolvedValue({ ok: true, status: 200, body: {} });
+    pollPush.mockResolvedValue({ ok: true, status: 200, body: {} });
+    mount(SC.push);
+    run();
+    await waitFor(() => expect(screen.getByTestId("approval")).toBeTruthy());
+    expect(stepsIn(screen.getAllByTestId("turn")[0])).toBe(3);
+    approve();
+    await waitFor(() => expect(screen.getByTestId("evidence-count").textContent).toMatch(/6 of 6 hops/));
+    await waitFor(() => expect(stepsIn(screen.getAllByTestId("turn")[1])).toBe(3));
+    expect(stepsIn(screen.getAllByTestId("turn")[0])).toBe(3);
+  });
+  it("STEPS-5 a held reply from an earlier run lists only the steps drawn up to its hold, never the hops past it", async () => {
+    runTool.mockResolvedValueOnce(blocked("ciba_required", { amount: 150, demoHops: pastHold }))
+      .mockResolvedValueOnce({ ok: true, status: 200, body: { decision: "PERMIT", amount: 75, demoHops: [hop(1, "tool-call"), hop(2, "verdict")] } });
+    bcAuthorize.mockResolvedValue({ ok: true, status: 200, body: { auth_req_id: "a1" } });
+    respondCiba.mockResolvedValue({ ok: true, status: 200, body: {} });
+    mount(SC.ciba);
+    run();
+    await waitFor(() => expect(screen.getByTestId("approval")).toBeTruthy());
+    fireEvent.click(screen.getByTestId("approval-decline"));
+    await waitFor(() => expect(document.body.textContent).toMatch(/declined; nothing ran/));
+    say("refund $75");
+    await waitFor(() => expect(stepsIn(screen.getAllByTestId("turn")[2])).toBe(2));
+    expect(stepsIn(screen.getAllByTestId("turn")[0])).toBe(3);
+  });
 });

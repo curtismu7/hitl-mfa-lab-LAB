@@ -42,11 +42,11 @@ const TITLES = [
   ['The approver answers the consent prompt', 'The approver approves'],
   ['Agent polls', 'Check for the answer'],
   ['CIBA: bc-authorize', 'Ask for approval on your phone'],
-  ['Out-of-band approval', 'You approve on your phone'],
+  ['Out-of-band approval', 'Wait for approval on your phone'],
   ['STEP_UP', 'Ask for device MFA'],
   ['The human completes device MFA', 'Complete device MFA'],
   ['DENY outranks', 'The policy refuses'],
-  ['Receipt presented', 'Retry with the approval receipt'],
+  ['Receipt presented', 'Retry: the refund runs'],
 ];
 // A label with no entry keeps its own words without a SHOUTED_PREFIX: (the test reads every label trace.js can emit).
 const titleFor = (label) => (TITLES.find(([start]) => label.startsWith(start))?.[1]) || label.replace(/^[A-Z_]+:\s*/, '').replace(/^./, (c) => c.toUpperCase());
