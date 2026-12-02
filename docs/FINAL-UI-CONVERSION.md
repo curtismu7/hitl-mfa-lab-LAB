@@ -6,6 +6,21 @@
 - **Now:** the greeting "Ask me to refund a passenger"; **Try one** chips for the four amount-only cases; **All prompts** lists all nine, grouped as in the mock (Runs on its own / A person decides / Refused, or asked again) and sends on pick; a chat composer ("Try: refund $300"). `promptOf()` words each prompt from the case's own call (amount, declared step-up, replay, reused receipt); `caseFor()` reads typed text back: a listed prompt runs its case, "phone", "push", "Privilege", "again" or "my approval" run that case with its own call, any other amount is sent as typed and the engine decides it, and no amount gets "How much should I refund?" with nothing sent. The turn shows the visitor's words; the header still names the case run. Help text updated.
 - **Tests:** CHAT-1..7 added to `AgentRunTab.test.jsx`; all 7 **failed** against the previous tab and pass now. Existing tests now type the case's prompt instead of pressing Run; two assertions that looked for use-case titles now look for the prompts. Web **52 files / 945 tests**, scripts **37/37**.
 - **Browser (isolated Mock: `MODE=mock`, own HOME and ports; Mock badge checked before every run):** 46/46 checks, 0 page errors. Typed "Please refund $300 to Dana" reached the card with focus on the card, Enter did not approve, Approve finished it; "refund $2,500" refused; "refund the passenger" asked for an amount; All prompts → Privilege held; a hold arriving while folded opened the agent and focused the card; $120 ran to Done at 1600/1280/900/768/375 in light and dark with no horizontal overflow; the rail is a one-line bar below 900px. Skipped: Answer from full screen, because HITL's Flow view (its own `viewContent`) has no Full screen button (covered in the mock harness).
+- **Independent review (2026-12-02), fixed:**
+  - A keyword won over the typed amount. "Refund $5,000 through Privilege" ran the $150 case, and after approval the chat said $150 moved.
+    - An approval keyword with an amount now sends that amount with that step-up, and the engine decides it ($5,000 is refused).
+    - A prepared example (again, my approval) asked for with another amount gets a question.
+    - Two approvals at once ("a PingID push to my phone") get "Which one should I use".
+  - Amounts: a number written with "$" wins over a bare one, so "passenger 2 $300" is $300.
+    - Malformed ("1,2,3", "1.2.3", "1e6"), negative, several different or $0 amounts get a question.
+    - Anything over the server's $1,000,000 limit gets "I can refund up to $1,000,000", where it used to read as a policy DENY.
+  - `caseFor` returns `{ question }` instead of `null`.
+  - A question the agent asks is never the turn that Save run pairs with the evidence.
+  - Up arrow recalls only the visitor's own prompts (`mine`), never the approver or replay lines. `finishTurn` keeps the turn's own fields.
+  - The BOUND prompt no longer claims a receipt was offered ("Refund $600, more than the $300 I approved"). A `p1mfa` case has wording.
+  - The greeting no longer says the tab goes "through the AI Gateway first". The tab runs the lab's own transfer gate.
+  - Tests: `pick()` throws on an unknown title. CHAT-2 uses $90, a real PERMIT amount.
+  - CHAT-8 to CHAT-13 added. All 7 new or changed tests **failed** before the fix. Web **52 files / 951 tests**.
 - **Still unlike the mock (not changed here):** the mock lists the steps (Call the tool, Ask policy, Hold) inside the agent's turn; the shared turn shows the reply, its tool call line and the governance line. Adding a step list is a shared `agent-run` change. The header keeps this lab's spec names (flight-recovery agent, acting for a passenger) where the mock says "Refunds agent acting for Jordan Lee".
 
 ## 2026-12-02 A7/A8 fixes re-vendored (AI-DEMO-Standalone #867, main `6ec5ee5`)
