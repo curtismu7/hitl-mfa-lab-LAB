@@ -767,12 +767,11 @@ describe("createOverlay", () => {
       // End-scrolling an 85 px evidence item to the proof strip at 134 px
       // leaves <100 px above it and used to put the caption on top of it.
       // Keep this small evidence in the usable band instead.
-      expect(evidence.scrollIntoView).toHaveBeenCalledWith({ block: "center", inline: "nearest", behavior: "instant" });
+      expect(evidence.scrollIntoView).toHaveBeenCalledWith({ block: "end", inline: "nearest", behavior: "instant" });
       const bubble = document.querySelector(".story-bub");
       const box = bubble.getBoundingClientRect();
       const target = evidence.getBoundingClientRect();
       const ring = { left: target.left - 5, top: target.top - 5, right: target.right + 5, bottom: target.bottom + 5 };
-      expect(evidence.scrollIntoView).toHaveBeenCalledWith({ block: "center", inline: "nearest", behavior: "instant" });
       expect(under(box, ring, box.width, box.height)).toBe(false);
       expect(under(box, bar, box.width, box.height)).toBe(false);
       expect(parseFloat(bubble.style.maxHeight)).toBe(box.height);
@@ -793,6 +792,44 @@ describe("createOverlay", () => {
       HTMLElement.prototype.getBoundingClientRect = orig;
       Object.defineProperties(window, oldSize);
     }
+  });
+
+  test("regression: on a short phone, small evidence centers below the proof strip rather than the viewport", () => {
+    document.body.innerHTML = '<p id="evidence">403 pending approval</p><div class="story-bar"></div>';
+    const evidence = document.getElementById("evidence");
+    const rect = (x) => ({ ...x, right: x.left + x.width, bottom: x.top + x.height });
+    const absoluteTop = 600;
+    let scrollY = 450;
+    const pageY = vi.spyOn(window, "scrollY", "get").mockImplementation(() => scrollY);
+    evidence.getBoundingClientRect = () => rect({ left: 17, top: absoluteTop - scrollY, width: 356, height: 85 });
+    const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(({ top: y }) => { scrollY = Math.max(0, y); });
+    vi.spyOn(window, "scrollBy").mockImplementation(({ top: y }) => { scrollY = Math.max(0, scrollY + y); });
+    evidence.scrollIntoView = vi.fn(({ block }) => {
+      // Model the browser's scroll result from its current normal-flow rectangle:
+      // center may move either up or down; end respects the temporary bottom margin.
+      if (block === "center") scrollY = Math.max(0, absoluteTop - (window.innerHeight - 85) / 2);
+      if (block === "end") {
+        const bottomMargin = parseFloat(evidence.style.scrollMarginBottom) || 0;
+        scrollY = Math.max(0, absoluteTop - (300 - bottomMargin - 85));
+      }
+    });
+    document.querySelector(".story-bar").getBoundingClientRect = () => rect({ left: 14, top: 251, width: 362, height: 49 });
+    const orig = HTMLElement.prototype.getBoundingClientRect;
+    const oldSize = Object.fromEntries(["innerWidth", "innerHeight"].map((name) => [name, Object.getOwnPropertyDescriptor(window, name)]));
+    Object.defineProperties(window, { innerWidth: { value: 390, configurable: true }, innerHeight: { value: 300, configurable: true } });
+    HTMLElement.prototype.getBoundingClientRect = function () { return this.classList.contains("story-bub") ? rect({ left: 0, top: 0, width: 366, height: 338 }) : orig.call(this); };
+    const o = mk({ follow: true });
+    o.proof({ cells: [{ label: "hops run", value: 1 }], top: () => 0 });
+    document.querySelector(".story-proof").getBoundingClientRect = () => rect({ left: 0, top: 0, width: 390, height: 134 });
+    try {
+      o.cap({ n: 1, total: 1, title: "Short phone", text: "Every word remains.", target: evidence });
+      expect(scrollTo).toHaveBeenCalledWith({ top: expect.any(Number), left: 0, behavior: "instant" });
+      const ring = document.querySelector(".story-hl");
+      expect(ring).not.toBeNull();
+      expect(evidence.getBoundingClientRect().top).toBe(150);
+      expect(parseFloat(ring.style.top)).toBe(145);
+      expect(evidence.getBoundingClientRect().bottom).toBeLessThanOrEqual(251);
+    } finally { o.destroy(); HTMLElement.prototype.getBoundingClientRect = orig; Object.defineProperties(window, oldSize); }
   });
 
   test("a too-small evidence band is reported by unchanged geometry, not by deducing a false clear placement", () => {

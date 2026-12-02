@@ -443,11 +443,22 @@ export function createOverlay({ scale = 1, follow = true, doc = (typeof document
     const anchor = action || (shortPhone && oversized ? t.querySelector('button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),a[href]') || t : t);
     if (scroll && anchor && anchor.scrollIntoView) {
       phoneScrollRoom(anchor, true, tallBelow && !action, tr0);
-      // Small phone evidence belongs in the narrow evidence band below the
-      // proof strip. Scrolling it all the way to that strip leaves nowhere
-      // for its caption and breaks the resulting highlight/caption intersection.
-      if (shortPhone && smallEvidence) anchor.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
-      else if (!shortPhone) anchor.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+      // Small phone evidence belongs in the usable band below the proof strip,
+      // not the viewport: a short viewport can center it underneath the strip.
+      // A band too short for the fact itself keeps ordinary scrolling instead
+      // of creating a deliberately clipped highlight.
+      if (shortPhone && smallEvidence) {
+        const barBox = doc.querySelector('.story-bar')?.getBoundingClientRect();
+        const railBox = railEl?.getBoundingClientRect();
+        const fullVh = view.innerHeight || 800;
+        const floor = Math.min(barBox?.height ? barBox.top : fullVh, railBox?.height ? railBox.top : fullVh);
+        if (floor - vt >= tr0.height + M) {
+          const after = anchor.getBoundingClientRect();
+          const desired = vt + (floor - vt - after.height) / 2;
+          const top = Math.max(0, view.scrollY + after.top - desired);
+          if (view.scrollTo) view.scrollTo({ top, left: view.scrollX, behavior: 'instant' });
+        }
+      } else if (!shortPhone) anchor.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
     }
     // A non-action fixed sheet remains app-owned content: do not move the
     // entire sheet, or hide a header, to force a caption fit.

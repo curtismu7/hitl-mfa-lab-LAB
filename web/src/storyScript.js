@@ -42,7 +42,7 @@ export const STEPS = [
       { fill: '[data-testid=call-amount]', value: '600' },
       { select: '[data-testid=call-declared]', value: 'privilege' },
     ] }, modes: ['mock'] } },
-  { key: 'boundary', tab: 'gate', type: 'bubble', trigger: 'run-done', target: { selector: '[data-testid=block]', desktop: '[data-testid=verdict]' }, prefer: 'left', lines: 'boundary', sampleKey: 'sample_boundary' },
+  { key: 'boundary', tab: 'gate', type: 'bubble', trigger: 'run-done', target: { selector: '[data-testid=block]', desktop: '[data-testid=verdict]', real: '[data-testid=verdict]' }, prefer: 'left', lines: 'boundary', sampleKey: 'sample_boundary' },
   { key: 'audit', tab: 'gate', type: 'bubble', trigger: 'load', target: { selector: '[data-testid=hops] .hop-label', real: '[data-testid=gateway-trace]' }, place: 'bl', sampleKey: 'sample_audit' },
 
   // the slides the video shows between the bubbles

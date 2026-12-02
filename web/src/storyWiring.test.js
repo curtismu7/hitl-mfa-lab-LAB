@@ -299,7 +299,7 @@ describe("compact phone evidence targets (owner visual review)", () => {
     hold: { selector: '[data-testid=privilege-queue]', desktop: '[data-testid=privilege-modal]', real: '[data-testid=gateway-trace] details.gw-ex' },
     push: { selector: '[data-testid=pingid-phone-screen] .phone__msg', desktop: '[data-testid=pingid-phone-screen]', real: '[data-testid=real-waiting]' },
     retry: { selector: '[data-testid=receipt]', desktop: '[data-testid=verdict]', real: '[data-testid=gateway-trace] details.gw-ex:last-of-type' },
-    boundary: { selector: '[data-testid=block]', desktop: '[data-testid=verdict]' },
+    boundary: { selector: '[data-testid=block]', desktop: '[data-testid=verdict]', real: '[data-testid=verdict]' },
   };
   for (const key of Object.keys(cases)) {
     it(`${key} points at its narrated text, not a whole dialog or verdict card`, () => {
@@ -321,6 +321,19 @@ describe("compact phone evidence targets (owner visual review)", () => {
       host.dispose();
     });
   }
+});
+
+describe("Real phone target preservation", () => {
+  it("boundary points at its former verdict at both widths", () => {
+    const host = { ...createHost(), mode: () => "real" };
+    const built = buildSteps({ captions: CAPTIONS, host }).find((s) => s.key === "boundary");
+    const verdict = document.body.appendChild(document.createElement("div"));
+    const query = vi.spyOn(document, "querySelector").mockImplementation((selector) => selector === "[data-testid=verdict]" ? verdict : null);
+    const width = vi.spyOn(window, "innerWidth", "get");
+    try {
+      for (const innerWidth of [390, 1440]) { width.mockReturnValue(innerWidth); expect(built.target()).toBe(verdict); }
+    } finally { query.mockRestore(); width.mockRestore(); host.dispose(); }
+  });
 });
 
 describe("partial compact target rendering", () => {
