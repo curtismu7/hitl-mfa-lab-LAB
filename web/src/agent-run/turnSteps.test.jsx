@@ -105,6 +105,18 @@ describe("the agent's steps inside its reply", () => {
       expect(line).toBe("GET /token?client_secret=<hidden>");
     }
   });
+  // Seen in hitl-mfa-lab-LAB after #874: an annotated request line and trace headers spilled into the one-line call.
+  test("S15 compact text drops transport headers (traceparent...) and reads an annotated request line as method and path", () => {
+    render(<TurnSteps steps={[
+      { n: 1, from: "hitl", to: "authorize", title: "The approver approves", request: { text: "POST /consent/respond (mock)\ndecision: approved\ntraceparent: 00-74bf992c1704c427414c203ffdea977c-5e2b2a87c38442c3-01" } },
+      { n: 2, from: "authorize", to: "mcp", title: "Retry: the refund runs", request: { text: "retry with receipt hitl-receipt-0001\ntraceparent: 00-74bf992c1704c427414c203ffdea977c-1feac900d1f06eda-01" } },
+      { n: 3, from: "authorize", to: "authorize", title: "Ask the policy", request: { text: "evaluateAmountPolicy(amount: 300, declaredStepUp: null)\ntraceparent: 00-aa-bb-01\ncontent-type: application/json" } },
+    ]} />);
+    const line = (n) => within(screen.getByTestId(`turn-step-${n}`)).getByTestId("turn-step-call").textContent;
+    expect(line(1)).toBe("POST /consent/respond");
+    expect(line(2)).toBe("retry with receipt hitl-receipt-0001");
+    expect(line(3)).toBe("evaluateAmountPolicy(amount: 300, declaredStepUp: null)");
+  });
   test("S14 the step list is not itself announced step by step (the turn list is the live region)", () => {
     render(<AgentColumn agent={agent} turns={[turn({ working: true, steps: hops })]} />);
     expect(screen.getByTestId("turn-steps")).toHaveAttribute("aria-live", "off");

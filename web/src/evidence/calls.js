@@ -155,6 +155,9 @@ export function callOf(hop, hops = []) {
 // A redacted value re-parsed by URL() is percent-encoded: show the marker as written.
 const unhide = (text) => String(text).replace(/%3Chidden%3E/gi, "<hidden>");
 const COMPACT_MAX = 120;
+// Compact only: a request line with a note after it ("POST /consent/respond (mock)"), and the transport headers a one-line call never shows.
+const NOTED_REQUEST_LINE = /^\s*(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+(\/\S*|https?:\/\/\S+)(?:\s+HTTP\/\d(?:\.\d)?)?(?:\s+\([^)]*\))?\s*$/i;
+const TRANSPORT_HEADER = /^\s*(traceparent|tracestate|baggage|content-type|content-length|accept|host|user-agent|authorization|cookie|x-request-id)\s*:/i;
 export const callText = (call, { compact = false } = {}) => {
   if (!call?.request) return "No recorded request";
   const { request } = call;
@@ -166,15 +169,17 @@ export const callText = (call, { compact = false } = {}) => {
     const text = request.text || "No recorded request line";
     if (!compact) return visible(text);
     // Compact is one line (every compact call line: a step, the sequence, the reel, the tool line). A request recorded as text that starts with a
-    // request line shows only its method and path, never its headers or body; any other text shows whole, whitespace collapsed, cut at 120 characters.
-    const line = String(text).split(/\r?\n/).find((l) => l.trim()) || "";
-    const match = line.match(REQUEST_LINE);
+    // request line (a note after it allowed: "(mock)") shows only its method and path, never its headers or body; any other text shows whole
+    // without its transport headers (traceparent, content-type...), whitespace collapsed, cut at 120 characters.
+    const lines = String(text).split(/\r?\n/).filter((l) => l.trim() && !TRANSPORT_HEADER.test(l));
+    const line = lines[0] || "";
+    const match = line.match(REQUEST_LINE) || line.match(NOTED_REQUEST_LINE);
     if (match) {
       let path = match[2];
       try { path = unhide(new URL(path).pathname + new URL(path).search); } catch { /* already a path */ }
       return visible(`${match[1].toUpperCase()} ${path}`);
     }
-    const flat = visible(String(text).replace(/\s+/g, " ").trim());
+    const flat = visible(lines.join(" ").replace(/\s+/g, " ").trim());
     return flat.length > COMPACT_MAX ? `${flat.slice(0, COMPACT_MAX - 1)}…` : flat;
   }
   return visible([request.method, endpoint].filter(Boolean).join(" ") || "No recorded request line");

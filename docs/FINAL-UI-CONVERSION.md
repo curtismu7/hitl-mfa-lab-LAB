@@ -1,5 +1,10 @@
 # Final UI conversion: hitl-mfa-lab-LAB
 
+## 2026-12-02 re-vendored from AI-DEMO-Standalone main `71c4df4a` (#875 merged)
+
+- `web/src/agent-run` and `web/src/evidence` are now byte for byte main `71c4df4a`. In a step's one-line call, compact call text drops transport headers (`traceparent` and the like) and reads "POST /consent/respond (mock)" as `POST /consent/respond`. This fixes the spill noted in the section below.
+- Web **53 files / 975 tests**. The browser check (isolated Mock, **51/51**, 0 page errors) ran on these same bytes before #875 merged. Step 4 reads `POST /consent/respond` and step 5 reads `retry with receipt hitl-receipt-0001`.
+
 ## 2026-12-02 re-vendored from AI-DEMO-Standalone main `70306c8f` (#873 and #874 merged)
 
 - `web/src/agent-run` and `web/src/evidence` are byte for byte main `70306c8f`, the #874 review fixes: steps scroll into view, answer hops read "Answer to step N", no verdict word before a verdict, the step list is not a live region, `<hidden>` not `%3Chidden%3E`, and lowercase or unpadded Basic credentials are hidden.
