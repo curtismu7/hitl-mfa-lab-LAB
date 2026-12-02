@@ -1,5 +1,24 @@
 # Final UI conversion: hitl-mfa-lab-LAB
 
+## 2026-12-02 plain-English step titles (standard criterion 22, AI-DEMO-Standalone #873) and the review fixes carried up
+
+- **Why:** the owner asked for the steps to read like the mock ("Call the tool", "Ask policy") rather than `tools/call`. The shared hop catalog titles a `tool-call` as "tools/call", and `enrichHop` sets `title` from the catalog.
+- **Now:** `server/src/hopsOf.js` sets `title` after `enrichHop` from the lab's own label. Examples: "Call the refund tool", "Ask the policy", "Wait for your approval", "Send a PingID push", "Ask for approval on your phone", "Retry with the approval receipt", "The policy refuses".
+  - A label with no entry keeps its own words without its SHOUTED_PREFIX.
+  - The method, path or function stays on the call line.
+  - No vendored file changed.
+- **Tests:** `server/test/hopsOf.test.mjs` gets two criterion 22 tests. One checks every hop of every decision and of both resolved paths. The other checks every `label:` that `trace.js` can emit, so a new label without a plain title fails. Both **failed** first (hop 1 read `tools/call`).
+  - Server **196/196**.
+  - Web **53 files / 965 tests**, after merging #100's review fixes and #99's note into this branch with merges, not force-pushes.
+- **Re-vendor:** `shared/agent-run` and `shared/evidence` on AI-DEMO-Standalone main `72d00b0a` (after #872 merged) are byte-identical to what this branch vendored, so nothing changed. The #874 review fixes (scroll, one-line compact calls, answer hops) still need a re-vendor once they merge.
+- **Browser (isolated Mock, badge and `/api/info source:mock` checked):** 51/51, 0 page errors. Checked:
+  - the held reply lists "Call the refund tool", "Ask the policy" and "Wait for your approval", and no title reads `tools/call`;
+  - "Refund $5,000 through Privilege" is refused;
+  - "a PingID push to my phone" gets "Which one should I use";
+  - Up arrow recalls the visitor's own prompt;
+  - the earlier checks still pass at 1600, 1280, 900, 768 and 375, light and dark.
+- **Still open:** the Now line and the step rail's narrative show the raw label ("HITL_CONSENT: the agent must pause for a human"). That is narrative, not a title, so criterion 22 does not cover it.
+
 ## 2026-12-02 the agent's steps inside its reply (owner: "add the step list inside the agent reply")
 
 - **Shared:** `web/src/agent-run/` and `web/src/evidence/` copied byte for byte from AI-DEMO-Standalone branch `final-ui/turn-steps` @ `5a7c508c` (PR open, **not merged**: re-vendor from `main` once it merges). Adds `TurnSteps.jsx` (number, title, who to whom, the call on one line, the verdict word) and makes compact call text one line (HITL records each request as `{ text }`, which had printed its headers and JSON body).
