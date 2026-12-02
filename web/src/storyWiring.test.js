@@ -323,6 +323,19 @@ describe("compact phone evidence targets (owner visual review)", () => {
   }
 });
 
+describe("partial compact target rendering", () => {
+  it("never falls back to the intersecting desktop panel on a phone", () => {
+    const host = createHost();
+    const step = STEPS.find((s) => s.key === "hold");
+    const built = buildSteps({ captions: CAPTIONS, host }).find((s) => s.key === "hold");
+    const desktop = document.body.appendChild(document.createElement("div"));
+    const width = vi.spyOn(window, "innerWidth", "get").mockReturnValue(390);
+    const query = vi.spyOn(document, "querySelector").mockImplementation((selector) => selector === step.target.desktop ? desktop : null);
+    try { expect(built.target()).toBeNull(); }
+    finally { width.mockRestore(); query.mockRestore(); host.dispose(); }
+  });
+});
+
 describe("the verdict bubble reads the heading, not the run-together text (STORY-7b)", () => {
   it("verdict1 shows the heading line only, then the receipt", () => {
     document.body.innerHTML = `<div data-testid="verdict"><strong class="verdict__word">PERMITTED — the policy allows this transfer; it executed</strong><p class="reason">amount-independent</p><p data-testid="receipt">Receipt <code>ins_1</code> presented — single-use.</p></div>`;

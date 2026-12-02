@@ -145,7 +145,9 @@ function targetFor(doc, t, host, compact = false, win = window) {
       // The viewport is known here, not in the script's pure data. A phone focuses
       // the fact being narrated; desktop and Real keep their existing panel target.
       if (compact && !real && t.desktop) {
-        return win.innerWidth < 600 ? (full || present(doc.querySelector(t.desktop))) : present(doc.querySelector(t.desktop));
+        // A missing fact is not a licence to highlight the whole tall panel:
+        // that reintroduces the collision. The engine skips an absent target.
+        return win.innerWidth < 600 ? full : present(doc.querySelector(t.desktop));
       }
       return full;
     };
