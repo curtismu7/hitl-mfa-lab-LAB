@@ -258,7 +258,7 @@ export function createStory({ steps, captions, overlay, host, store = null, pref
       // Send only the first time the prompt is shown: after Back the viewer may have edited or already sent the question.
       const asked = passed.has(shown[st.pos]) || safe(() => !!(host.runStarted && host.runStarted(marker)), false);   // the viewer may already have pressed Send
       if (s.prompt && !asked) {
-        try { host.send(s); } catch { stopPlay('Play stopped: the question could not be sent.'); emit(); return; }
+        try { await host.send(s); } catch { stopPlay('Play stopped: the question could not be sent.'); emit(); return; }
       }
       await next({ fromPlay: true });
     };

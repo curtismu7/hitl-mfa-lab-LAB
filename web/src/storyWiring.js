@@ -6,6 +6,7 @@
 // a human beat, a real call). ok is false only when the request itself failed; a DENY or a hold (428/403) completes as data, so it is a run that ended ok.
 
 import { STEPS, SAMPLE_NOTE } from './storyScript.js';
+import { WAIT_TIMEOUT_MS } from './story/engine.js';
 
 // Set a form control the way the page's own React handlers hear it: the native setter, then the event a viewer's input fires.
 function setValue(el, value, event, Ctor) {
@@ -69,7 +70,7 @@ export function createHost({ win = window, doc = document, mode = () => 'mock', 
   const q = (sel) => doc.querySelector(sel);
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-  return {
+  const host = {
     reset() {
       runs.starts = 0; runs.ends = 0; runs.lastOk = true; gateHops = [];
       for (const w of [...waiters]) w(false, 'The Story restarted. Press Next to carry on, or Exit.');
@@ -122,14 +123,27 @@ export function createHost({ win = window, doc = document, mode = () => 'mock', 
         else if (a.fill) setValue(await find(a.fill), a.value, 'input', win.HTMLInputElement);
         else if (a.select) setValue(await find(a.select), a.value, 'change', win.HTMLSelectElement);
       }
-      (await find(sel)).click();
+      const button = await find(sel);
+      if (step.key !== 'executed' || mode() !== 'mock') { button.click(); return; }
+      // Play may advance immediately after this action. Keep the promise until
+      // the boundary call has drawn its held sheet; boundary.before dismisses it.
+      const started = host.mark();
+      button.click();
+      return host.waitForRun(started, WAIT_TIMEOUT_MS);
     },
+    // Play awaits async host presses before it advances into a new sheet.
     // One page with tabs: the tab is the hash. A scenario hash (#scenario-x) is already the gate tab.
     switchTab(tab) { const h = win.location.hash; if (tab && h !== `#${tab}` && !(tab === 'gate' && h.startsWith('#scenario-'))) win.location.hash = tab; },
     assetUrl: () => null,   // no screenshot ships; a slide is text-only
     dispose() { win.removeEventListener('hmlab:run-start', onStart); win.removeEventListener('hmlab:run-end', onEnd); win.removeEventListener('hmlab:reset', onReset); win.removeEventListener('hmlab:gate-proof', onProof); timers.forEach(clearTimeout); timers.clear(); waiters.clear(); watchers.clear(); },
     _sleep: sleep, _settleMs: settleMs,
+    closeHeldSheet() {
+      const dialog = q('[data-testid=privilege-modal]');
+      const dismiss = [...(dialog?.querySelectorAll('button') || [])].find((b) => b.textContent.trim() === 'Dismiss');
+      if (dismiss && !dismiss.disabled) dismiss.click();
+    },
   };
+  return host;
 }
 
 // ---- finding what a bubble points at
@@ -179,6 +193,7 @@ export function buildSteps({ captions, host, doc = document, win = window, scrip
   const all = sampleNote ? [sampleNote, ...script] : script;
   return all.filter((s) => !notYet.includes(s.key)).map((s) => {
     const step = { key: s.key, tab: s.tab, type: s.type, trigger: s.trigger, modes: s.modes, sampleKey: s.sampleKey, prefer: s.prefer, place: s.place, fixedSecs: s.fixedSecs, frameTimeoutMs: s.frameTimeoutMs, spot: s.spot, scene: s.scene };
+    if (s.key === 'boundary' && host.mode() === 'mock' && win.innerWidth < 600 && typeof host.closeHeldSheet === 'function') step.before = host.closeHeldSheet;
     if (s.prompt && (!s.prompt.modes || s.prompt.modes.includes(host.mode()))) step.prompt = s.prompt;
     if (s.type === 'bubble') {
       step.target = targetFor(doc, s.target, host, true, win);

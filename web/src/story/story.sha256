@@ -3,7 +3,7 @@
 d9f644988896d4827792cc7191ef2a748354832b52d3efedb2439936f0b65347  server/src/story/captions.js
 1b5d58c191fff113a9c794fb4a7ce60b14d2610e57fdeebe5e21f353d0d65703  web/src/story/overlay.js
 36d1bee2bf7eec8580500772f4b55c09d321e392d1270a80f98482659fdf0fc6  web/src/story/proof.js
-9ba4e91e1f0eaf1cc8cadd126dcfe31b3bf7bf25fb0c0c70649893101e6515ec  web/src/story/engine.js
+71c05d192e3628cedffa7e7586e87578fe8bd5b8f87d166e3a4dc913486d2bf4  web/src/story/engine.js
 2118a26b933dddbedc93581f883c70344948372c560532c435136e65775a30e8  web/src/story/StoryToggle.jsx
 5e9145ceb34825cf17165392070414ce6f852f4df8ff08e440cef3defad53515  web/src/story/StoryBar.jsx
 6caf38bb424809561344ddc0dfb22d46f963d3ef46773d5f13366959caa16ce8  web/src/story/story.css

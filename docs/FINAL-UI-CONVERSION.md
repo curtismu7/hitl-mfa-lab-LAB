@@ -1,5 +1,13 @@
 # Final UI conversion: hitl-mfa-lab-LAB
 
+## 2026-12-01 boundary-occlusion repair (uncommitted)
+
+- **Source change:** `shared/story/engine.js` Play now awaits `host.send(s)`, re-vendored byte-for-byte into `web/src/story/engine.js` (new SHA `71c05d19…`). HITL `web/src/storyWiring.js` adds a phone-only Mock `before` hook on the `boundary` caption that clicks the privilege modal's ordinary **Dismiss** control after the engine's existing `waitForRun` completes, exposing the narrated `[data-testid=block]` reason. The boundary Mock prompt `send` now also awaits its own run. Desktop, Real, captions and recording are unchanged.
+- **Failing-first tests:** canonical `Play waits for an async press action before advancing`; HITL `only the Mock phone boundary caption dismisses an open approval sheet through its own control` and an updated `boundary press opens the panel enters 600` (now also asserts the press Promise stays pending until the run settles).
+- **Verification:** full `npm test` **50 files / 876 web tests passed** + **37/37 Node policy tests**; `npm run build` succeeds (pre-existing chunk warning); `node scripts/story-checkPin.mjs .` returns `story pin ok`. Canonical `node --test shared/story/*.test.mjs` 104 tests, fail=0. Canonical `node --test test/agent-ui-mocks-vendored.test.mjs` passes, confirming mock-harness byte-sync of `engine.js` and `engine.test.mjs`.
+- **Scope guards:** `storyScript.js` untouched; Real `boundary` target still points at its former verdict at both widths; no CSS, caption, recorder, tenant or modal-style change.
+- **Owner visual approval:** still pending. The remaining accepted ultra-short viewport (390×300) limitation is unchanged. No independent exact-head review of this repair has been run yet; broader production walk and CI for the new commit remain owed.
+
 ## 2026-12-01 canonical refresh — B1 only, final review pending
 
 - Re-vendored the current agent-run (30 entries), evidence (13), Story (10 destinations), and diagram controls (7) packages from AI-DEMO-Standalone `origin/main` at `3ce9d9b3fb746d7914ddce50f78e7818e581ee8`, adding the package-declared call-line/fullscreen sources and tests. Regenerated their manifests with the package commands; the optional logo remains only at its declared `web/public/branding/ping-logo.png` destination. `standalone-ui.css`, th-bridge and all unchanged package bytes stayed untouched. The stale `components/JsonPane.css` sidecar was regenerated from unchanged current bytes. The already-current phone bytes kept their valid lab pin because the canonical phone manifest is itself stale; current phone sources compare byte-for-byte.

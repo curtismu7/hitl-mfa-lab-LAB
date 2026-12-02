@@ -166,6 +166,21 @@ describe("every page action take.py makes between two bubbles is a prompt step (
     expect(step("executed").prompt.press.selector).toBe("[data-testid=call-run]");
     for (const k of ["instruction", "approve", "executed"]) expect(step(k).prompt.modes, k).toEqual(["mock"]);
   });
+  it("only the Mock phone boundary caption dismisses an open approval sheet through its own control", () => {
+    const dismiss = vi.fn();
+    const modalQuery = { querySelector: (s) => s === '[data-testid=privilege-modal]' ? { querySelectorAll: () => [{ textContent: 'Dismiss', disabled: false, click: dismiss }] } : null };
+    const host = createHost({ doc: modalQuery });
+    host.closeHeldSheet();
+    expect(dismiss).toHaveBeenCalledOnce();
+    for (const [mode, width, closes] of [['mock', 390, true], ['mock', 1440, false], ['real', 390, false]]) {
+      const current = { ...host, mode: () => mode, closeHeldSheet: vi.fn() };
+      const boundary = buildSteps({ captions: CAPTIONS, host: current, win: { innerWidth: width } }).find((s) => s.key === 'boundary');
+      if (closes) { expect(boundary.before).toBe(current.closeHeldSheet); boundary.before(); expect(current.closeHeldSheet).toHaveBeenCalledOnce(); }
+      else expect(boundary.before).toBeUndefined();
+    }
+    host.dispose();
+  });
+
   it("the push bubble waits for the phone to appear", () => {
     expect(step("push").trigger).toBe("frame");
   });
@@ -188,7 +203,16 @@ describe("every page action take.py makes between two bubbles is a prompt step (
     sel.addEventListener("change", () => seen.push(["declared", sel.value]));
     document.querySelector("[data-testid=call-run]").addEventListener("click", () => seen.push(["click", `${amount.value}/${sel.value}/${document.querySelector("details").open}`]));
     const host = createHost();
-    await host.send(step("executed"));
+    vi.useFakeTimers();
+    const sent = host.send(step("executed"));
+    let settled = false;
+    void sent.then(() => { settled = true; });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(seen).toEqual([["amount", "600"], ["declared", "privilege"], ["click", "600/privilege/true"]]);
+    expect(settled).toBe(false);
+    fire('hmlab:run-start'); fire('hmlab:run-end', { ok: true });
+    await vi.advanceTimersByTimeAsync(401);
+    expect(await sent).toEqual({ ok: true });
     expect(seen).toEqual([["amount", "600"], ["declared", "privilege"], ["click", "600/privilege/true"]]);
     host.dispose();
   });
