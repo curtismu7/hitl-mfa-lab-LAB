@@ -1,28 +1,31 @@
-import { cloneElement, createContext, useCallback, useContext, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
 
 const AgentFold = createContext({});
 const RunCall = createContext(null);
 export const useAgentFold = () => useContext(AgentFold);
 export const useRunCall = () => useContext(RunCall);
 
-// The two-column frame owns the default fold and the answer hand-off. Its children are never remounted.
+// The two-column frame owns the fold props and the Answer hand-off. Both slots are rendered as given (never cloned), so a
+// plain element or the lab's own wrapper component works: AgentColumn and EvidenceColumn find the layout through context.
+//   folded / onFold   control the fold (default: AgentColumn keeps it, starting OPEN, remembered per lab); they win over the column's own
+//   onAnswer          called at once when the visitor asks to answer (Answer in a full-screen view, or the folded rail during a hold);
+//                     the column then opens and the card gets focus on the next frame
 export default function AgentRunLayout({ agent, evidence, folded, onFold, onAnswer }) {
   const [answerRequest, setAnswerRequest] = useState(0);
   const [call, setCall] = useState(null);
-  const requestAnswer = useCallback(() => { setAnswerRequest((value) => value + 1); }, []);
-  const value = useMemo(() => ({ folded, onFold, onAnswer: requestAnswer, defaultFolded: true }), [folded, onFold, requestAnswer]);
-  const callChange = useCallback((next) => setCall(next), []);
+  const answerProp = useRef(onAnswer);
+  answerProp.current = onAnswer;
+  const requestAnswer = useCallback(() => { setAnswerRequest((value) => value + 1); answerProp.current?.(); }, []);
+  // The chat's tool row: the latest tool call of the run on screen. Kept as is when nothing changed, so a lab's wrapper that
+  // builds new hop arrays on every render cannot start a render loop.
+  const callChange = useCallback((next) => setCall((prev) => (prev?.hop === next?.hop && prev?.hops?.length === next?.hops?.length ? prev : next)), []);
+  const value = useMemo(() => ({ folded, onFold, onAnswer: requestAnswer, answerRequest, onCallChange: callChange }), [folded, onFold, requestAnswer, answerRequest, callChange]);
   return (
     <AgentFold.Provider value={value}>
       <RunCall.Provider value={call}>
         <div className="work" data-testid="agent-run">
-          {agent ? cloneElement(agent, {
-            folded: folded ?? agent.props.folded,
-            onFold: onFold ?? agent.props.onFold,
-            onAnswer: onAnswer ?? agent.props.onAnswer,
-            answerRequest,
-          }) : agent}
-          {evidence ? cloneElement(evidence, { onCallChange: callChange }) : evidence}
+          {agent}
+          {evidence}
         </div>
       </RunCall.Provider>
     </AgentFold.Provider>

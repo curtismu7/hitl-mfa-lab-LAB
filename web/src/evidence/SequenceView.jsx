@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Tag } from "./Tag";
 import CallLine from "./CallLine";
+import { callOf, callText, statusOf } from "./calls";
 import ActorCard from "./ActorCard";
 import { actorOf, actorsIn, isNote, laneVar, readPref, stepKey, touches, txt, verdictWord, withSkipped, writePref } from "./lanes";
 import "./evidence.css";
@@ -256,12 +257,14 @@ export default function SequenceView({ hops = [], castHops = null, selected = nu
               const w = labelW(label);
               return (
                 <g key={h.n} {...common}>
+                  {callOf(h, hops).kind !== "none" && <title>{[callText(callOf(h, hops)), statusOf(callOf(h, hops))].filter(Boolean).join(" · ")}</title>}
                   {hit}
                   <line className="sq-msg" x1={x1} y1={y} x2={end} y2={y} markerEnd={`url(#${uid}${on ? "b" : "a"})`} />
                   <rect className="sq-albox" x={mid - w / 2} y={y - 25} width={w} height="20" rx="5" />
                   <text className="sq-al" x={mid} y={y - 11} textAnchor="middle">{label}</text>
-                  <foreignObject x={mid - w / 2} y={y + 5} width={w} height="18">
-                    <div xmlns="http://www.w3.org/1999/xhtml" style={{ fontSize: "var(--fs-sm)" }}><CallLine hop={h} hops={hops} compact tool={h.kind === "tool-dispatched" ? "tools/call" : h.tool} testId={`sequence-call-${h.n}`} /></div>
+                  {/* the call line spans the arrow (at least the label), one line; the whole call is in its title */}
+                  <foreignObject x={Math.max(8, Math.min(mid - Math.max(w, Math.abs(x2 - x1) - 12) / 2, width - 8 - Math.max(w, Math.abs(x2 - x1) - 12)))} y={y + 4} width={Math.max(w, Math.abs(x2 - x1) - 12)} height="22">
+                    <div xmlns="http://www.w3.org/1999/xhtml" className="sq-call" style={{ fontSize: "var(--fs-sm)" }}><CallLine hop={h} hops={hops} compact testId={`sequence-call-${h.n}`} /></div>
                   </foreignObject>
                 </g>
               );

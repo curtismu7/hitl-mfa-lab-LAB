@@ -92,6 +92,11 @@
 .rl-f__call { display: block; min-width: 0; margin: 0 10px 6px; }
 .rl-f .ev-call { min-width: 0; }
 foreignObject .ev-call { pointer-events: none; color: var(--text); font-family: var(--font-mono); line-height: 1.2; text-align: center; }
+/* Sequence: there is room for ONE line under the arrow (rows are 54px apart). Request, status and recorded tool share it and a long
+   path ends in an ellipsis; the whole call is the row's hover title and the call bar under the view. */
+.sq-call .ev-call--compact { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.sq-call .ev-call--compact :is(.ev-call__request, .ev-call__tool) { display: inline; white-space: nowrap; }
+.sq-call .ev-call--compact .ev-call__tool { margin-left: 6px; }
 
 /* actor card: a FloatingDialog (shared/floating-dialog); the lane colour marks its top edge */
 .ev-actorcard-dialog.fd-panel { border-top-color: var(--lane); }

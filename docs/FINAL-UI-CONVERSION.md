@@ -1,5 +1,11 @@
 # Final UI conversion: hitl-mfa-lab-LAB
 
+## 2026-12-02 A7/A8 fixes re-vendored (AI-DEMO-Standalone #867, main `6ec5ee5`)
+
+- `web/src/agent-run/` and `web/src/evidence/` copied byte for byte from AI-DEMO-Standalone `6ec5ee5c19b31e86f082c0fb1ed4c80b7084f9c4` (`shared/agent-run`, `shared/evidence`), with the canonical `agent-run.sha256` and `evidence.sha256` unchanged; the logo stays at `web/public/branding/ping-logo.png` (byte-equal). Adds `foldFixes.test.jsx` and `callFixes.test.jsx`.
+- What changes for HITL: the agent starts open; a hold, a hold that arrives while folded, and Answer focus the approval card, never Approve (one Enter no longer approves the $300 refund); Story opens the agent; full screen keeps the view tabs; the rail reads "Show the agent". `RunEvidence` now receives the fold and the chat's tool row through context (it forwarded none of the injected props before).
+- Verification (local; the Air was unreachable): web **52 files / 938 tests**, server **185/185**, scripts **37/37**, `story pin ok`, `run-observability pin ok`, `git diff --check` clean. Browser check: not run on this commit alone; it is run on the agent-chat change stacked on it.
+
 ## 2026-12-01 boundary-occlusion repair (uncommitted)
 
 - **Source change:** `shared/story/engine.js` Play now awaits `host.send(s)`, re-vendored byte-for-byte into `web/src/story/engine.js` (new SHA `71c05d19…`). HITL `web/src/storyWiring.js` adds a phone-only Mock `before` hook on the `boundary` caption that clicks the privilege modal's ordinary **Dismiss** control after the engine's existing `waitForRun` completes, exposing the narrated `[data-testid=block]` reason. The boundary Mock prompt `send` now also awaits its own run. Desktop, Real, captions and recording are unchanged.

@@ -36,10 +36,10 @@ describe("agent fold and in-page full screen", () => {
     render(<AgentColumn agent={{ name: "Test agent" }} renderTurn={() => <div className="approval"><button type="button">Approve</button></div>} turns={[{ id: 1 }]} composer={<p>Composer</p>} />);
     expect(screen.getByRole("button", { name: "Approve" })).toBeTruthy();
   });
-  test("starts folded, remembers the choice, preserves a typed draft and opens on a hold", () => {
+  // Standard §1 criterion 20 and after-hitl-full-app.html: the agent starts OPEN; only the visitor's own fold is remembered.
+  test("starts open, remembers the visitor's fold, preserves a typed draft and opens on a hold", () => {
     const { rerender, unmount } = render(<Page />);
-    expect(screen.getByTestId("agent-column")).toHaveAttribute("hidden");
-    fireEvent.click(screen.getByRole("button", { name: "Show the agent — Test agent" }));
+    expect(screen.getByTestId("agent-column")).not.toHaveAttribute("hidden");
     const input = screen.getByLabelText("Message the agent");
     fireEvent.change(input, { target: { value: "Draft survives the fold" } });
     fireEvent.click(screen.getByRole("button", { name: "Fold the agent" }));
@@ -55,7 +55,7 @@ describe("agent fold and in-page full screen", () => {
     expect(screen.getByTestId("agent-column")).not.toHaveAttribute("hidden");
     unmount();
     render(<Page />);
-    expect(screen.getByTestId("agent-column")).not.toHaveAttribute("hidden");
+    expect(screen.getByTestId("agent-column")).toHaveAttribute("hidden");
   });
   test("a supplied pending Beat unfolds and focuses even when the lab status stays ready", async () => {
     function PendingBeat() {
@@ -64,10 +64,11 @@ describe("agent fold and in-page full screen", () => {
     const agent = <AgentColumn agent={{ name: "Ready agent" }} status="ready" turns={[]} composer={{ kind: "chat", onSubmit: () => {} }} />;
     const evidence = <EvidenceColumn hops={[]} shown={[]} started={false} onSelect={() => {}} />;
     const { rerender } = render(<AgentRunLayout agent={agent} evidence={evidence} />);
+    fireEvent.click(screen.getByRole("button", { name: "Fold the agent" }));
     expect(screen.getByTestId("agent-column")).toHaveAttribute("hidden");
     rerender(<AgentRunLayout agent={<AgentColumn agent={{ name: "Ready agent" }} status="ready" beat={<PendingBeat />} turns={[]} composer={{ kind: "chat", onSubmit: () => {} }} />} evidence={evidence} />);
     await vi.waitFor(() => expect(screen.getByTestId("agent-column")).not.toHaveAttribute("hidden"));
-    await vi.waitFor(() => expect(document.activeElement).toHaveTextContent("Approve pending beat"));
+    await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("pending-beat")));
   });
 
   test.each([
@@ -82,12 +83,12 @@ describe("agent fold and in-page full screen", () => {
 
   test("folding and unfolding transfer focus to the surviving reciprocal controls", async () => {
     render(<Page />);
-    const show = screen.getByRole("button", { name: "Show the agent — Test agent" });
-    show.focus();
-    fireEvent.click(show);
-    await vi.waitFor(() => expect(document.activeElement).toHaveAttribute("aria-label", "Fold the agent"));
-    fireEvent.click(document.activeElement);
+    const foldButton = screen.getByRole("button", { name: "Fold the agent" });
+    foldButton.focus();
+    fireEvent.click(foldButton);
     await vi.waitFor(() => expect(document.activeElement).toHaveAttribute("aria-label", "Show the agent — Test agent"));
+    fireEvent.click(document.activeElement);
+    await vi.waitFor(() => expect(document.activeElement).toHaveAttribute("aria-label", "Fold the agent"));
   });
 
   test("call bar, evidence tabs, detail switch and fullscreen preserve the run", async () => {
@@ -216,6 +217,7 @@ describe("agent fold and in-page full screen", () => {
   });
   test("Story and an inactive evidence tab leave fullscreen; Story opens the agent", () => {
     const { rerender } = render(<Page />);
+    fireEvent.click(screen.getByRole("button", { name: "Fold the agent" }));
     expect(screen.getByTestId("agent-column")).toHaveAttribute("hidden");
     fireEvent.click(screen.getByTestId("evidence-fullscreen"));
     fireEvent(window, new CustomEvent("story:view", { detail: { on: true } }));
@@ -225,11 +227,12 @@ describe("agent fold and in-page full screen", () => {
     rerender(<Page active={false} />);
     expect(screen.queryByRole("dialog", { name: /full screen/ })).toBeNull();
   });
-  test("Answer exits fullscreen and focuses the actual decision button", async () => {
+  // Never the Approve button itself: one Enter would approve (review of #856). The card is focused; Tab reaches Approve.
+  test("Answer exits fullscreen and focuses the approval card, not its button", async () => {
     render(<Page held />);
     fireEvent.click(screen.getByTestId("evidence-fullscreen"));
     fireEvent.click(screen.getByRole("button", { name: "Answer" }));
-    await vi.waitFor(() => expect(document.activeElement).toHaveTextContent("Approve"));
+    await vi.waitFor(() => expect(document.activeElement.classList.contains("approval")).toBe(true));
     expect(screen.queryByRole("dialog", { name: /full screen/ })).toBeNull();
     expect(screen.getByTestId("agent-column")).not.toHaveAttribute("hidden");
   });

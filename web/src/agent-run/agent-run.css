@@ -223,13 +223,13 @@
 .agentcol__fold { flex: 0 0 auto; min-width: 44px; min-height: 44px; }
 .agentcol--folded { display: none; }
 .evcol__tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
-.evcol__tools > .ev-call { flex: 1 1 280px; }
 .evcol__tools > button { min-height: 44px; }
 .evcol__view { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .evcol__canvas { min-width: 0; }
+.evcol__call { margin-top: 10px; }
 .evcol__view--detail { grid-template-columns: minmax(0, 1fr); align-items: start; }
 .fullscreen--inline { display: contents; }
-.fullscreen { display: grid; gap: 10px; min-width: 0; outline: none; }
+.fullscreen { display: grid; gap: 10px; align-content: start; min-width: 0; outline: none; }
 .fullscreen--fixed { position: fixed; inset: 0; z-index: 300; overflow: auto; padding: 16px; background: var(--bg); }
 .fullscreen__bar { position: sticky; top: 0; z-index: 300; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 10px; padding: 8px; background: var(--surface); }
 .fullscreen__bar button { min-height: 44px; }
@@ -239,9 +239,12 @@
   .evcol__view--detail-only .evcol__canvas { display: none; }
 }
 @media (max-width: 999px) { .evcol__view--detail { grid-template-columns: minmax(0, 1fr); } }
-@media (max-width: 599px) {
+/* Below 900px the folded agent is a one-line bar (standard §1 criterion 20), not a side rail. */
+@media (max-width: 899px) {
   .agentcol-fold { width: 100%; }
   .agentcol-fold > button { max-width: none; width: 100%; justify-content: flex-start; writing-mode: horizontal-tb; }
+}
+@media (max-width: 599px) {
   .evcol__view--detail-only .evcol__canvas { display: none; }
   .fullscreen--fixed { padding: 8px; }
 }

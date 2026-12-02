@@ -34,8 +34,9 @@ import { actorOf, laneVar } from "../evidence/lanes";
 //              come when the last hop is shown. Use the same value as useRevealedHops({ holds }).
 //   onSkip     the hook's skip(): while the run is still being drawn a "Show all steps" button appears (nobody has to wait for the reveal)
 //   noViewText text for the no-view state (default: "No evidence view is embedded. Pick a tab above.")
-//   onCallChange ({ hop: the tool dispatch, hops: the SAME RUN }) tells the layout about the latest inspector record.
-//                This is only the newest-unassociated-turn fallback: a completed AgentColumn turn supplies its own `call`.
+//   onCallChange ({ hop: the latest tool dispatch shown, hops: the SAME RUN }) feeds the chat's tool row (inside AgentRunLayout
+//                this goes through context; the prop still works). Selecting a step never changes it. It is only the
+//                newest-unassociated-turn fallback: a completed AgentColumn turn supplies its own `call`.
 //   runKey identifies a new run: Topology remounts/recomputes layout; a same-cast replay keeps positions.
 //   starterCast  actor ids of the starter card shown before the first run (default browser, idp, agent, gateway, authorize, mcp), or [{ id, label }]
 //   Before the first run the column is never blank (owner amendment 1): a starter card with the cast and, under each view chip, a line saying what
@@ -69,12 +70,13 @@ export default function EvidenceColumn({
   const fold = useAgentFold();
   const [full, setFull] = useState(null);
   const [showDetail, setShowDetail] = useState(false);
-  const held = hops.some?.((hop) => hop.verdict === "held") || (hops.length > 0 && shown[shown.length - 1]?.verdict === "held");
   const answer = () => { setFull(null); fold.onAnswer?.(); };
-  const openAgent = () => { if (fold.onFold) fold.onFold(false); else fold.onAnswer?.(); };
   useEffect(() => { if (!active) setFull(null); }, [active]);
-  const selectedCall = selected == null ? shownTool(shown) : shown.find((hop) => hop.n === selected) || shownTool(shown);
-  useEffect(() => { onCallChange?.({ hop: selectedCall, hops }); }, [onCallChange, selectedCall, hops]);
+  const toolCall = shownTool(shown);
+  const selectedCall = selected == null ? toolCall : shown.find((hop) => hop.n === selected) || toolCall;
+  // Both get it: the lab's own onCallChange and, inside AgentRunLayout, the layout (for the chat's tool row).
+  const layoutCall = fold.onCallChange;
+  useEffect(() => { const call = { hop: toolCall, hops }; onCallChange?.(call); layoutCall?.(call); }, [onCallChange, layoutCall, toolCall, hops]);
   const shownViews = views.filter((v) => AVAILABLE.includes(v) && (v !== "tokens" || JsonView || viewContent.tokens));
   const [own, setOwn] = useState(defaultView);
   const [said, setSaid] = useState("");   // "Replaying the run." for a screen reader: under reduced motion nothing visible changes
@@ -86,13 +88,18 @@ export default function EvidenceColumn({
   const choose = (v) => { if (!controlled) setOwn(v); if (onView) onView(v); };
   const visibleDecision = stale ? null : decision;
   const [word, cls] = visibleDecision ? bannerOf(visibleDecision) : [];
-  const detail = on !== "flow" && shown.length > 0 && selected != null;
+  const detail = on !== "flow" && shown.length > 0 && selected != null && shown.some((hop) => hop.n === selected);
+  // The run is stopped at a hold right now (not a terminal one): only then does a full-screen bar say "Waiting for approval".
   const lastHeld = holds !== "terminal" && shown.length > 0 && shown[shown.length - 1].verdict === "held";
-  const detailsAvailable = detail && full === "view";
-  const detailsVisible = !full || full === "detail" || showDetail;
+  // Full screen never shows an empty frame: it ends when the detail it shows closes, the run resets, no view is on, or a hand-off replaces the column.
+  const fullOn = replace ? null : full === "detail" && !detail ? null : full === "view" && !on ? null : full;
+  useEffect(() => { if (full && !fullOn) setFull(null); }, [full, fullOn]);
+  const detailsAvailable = detail && fullOn === "view";
+  const detailsVisible = !fullOn || fullOn === "detail" || showDetail;
   const complete = Boolean(started) && !working && !lastHeld && hops.length > 0 && shown.length >= hops.length;
   const actions = Boolean(started) && hops.length > 0;
-  const detailPanel = <StepDetailPanel hops={hops} selected={selected} onSelect={onSelect} onClose={onCloseDetail} onFullScreen={full ? undefined : () => { setShowDetail(false); setFull("detail"); }} fullScreenRef={detailOpener} fullScreen={full === "detail"} hot={on === "flow" ? ["decision", "outcome", "error"] : ["tool", "arguments", "status"]} />;
+  // Prev / Next walk the steps shown so far, never a step the run has not reached.
+  const detailPanel = <StepDetailPanel hops={shown} selected={selected} onSelect={onSelect} onClose={onCloseDetail} onFullScreen={fullOn ? undefined : () => { setShowDetail(false); setFull("detail"); }} fullScreenRef={detailOpener} fullScreen={fullOn === "detail"} hot={on === "flow" ? ["decision", "outcome", "error"] : ["tool", "arguments", "status"]} />;
   const content = (v) => {
     if (viewContent[v]) return viewContent[v];
     if (!hops.length) return <p className="ev-muted ev-starter__line" data-testid={`${v}-starter`}>{STARTER[v]}</p>;
@@ -104,8 +111,9 @@ export default function EvidenceColumn({
   };
   const panelContent = <>
     {!on && <p className="ev-muted" data-testid="no-view">{noViewText || "No evidence view is embedded. Pick a tab above."}</p>}
-    {on && <div className="evcol__tools"><CallLine hop={selectedCall} hops={hops} testId="evidence-call" /><span className="ev-spacer" />{detailsAvailable && <button type="button" aria-pressed={showDetail} onClick={() => setShowDetail((value) => !value)}>Details</button>}{!full && <button ref={viewOpener} type="button" data-testid="evidence-fullscreen" aria-label="Full screen" onClick={() => { setShowDetail(false); setFull("view"); }}>Full screen</button>}</div>}
-    {on && <div className={`evcol__view ${full === "view" && detailsVisible ? "evcol__view--detail" : ""} ${full === "detail" ? "evcol__view--detail-only" : ""}`}><div className="evcol__canvas" hidden={full === "detail"}>{content(on)}</div>{detail && (full ? <div hidden={!detailsVisible}>{detailPanel}</div> : detailPanel)}</div>}
+    {on && (detailsAvailable || !fullOn) && <div className="evcol__tools"><span className="ev-spacer" />{detailsAvailable && <button type="button" aria-pressed={showDetail} onClick={() => setShowDetail((value) => !value)}>Details</button>}{!fullOn && <button ref={viewOpener} type="button" data-testid="evidence-fullscreen" aria-label="Full screen" onClick={() => { setShowDetail(false); setFull("view"); }}>Full screen</button>}</div>}
+    {/* the call bar sits UNDER the view (standard §1 criterion 19, the approved mock) */}
+    {on && <div className={`evcol__view ${fullOn === "view" && detailsVisible ? "evcol__view--detail" : ""} ${fullOn === "detail" ? "evcol__view--detail-only" : ""}`}><div className="evcol__canvas" hidden={fullOn === "detail"}>{content(on)}<CallLine hop={selectedCall} hops={hops} testId="evidence-call" className="evcol__call" /></div>{detail && (fullOn ? <div hidden={!detailsVisible}>{detailPanel}</div> : detailPanel)}</div>}
     {!on && detail && detailPanel}
     {on && !detail && shown.length > 0 && hint && <p className="ev-muted">{hint}</p>}
     {on && on !== "reel" && on !== "sequence" && on !== "flow" && shown.length > 0 && (
@@ -154,12 +162,15 @@ export default function EvidenceColumn({
             </section>
           )}
           {lead}
-          <div className="evtabs seg" role="group" aria-label="Evidence view" data-testid="evidence-tabs">
-            {shownViews.map((v) => <button key={v} type="button" aria-pressed={on === v ? "true" : "false"} aria-controls="evpanel" data-view={v} data-testid={`evtab-${v}`} onClick={() => choose(v)}>{LABELS[v]}</button>)}
-          </div>
-          <div ref={panel} id="evpanel" role="region" aria-label={on ? `${LABELS[on]} view` : "Evidence view"} className={`evcol__panel ${full ? "evcol__panel--full" : ""}`} data-testid="evpanel" data-view={on || "none"}>
-            <FullScreen open={Boolean(full)} returnFocusRef={full === "detail" ? detailOpener : viewOpener} label={full === "detail" ? `Step ${selected} details, full screen` : `${LABELS[on]} view, full screen`} onStoryStart={openAgent} waiting={held} onAnswer={answer} onClose={() => setFull(null)}>{panelContent}</FullScreen>
-          </div>
+          {/* The frame holds the view tabs and the panel, so a full-screen view keeps its tabs (the wrapper is display: contents until it opens). */}
+          <FullScreen open={Boolean(fullOn)} returnFocusRef={fullOn === "detail" ? detailOpener : viewOpener} label={fullOn === "detail" ? `Step ${selected} details, full screen` : `${LABELS[on]} view, full screen`} waiting={lastHeld} onAnswer={answer} onClose={() => setFull(null)}>
+            <div className="evtabs seg" role="group" aria-label="Evidence view" data-testid="evidence-tabs" hidden={fullOn === "detail"}>
+              {shownViews.map((v) => <button key={v} type="button" aria-pressed={on === v ? "true" : "false"} aria-controls="evpanel" data-view={v} data-testid={`evtab-${v}`} onClick={() => choose(v)}>{LABELS[v]}</button>)}
+            </div>
+            <div ref={panel} id="evpanel" role="region" aria-label={on ? `${LABELS[on]} view` : "Evidence view"} className={`evcol__panel ${fullOn ? "evcol__panel--full" : ""}`} data-testid="evpanel" data-view={on || "none"}>
+              {panelContent}
+            </div>
+          </FullScreen>
         </>
       )}
       {children}

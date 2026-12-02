@@ -1,13 +1,30 @@
 import { visible } from "./safeText";
 
-const SECRET = /authorization|cookie|set-cookie|api[-_]?key|client[-_]?secret|code[-_]?verifier|password|secret|private[-_]?key/i;
+// A name is secret when it CONTAINS one of these words (case, "-", "_" and "." ignored): Authorization, Cookie, secret, password,
+// api key, private key, access key (X-Agent-Access-Key), client_assertion, code_verifier. A name that ends in a metadata word
+// (authorization_details, authorization_endpoint, client_assertion_type, ..._supported) names no secret value and stays readable,
+// and so do recorded tokens (access_token, subject_token, actor_token).
+const SECRET_WORD = /authorization|cookie|secret|password|passwd|apikey|privatekey|accesskey|codeverifier|clientassertion/;
+const METADATA_END = /(details|endpoint|endpoints|type|types|supported|server|servers|uri|url|method|methods)$/;
 const SECRET_NAME = /^[A-Za-z][A-Za-z0-9_.-]*$/;
-const sensitive = (key) => SECRET.test(String(key).replace(/[_.-]/g, ""));
+const sensitive = (key) => { const name = String(key).toLowerCase().replace(/[^a-z0-9]/g, ""); return SECRET_WORD.test(name) && !METADATA_END.test(name); };
 const REQUEST_LINE = /^\s*(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+(\S+)(?:\s+HTTP\/\d(?:\.\d)?)?\s*$/i;
 const RESPONSE_STATUS = /^\s*HTTP\/\d(?:\.\d)?\s+(\d{3})(?=\r?$|\s)(?:[ \t]+([^\r\n]+))?/i;
 
 export const secretHeader = (name) => SECRET_NAME.test(String(name)) && sensitive(name);
-export const headerText = (headers) => Object.entries(headers || {}).map(([name, value]) => `${visible(name)}: ${secretHeader(name) ? "<hidden>" : visible(recordedDetail(Array.isArray(value) ? value.join(", ") : value ?? ""))}`).join(" · ");
+// Headers recorded as text are shown as text (one line); a list of [name, value] pairs or an object is shown name by name.
+export const headerText = (headers) => {
+  if (typeof headers === "string") return visible(recordedDetail(headers)).split(/\r?\n/).map((line) => line.trim()).filter(Boolean).join(" · ");
+  const entries = Array.isArray(headers) ? headers.filter((pair) => Array.isArray(pair) && pair.length === 2) : Object.entries(headers && typeof headers === "object" ? headers : {});
+  return entries.map(([name, value]) => `${visible(name)}: ${secretHeader(name) ? "<hidden>" : visible(recordedDetail(Array.isArray(value) ? value.join(", ") : value ?? ""))}`).join(" · ");
+};
+
+// A Basic credential (base64 of "user:password") is hidden whatever header carries it. "Basic realm=..." and prose such as
+// "Basic settings" are not credentials: a credential is well-formed base64 (a multiple of 4 characters) that decodes to
+// "user:password" or carries a base64-only character (a digit, "+", "/" or "=").
+const BASIC = /\bBasic\s+(?!realm\b)([A-Za-z0-9+/]{6,}={0,2})(?![A-Za-z0-9+/="])/g;
+const decodesToPair = (token) => { try { return typeof atob === "function" && atob(token).includes(":"); } catch { return false; } };
+const isBasicCredential = (token) => token.length % 4 === 0 && (decodesToPair(token) || /[0-9+/=]/.test(token));
 
 function redactObject(value) {
   if (Array.isArray(value)) return value.map(recordedDetail);
@@ -46,7 +63,10 @@ function redactText(text) {
     return safe === undefined ? literal : JSON.stringify(safe);
   });
   return redactJsonKeys(nested).replace(/(^|\r?\n)(\s*[A-Za-z][A-Za-z0-9-]*)(\s*:\s*)([^\r\n]*)/g, (whole, start, name, separator, value) => secretHeader(name) && !/[\r\n]/.test(value) ? `${start}${name}${separator}<hidden>` : whole)
-    .replace(/(^|[?&\s"'])((?:client[_-]secret|code[_-]verifier|password|api[_-]key|private[_-]key))=([^&\s"']*)/gim, "$1$2=<hidden>");
+    .replace(/(^|[?&\s"'])([A-Za-z][A-Za-z0-9_.-]*)=([^&\s"']*)/gm, (whole, start, name) => (secretHeader(name) ? `${start}${name}=<hidden>` : whole))
+    // userinfo: the password runs to the LAST "@" before the host, so a password with a raw "@" is hidden whole
+    .replace(/(\b[A-Za-z][A-Za-z0-9+.-]*:\/\/)([^\s/:@"']+):([^\s/"']*)@(?=[^\s/@"']*(?:[/?#\s"']|$))/g, "$1$2:<hidden>@")
+    .replace(BASIC, (whole, token) => (isBasicCredential(token) ? "Basic <hidden>" : whole));
 }
 
 // Every path into the line, detail and its copying JSON view gets this redaction, including textual HTTP/JSON/form records.
@@ -96,6 +116,26 @@ function responseOf(hop = {}) {
 
 // The only implicit pairing is an unambiguous reverse hop between the same two actors. A narrative, a route,
 // an adjacent call or an actor's participation never establishes causality. The lab can always supply answers: n.
+// One call has one answer: a call already answered (explicitly, or implicitly by an earlier reverse hop) is not paired again.
+const earlier = (hops, a, b) => (Number.isFinite(a.n) && Number.isFinite(b.n) ? a.n < b.n : hops.indexOf(a) < hops.indexOf(b));
+// Counted on every call (runs are short): no cache, so a lab that edits its hop array in place is always read as it is now.
+function implicitPairs(hops) {
+  const list = hops.filter((hop) => hop && typeof hop === "object");
+  const explicit = new Set(list.map((hop) => hop.answers).filter((n) => n != null));
+  const order = [...list].sort((a, b) => (earlier(hops, a, b) ? -1 : earlier(hops, b, a) ? 1 : 0));
+  const used = new Set();
+  const pairs = new Map();
+  for (const hop of order) {
+    if (requestOf(hop) || hop.answers != null || hop.from === hop.to) continue;
+    const fits = list.filter((candidate) => candidate !== hop && candidate.from === hop.to && candidate.to === hop.from && requestOf(candidate)
+      && earlier(hops, candidate, hop) && !explicit.has(candidate.n) && !used.has(candidate));
+    if (fits.length !== 1) continue;
+    used.add(fits[0]);
+    pairs.set(hop, fits[0]);
+  }
+  return pairs;
+}
+
 export function callOf(hop, hops = []) {
   const own = requestOf(hop);
   if (own) return { request: own, response: responseOf(hop), hop, kind: "recorded" };
@@ -105,13 +145,11 @@ export function callOf(hop, hops = []) {
     return { kind: "none" };
   }
   if (!hop || hop.from === hop.to) return { kind: "none" };
-  // Later hops are never answers to earlier ones, and explicitly answered calls are not candidates again.
-  const index = hops.indexOf(hop);
-  const before = hops.filter((candidate) => candidate && candidate !== hop && candidate.from === hop.to && candidate.to === hop.from && requestOf(candidate) && (Number.isFinite(hop.n) && Number.isFinite(candidate.n) ? candidate.n < hop.n : hops.indexOf(candidate) < index));
-  const answered = new Set(hops.map((candidate) => candidate?.answers).filter((n) => n != null));
-  const unique = before.filter((candidate) => !answered.has(candidate.n));
-  if (unique.length !== 1) return { kind: "none" };
-  return { request: requestOf(unique[0]), response: responseOf(hop), originalResponse: responseOf(unique[0]), hop: unique[0], answer: true, inferred: true, kind: "answer" };
+  // The hop may be a copy of the run's own step (same n and actors): pair it as that step.
+  const self = hops.includes(hop) ? hop : hops.find((candidate) => candidate && Number.isFinite(hop.n) && candidate.n === hop.n && candidate.from === hop.from && candidate.to === hop.to && !requestOf(candidate));
+  const source = self ? implicitPairs(hops).get(self) : implicitPairs([...hops, hop]).get(hop);
+  if (!source) return { kind: "none" };
+  return { request: requestOf(source), response: responseOf(hop), originalResponse: responseOf(source), hop: source, answer: true, inferred: true, kind: "answer" };
 }
 
 export const callText = (call, { compact = false } = {}) => {
