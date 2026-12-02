@@ -2,7 +2,7 @@
 // the verdict comes from the HTTP status, Approve really clears each beat, a retry joins the same run, the box shows at the held hop,
 // the header counts "n of N hops", the tab is honestly the mock engine, and REPLAY / BOUND remain available with their own calls.
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, act } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, act, within } from "@testing-library/react";
 import AgentRunTab, { replyOf } from "./AgentRunTab.jsx";
 
 // The reveal hook is the vendored real one; this wrapper only records what the tab hands it and lets a test hold the reveal at a chosen point.
@@ -89,7 +89,7 @@ describe("AgentRunTab", () => {
     mount(SC.consent, SC.deny, SC.bound, SC.allow);
     expect(screen.getByText("ALLOW: $120 refund")).toBeTruthy();
     expect(screen.getByText("BOUND: $300 is not $600")).toBeTruthy();
-    expect(screen.getByText("AirGuard Airline", { exact: false })).toBeTruthy();
+    expect(within(screen.getByTestId("agent-column")).getByText("AirGuard Airline", { exact: false })).toBeTruthy();
   });
 
   it("the BOUND case runs its own $600 step-up instead of silently substituting another scenario", async () => {

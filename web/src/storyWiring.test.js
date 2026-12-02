@@ -166,6 +166,21 @@ describe("every page action take.py makes between two bubbles is a prompt step (
     expect(step("executed").prompt.press.selector).toBe("[data-testid=call-run]");
     for (const k of ["instruction", "approve", "executed"]) expect(step(k).prompt.modes, k).toEqual(["mock"]);
   });
+  it("only the Mock phone boundary caption dismisses an open approval sheet through its own control", () => {
+    const dismiss = vi.fn();
+    const modalQuery = { querySelector: (s) => s === '[data-testid=privilege-modal]' ? { querySelectorAll: () => [{ textContent: 'Dismiss', disabled: false, click: dismiss }] } : null };
+    const host = createHost({ doc: modalQuery });
+    host.closeHeldSheet();
+    expect(dismiss).toHaveBeenCalledOnce();
+    for (const [mode, width, closes] of [['mock', 390, true], ['mock', 1440, false], ['real', 390, false]]) {
+      const current = { ...host, mode: () => mode, closeHeldSheet: vi.fn() };
+      const boundary = buildSteps({ captions: CAPTIONS, host: current, win: { innerWidth: width } }).find((s) => s.key === 'boundary');
+      if (closes) { expect(boundary.before).toBe(current.closeHeldSheet); boundary.before(); expect(current.closeHeldSheet).toHaveBeenCalledOnce(); }
+      else expect(boundary.before).toBeUndefined();
+    }
+    host.dispose();
+  });
+
   it("the push bubble waits for the phone to appear", () => {
     expect(step("push").trigger).toBe("frame");
   });
@@ -188,7 +203,16 @@ describe("every page action take.py makes between two bubbles is a prompt step (
     sel.addEventListener("change", () => seen.push(["declared", sel.value]));
     document.querySelector("[data-testid=call-run]").addEventListener("click", () => seen.push(["click", `${amount.value}/${sel.value}/${document.querySelector("details").open}`]));
     const host = createHost();
-    await host.send(step("executed"));
+    vi.useFakeTimers();
+    const sent = host.send(step("executed"));
+    let settled = false;
+    void sent.then(() => { settled = true; });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(seen).toEqual([["amount", "600"], ["declared", "privilege"], ["click", "600/privilege/true"]]);
+    expect(settled).toBe(false);
+    fire('hmlab:run-start'); fire('hmlab:run-end', { ok: true });
+    await vi.advanceTimersByTimeAsync(401);
+    expect(await sent).toEqual({ ok: true });
     expect(seen).toEqual([["amount", "600"], ["declared", "privilege"], ["click", "600/privilege/true"]]);
     host.dispose();
   });
@@ -275,6 +299,77 @@ describe("the live Story effects describe the gate walk (S5)", () => {
     await expect(startStoryOnGate(story, { shouldStart: () => false, reset: clean, tries: 1, delayMs: 1 })).rejects.toThrow("Transfer gate did not open");
     expect(clean).toHaveBeenCalledTimes(2); // ignore events before the tab switch and before the failed-start message
     expect(story.start).not.toHaveBeenCalled();
+  });
+});
+
+describe("compact phone retains the existing push and approval beats with ordinary controls", () => {
+  it("both widths preserve the original captions with no app-only caption composition", () => {
+    for (const innerWidth of [390, 1440]) {
+      const host = createHost();
+      const built = buildSteps({ captions: CAPTIONS, host, win: { innerWidth } });
+      for (const key of ["push", "approve"]) {
+        expect(built.find((s) => s.key === key).sampleKey).toBe(`sample_${key}`);
+        // The shared engine selects the Mock wording from this unchanged sampleKey.
+        expect(built.find((s) => s.key === key).transform).toBeUndefined();
+        expect(built.find((s) => s.key === key).actionTarget).toBeUndefined();
+      }
+      host.dispose();
+    }
+  });
+});
+
+describe("compact phone evidence targets (owner visual review)", () => {
+  const cases = {
+    hold: { selector: '[data-testid=privilege-queue]', desktop: '[data-testid=privilege-modal]', real: '[data-testid=gateway-trace] details.gw-ex' },
+    push: { selector: '[data-testid=pingid-phone-screen] .phone__msg', desktop: '[data-testid=pingid-phone-screen]', real: '[data-testid=real-waiting]' },
+    retry: { selector: '[data-testid=receipt]', desktop: '[data-testid=verdict]', real: '[data-testid=gateway-trace] details.gw-ex:last-of-type' },
+    boundary: { selector: '[data-testid=block]', desktop: '[data-testid=verdict]', real: '[data-testid=verdict]' },
+  };
+  for (const key of Object.keys(cases)) {
+    it(`${key} points at its narrated text, not a whole dialog or verdict card`, () => {
+      const host = createHost();
+      const source = STEPS.find((s) => s.key === key);
+      expect(source.target).toEqual(cases[key]);
+      expect(source.prefer).toBe("left");
+      const built = buildSteps({ captions: CAPTIONS, host }).find((s) => s.key === key);
+      const { selector, desktop, real = selector } = cases[key];
+      const element = () => document.body.appendChild(document.createElement('div'));
+      const elements = new Map([[selector, element()], [desktop, element()], [real, element()]]);
+      const width = vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(390);
+      const query = vi.spyOn(document, 'querySelector').mockImplementation((value) => elements.get(value) || null);
+      try {
+        expect(built.target()).toBe(elements.get(selector));
+        width.mockReturnValue(1440);
+        expect(built.target()).toBe(elements.get(desktop));
+      } finally { width.mockRestore(); query.mockRestore(); }
+      host.dispose();
+    });
+  }
+});
+
+describe("Real phone target preservation", () => {
+  it("boundary points at its former verdict at both widths", () => {
+    const host = { ...createHost(), mode: () => "real" };
+    const built = buildSteps({ captions: CAPTIONS, host }).find((s) => s.key === "boundary");
+    const verdict = document.body.appendChild(document.createElement("div"));
+    const query = vi.spyOn(document, "querySelector").mockImplementation((selector) => selector === "[data-testid=verdict]" ? verdict : null);
+    const width = vi.spyOn(window, "innerWidth", "get");
+    try {
+      for (const innerWidth of [390, 1440]) { width.mockReturnValue(innerWidth); expect(built.target()).toBe(verdict); }
+    } finally { query.mockRestore(); width.mockRestore(); host.dispose(); }
+  });
+});
+
+describe("partial compact target rendering", () => {
+  it("never falls back to the intersecting desktop panel on a phone", () => {
+    const host = createHost();
+    const step = STEPS.find((s) => s.key === "hold");
+    const built = buildSteps({ captions: CAPTIONS, host }).find((s) => s.key === "hold");
+    const desktop = document.body.appendChild(document.createElement("div"));
+    const width = vi.spyOn(window, "innerWidth", "get").mockReturnValue(390);
+    const query = vi.spyOn(document, "querySelector").mockImplementation((selector) => selector === step.target.desktop ? desktop : null);
+    try { expect(built.target()).toBeNull(); }
+    finally { width.mockRestore(); query.mockRestore(); host.dispose(); }
   });
 });
 

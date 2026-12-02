@@ -66,7 +66,7 @@ export default function StepperBar({ stepper, live = false, extra = null, onRese
       <button type="button" className="dk-stepbar__go" onClick={stepper.toggle} {...controlProps("step-toggle")} aria-keyshortcuts="Enter Space">
         <Icon name={stepper.playing ? "pause" : "play"} />{label}
       </button>
-      <button type="button" onClick={stepper.prev} {...controlProps("step-prev")} aria-label="Previous step">Prev</button>
+      <button type="button" onClick={stepper.prev} {...controlProps("step-prev")}>Prev</button>
       <button type="button" onClick={stepper.next} {...controlProps("step-next")} aria-label="Next step">Next</button>
       <label className="dk-stepbar__speed">Speed{" "}
         <select value={stepper.speed} onChange={none ? undefined : (event) => stepper.setSpeed(event.target.value)} aria-label="Walkthrough speed" {...controlProps("step-speed")}>

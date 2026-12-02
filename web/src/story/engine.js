@@ -128,6 +128,13 @@ export function createStory({ steps, captions, overlay, host, store = null, pref
     const t = typeof s.target === 'function' ? s.target() : s.target;
     return typeof t === 'string' ? host.query(t) : t || null;
   }, null, `"${s.key}": its target could not be found on the page`);
+  // A press prompt highlights the button the viewer is asked to use, while its
+  // original target remains the page region whose absence skips the step.
+  const actionTargetOf = (s) => {
+    const press = s.prompt?.press;
+    const selector = typeof press === 'string' ? press : press?.selector;
+    return safe(() => selector ? host.query(selector) : null, null);
+  };
   // The number a bubble shows counts BUBBLES only (the video's 1 to 27): slides are not numbered. `total` is the bubbles shown so far plus the ones still to come that
   // apply to this run, so it falls as steps are skipped.
   const isBubble = (s) => s.type === 'bubble';
@@ -218,7 +225,7 @@ export function createStory({ steps, captions, overlay, host, store = null, pref
       if (s.lines) { try { lines = (s.lines(values) || []).filter(Boolean); } catch { warn(`"${s.key}": its fact lines could not be read from the page`); lines = []; } }
       readProof();
       if (overlay.rail) overlay.rail(sceneAt(i));
-      overlay.cap({ n: st.n, total: st.total, title: title.text, text: text.text, target: () => targetOf(s), lines, prefer: s.prefer, place: s.place, spot: s.spot, basis: s.basis });
+      overlay.cap({ n: st.n, total: st.total, title: title.text, text: text.text, target: () => targetOf(s), actionTarget: s.prompt?.press ? () => actionTargetOf(s) : undefined, lines, prefer: s.prefer, place: s.place, spot: s.spot, basis: s.basis });
       curSecs = bubbleHold(text.text, lines || [], s.fixedSecs ?? null); curFloor = s.fixedSecs == null ? readFloorSecs(bubbleWords(text.text, lines || [])) : 0;
     }
     emit();
@@ -246,13 +253,17 @@ export function createStory({ steps, captions, overlay, host, store = null, pref
     clearHold();
     holdRemaining = holdMs(secs, st.speed, floorSecs); holdEndsAt = 0;
     const slide = s.type === 'slide';
+    const my = gen;
     holdAction = async () => {
       holdTimer = null;
       // Send only the first time the prompt is shown: after Back the viewer may have edited or already sent the question.
       const asked = passed.has(shown[st.pos]) || safe(() => !!(host.runStarted && host.runStarted(marker)), false);   // the viewer may already have pressed Send
       if (s.prompt && !asked) {
-        try { host.send(s); } catch { stopPlay('Play stopped: the question could not be sent.'); emit(); return; }
+        try { await host.send(s); } catch { if (my === gen) { stopPlay('Play stopped: the question could not be sent.'); emit(); } return; }
       }
+      // Manual navigation invalidates this hold. A settled send must not move the
+      // viewer off the step they selected, nor resume a stopped or paused Play.
+      if (my !== gen || !st.playing || st.paused) return;
       await next({ fromPlay: true });
     };
     holdSlide = slide;

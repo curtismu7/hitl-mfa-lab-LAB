@@ -58,11 +58,11 @@ describe("Flow view", () => {
     const agentStyle = () => document.querySelector('[data-testid="tp-node-agent"]').closest('[class*="react-flow__node"]').style.transform;
     act(() => move.onNodesChange([{ id: "agent", type: "position", dragging: true, position: { x: 345, y: 67 } }]));
     act(() => move.onNodesChange([{ id: "agent", type: "position", dragging: false, position: { x: 345, y: 67 } }]));
-    expect(agentStyle()).toContain("translate(345px,67px)");
+    expect(agentStyle()).toMatch(/translate\(\s*345px,\s*67px\s*\)/);
     rerender(<FlowView hops={next} shown={next} controls={controls()} />);
-    expect(agentStyle()).toContain("translate(345px,67px)");
+    expect(agentStyle()).toMatch(/translate\(\s*345px,\s*67px\s*\)/);
     fireEvent.click(screen.getByRole("button", { name: "Reset positions" }));
-    expect(agentStyle()).not.toContain("translate(345px,67px)");
+    expect(agentStyle()).not.toMatch(/translate\(\s*345px,\s*67px\s*\)/);
     expect(document.querySelector(".react-flow__controls-fitview")).toBeTruthy();
   });
   it("adds a newly revealed actor without moving a dragged one", () => {
@@ -73,8 +73,31 @@ describe("Flow view", () => {
     act(() => move.onNodesChange([{ id: "agent", type: "position", dragging: false, position: { x: 345, y: 67 } }]));
     const next = [...hops, { n: 3, from: "agent", to: "api", verdict: "ok", title: "Call the API" }];
     rerender(<FlowView hops={next} shown={next} controls={controls()} />);
-    expect(styles()).toContainEqual(["tp-node-agent", "translate(345px,67px)"]);
+    expect(styles().find(([id]) => id === "tp-node-agent")?.[1]).toMatch(/translate\(\s*345px,\s*67px\s*\)/);
     expect(styles().map(([id]) => id)).toContain("tp-node-api");
+  });
+  it("fits the actual changed canvas size without resetting moved node data", () => {
+    const observers = [];
+    class Observer {
+      constructor(callback) { this.callback = callback; observers.push(this); }
+      observe(target) { this.target = target; }
+      unobserve() {}
+      disconnect() {}
+    }
+    vi.stubGlobal("ResizeObserver", Observer);
+    try {
+      render(<FlowView hops={hops} shown={hops} controls={controls()} />);
+      fitView.mockClear();
+      const latest = nodeEvents.at(-1).nodes.find((node) => node.id === "agent");
+      const observer = observers.find((candidate) => candidate.target === screen.getByTestId("flow-canvas"));
+      expect(observer).toBeTruthy();
+      Object.defineProperties(observer.target, { clientWidth: { configurable: true, value: 1100 }, clientHeight: { configurable: true, value: 700 } });
+      const entry = { target: observer.target, contentRect: { width: 900, height: 600 } };
+      observer.callback([entry]);
+      observer.callback([{ ...entry, contentRect: { width: 1100, height: 700 } }]);
+      expect(fitView).toHaveBeenCalledWith({ padding: 0.15, duration: 0 });
+      expect(nodeEvents.at(-1).nodes.find((node) => node.id === "agent").position).toBe(latest.position);
+    } finally { vi.unstubAllGlobals(); }
   });
   it("reduced motion hides replay/play but preserves stepping", () => {
     render(<FlowControls {...controls()} reducedMotion />);

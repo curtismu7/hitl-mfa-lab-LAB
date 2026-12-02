@@ -34,7 +34,9 @@ describe("StepperBar", () => {
 
   test("Prev, Next and all three public speed options call the supplied walk controls", () => {
     mount();
-    fireEvent.click(screen.getByRole("button", { name: "Previous step" }));
+    expect(screen.getByRole("button", { name: "Prev" })).toHaveTextContent("Prev");
+    expect(screen.getByTestId("step-prev")).not.toHaveAttribute("aria-label", "Previous step");
+    fireEvent.click(screen.getByRole("button", { name: "Prev" }));
     expect(initialState.prev).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button", { name: "Next step" }));
     expect(initialState.next).toHaveBeenCalledTimes(1);

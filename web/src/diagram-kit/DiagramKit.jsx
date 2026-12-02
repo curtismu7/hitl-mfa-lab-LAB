@@ -14,7 +14,7 @@ import { arrowPath, placeLabels } from "./diagramKit.js";
 
 /** The curve only. An SVG label would sit under the boxes, so the label is not drawn here. Register as edgeTypes={{ arrow: ArrowNoLabel }}. */
 // Strip React Flow's DOM-div wrappers: BaseEdge's SVG path accepts only SVG props.
-export function ArrowNoLabel({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data: _data, label: _label, labelX: _lx, labelY: _ly, selectable: _selectable, deletable: _deletable, selected: _selected, ...rest }) {
+export function ArrowNoLabel({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data: _data, label: _label, labelX: _lx, labelY: _ly, selectable: _selectable, deletable: _deletable, selected: _selected, animated: _animated, sourceHandleId: _sourceHandleId, targetHandleId: _targetHandleId, pathOptions: _pathOptions, ...rest }) {
   // A detour routed under a box uses the same geometry as the badge placement in diagramKit.js.
   return <BaseEdge path={arrowPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition })} {...rest} />;
 }

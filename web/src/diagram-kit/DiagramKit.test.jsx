@@ -3,7 +3,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ReactFlow } from "@xyflow/react";
-import { EdgeLabels, Passport, PassportActions } from "./DiagramKit.jsx";
+import { ArrowNoLabel, EdgeLabels, Passport, PassportActions } from "./DiagramKit.jsx";
 import { boxPassport, sidePoint } from "./diagramKit.js";
 
 // React Flow fits the view on a short timer; let it finish before the page is torn down, or it fires into a closed window.
@@ -22,6 +22,18 @@ const mount = (extra = {}) => render(
   </div>,
 );
 const label = (id) => screen.getByTestId(`dk-label-${id}`);
+
+describe("ArrowNoLabel", () => {
+  it("does not forward React Flow edge bookkeeping onto the SVG path", () => {
+    const warn = vi.spyOn(console, "error").mockImplementation(() => {});
+    render(<svg><ArrowNoLabel sourceX={0} sourceY={0} targetX={10} targetY={10} sourcePosition="right" targetPosition="left" animated={false} sourceHandleId="out" targetHandleId="in" pathOptions={{ curvature: 0.25 }} style={{ strokeWidth: 2 }} /></svg>);
+    const path = document.querySelector("path");
+    expect(path).toHaveAttribute("d");
+    expect(path).toHaveStyle({ strokeWidth: "2" }); // a real SVG presentation attribute still reaches BaseEdge
+    for (const name of ["animated", "sourceHandleId", "targetHandleId", "pathOptions"]) expect(path).not.toHaveAttribute(name);
+    expect(warn).not.toHaveBeenCalled();
+  });
+});
 
 describe("EdgeLabels", () => {
   it("draws one label per arrow that has text, in a layer above the boxes", () => {
