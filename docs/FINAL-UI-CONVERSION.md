@@ -1,5 +1,11 @@
 # Final UI conversion: hitl-mfa-lab-LAB
 
+## 2026-12-02 re-vendored from AI-DEMO-Standalone main `70306c8f` (#873 and #874 merged)
+
+- `web/src/agent-run` and `web/src/evidence` are byte for byte main `70306c8f`, the #874 review fixes: steps scroll into view, answer hops read "Answer to step N", no verdict word before a verdict, the step list is not a live region, `<hidden>` not `%3Chidden%3E`, and lowercase or unpadded Basic credentials are hidden.
+- Web **53 files / 974 tests** (7 new shared tests). Isolated Mock browser run: **51/51**, 0 page errors.
+- **Seen in the browser, not fixed here:** a text request that does not start with a plain request line now shows whole on one line. So the step for "POST /consent/respond (mock)" also prints `decision: approved traceparent: 00-…`, and the retry step prints its `traceparent`. The fix belongs in the shared compact call text (follow-up AI-DEMO-Standalone PR), then re-vendor.
+
 ## 2026-12-02 plain-English step titles (standard criterion 22, AI-DEMO-Standalone #873) and the review fixes carried up
 
 - **Why:** the owner asked for the steps to read like the mock ("Call the tool", "Ask policy") rather than `tools/call`. The shared hop catalog titles a `tool-call` as "tools/call", and `enrichHop` sets `title` from the catalog.

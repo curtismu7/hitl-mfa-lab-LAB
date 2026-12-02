@@ -72,6 +72,41 @@ describe("the agent's steps inside its reply", () => {
       { n: 2, from: "authorize", to: "authorize", title: "tools/call", request: { text: "evaluateAmountPolicy(amount: 120,\ndeclaredStepUp: null)" } },
     ]} />);
     expect(within(screen.getByTestId("turn-step-1")).getByTestId("turn-step-call").textContent).toBe("POST /mcp/tool");
-    expect(within(screen.getByTestId("turn-step-2")).getByTestId("turn-step-call").textContent).toBe("evaluateAmountPolicy(amount: 120,");
+    expect(within(screen.getByTestId("turn-step-2")).getByTestId("turn-step-call").textContent).toBe("evaluateAmountPolicy(amount: 120, declaredStepUp: null)");
+  });
+  // Review of #872: compact is one line for every compact call line (sequence, reel, tool line), not only in a step.
+  test("S10 a multi-line text request with no request line is one line with its whitespace collapsed, cut at 120 characters", () => {
+    const body = `{\n  "jsonrpc": "2.0",\n  "method": "tools/call",\n  "params": { "note": "${"x".repeat(200)}" }\n}`;
+    render(<TurnSteps steps={[{ n: 1, from: "agent", to: "gateway", title: "Call the tool", request: { text: body } }]} />);
+    const line = within(screen.getByTestId("turn-step-1")).getByTestId("turn-step-call").textContent;
+    expect(line.startsWith('{ "jsonrpc": "2.0", "method": "tools/call",')).toBe(true);
+    expect(line).not.toContain("\n");
+    expect(line.length).toBe(120);
+    expect(line.endsWith("…")).toBe(true);
+  });
+  test("S11 an answer hop reads as the answer to its call, not as a second call", () => {
+    render(<TurnSteps steps={[
+      { n: 1, from: "agent", to: "gateway", title: "Call the tool", verdict: "ok", request: { method: "POST", url: "https://gw.example/mcp/tool" } },
+      { n: 2, from: "gateway", to: "agent", title: "Tool answers", verdict: "ok", answers: 1, response: { status: 200 } },
+    ]} />);
+    const two = within(screen.getByTestId("turn-step-2")).getByTestId("turn-step-call").textContent;
+    expect(two).toBe("Answer to step 1 · 200");
+    expect(two).not.toContain("POST");
+  });
+  test("S12 a step with no verdict yet shows no verdict word (never \"done\")", () => {
+    render(<TurnSteps steps={[{ n: 1, from: "agent", to: "gateway", title: "Call the tool" }]} />);
+    expect(screen.getByTestId("turn-step-1")).not.toHaveTextContent("done");
+  });
+  test("S13 a hidden secret in a compact path reads <hidden>, not %3Chidden%3E", () => {
+    render(<TurnSteps steps={[{ n: 1, from: "agent", to: "idp", title: "Token", request: { method: "GET", url: "https://id.example/token?client_secret=sk-REAL-9" } },
+      { n: 2, from: "agent", to: "idp", title: "Token", request: { text: "GET https://id.example/token?client_secret=sk-REAL-9" } }]} />);
+    for (const n of [1, 2]) {
+      const line = within(screen.getByTestId(`turn-step-${n}`)).getByTestId("turn-step-call").textContent;
+      expect(line).toBe("GET /token?client_secret=<hidden>");
+    }
+  });
+  test("S14 the step list is not itself announced step by step (the turn list is the live region)", () => {
+    render(<AgentColumn agent={agent} turns={[turn({ working: true, steps: hops })]} />);
+    expect(screen.getByTestId("turn-steps")).toHaveAttribute("aria-live", "off");
   });
 });
