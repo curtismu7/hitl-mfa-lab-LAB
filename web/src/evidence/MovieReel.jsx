@@ -87,7 +87,7 @@ export default function MovieReel({ hops = [], selected = null, onSelect }) {
                 {density === "detailed" && h.fact && <span className="rl-f__fact">{txt(h.fact)}</span>}
                 <span className="rl-f__st">{verdictWord(h.verdict)}</span>
               </button>
-              <div className="rl-f__call"><CallLine hop={h} hops={hops} compact tool={h.kind === "tool-dispatched" ? "tools/call" : h.tool} testId={`reel-call-${h.n}`} /></div>
+              <div className="rl-f__call"><CallLine hop={h} hops={hops} compact testId={`reel-call-${h.n}`} /></div>
             </li>
           );
         })}

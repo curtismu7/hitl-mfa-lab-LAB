@@ -10,7 +10,8 @@ export default function CallLine({ hop, hops = [hop], compact = false, label = "
   const answering = call.answer ? `Answer to call ${call.hop.n ?? "?"}${call.inferred ? " (paired by actors)" : ""}` : label;
   const waiting = hasRequest && !status && (hop.verdict === "held" || !hop.response);
   return (
-    <div className={`ev-call ${compact ? "ev-call--compact" : ""} ${className}`} data-kind={call.answer ? "answer" : hasRequest ? "call" : "none"} data-testid={testId}>
+    <div className={`ev-call ${compact ? "ev-call--compact" : ""} ${className}`} data-kind={call.answer ? "answer" : hasRequest ? "call" : "none"} data-testid={testId}
+      title={compact ? [callText(call), status, tool && visible(tool)].filter(Boolean).join(" · ") : undefined}>
       {!compact && <span className="ev-call__label">{call.kind === "none" ? "No API call" : answering}</span>}
       <code className="ev-call__request">{call.kind === "none" && !compact ? "No recorded request" : callText(call, { compact })}</code>
       {!compact && call.kind === "none" && hop.fact && <span className="ev-call__reason">{visible(hop.fact)}</span>}

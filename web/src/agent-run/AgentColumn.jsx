@@ -240,39 +240,66 @@ function Chips({ chips, used, busy, focusInput }) {
 }
 
 export default function AgentColumn({ agent, status = "ready", now, beat, starter, turns = [], renderTurn, scrollKey, chips, picker, foot, composer,
-  folded: controlledFold, onFold, onAnswer, answerRequest = 0 }) {
+  folded: controlledFold, onFold, onAnswer, answerRequest: answerProp = 0 }) {
   const foldContext = useAgentFold();
-  if (onFold === undefined) onFold = foldContext.onFold;
+  // Inside AgentRunLayout the layout's fold props win over the column's own, as they did when the layout cloned the column.
+  if (foldContext.onFold !== undefined) onFold = foldContext.onFold;
   if (onAnswer === undefined) onAnswer = foldContext.onAnswer;
+  // Inside AgentRunLayout the Answer request arrives through context, so a lab's own wrapper around this column still gets it.
+  const answerRequest = answerProp || foldContext.answerRequest || 0;
   const foldKey = `agent-run.folded:${typeof window === "undefined" ? "page" : window.location.pathname}`;
-  // The standard fold starts inside AgentRunLayout. A standalone AgentColumn keeps its existing public behavior.
-  const [ownFold, setOwnFold] = useState(() => readPref(foldKey, (v) => v === "true" || v === "false", String(foldContext.defaultFolded === true)) === "true");
-  const folded = controlledFold ?? foldContext.folded ?? ownFold;
+  // The column starts OPEN (standard §1 criterion 20 and the approved mock). Only the visitor's own fold or unfold is remembered
+  // per lab: a hold, Answer or Story opens the column for now and leaves that choice as it was.
+  const [ownFold, setOwnFold] = useState(() => readPref(foldKey, (v) => v === "true" || v === "false", "false") === "true");
+  const folded = foldContext.folded ?? controlledFold ?? ownFold;
   const focusFold = useRef(false);
-  const setFolded = (next) => { const value = typeof next === "function" ? next(folded) : next; focusFold.current = true; setOwnFold(value); writePref(foldKey, String(value)); onFold?.(value); };
+  const setFolded = (next, remember = true) => {
+    const value = typeof next === "function" ? next(folded) : next;
+    if (remember) { focusFold.current = true; writePref(foldKey, String(value)); }
+    setOwnFold(value); onFold?.(value);
+  };
+  const setFoldedRef = useRef(setFolded);
+  setFoldedRef.current = setFolded;
   const root = useRef(null);
   const unfoldButton = useRef(null);
   const pending = Boolean(beat || now?.state === "held" || turns.some((turn) => turn?.extra));
   const held = status === "held" || status === "waiting" || pending;
   const pendingFocus = useRef(false);
-  useEffect(() => { if (held && folded) pendingFocus.current = true; if (held) setFolded(false); }, [held]);
+  useEffect(() => { if (held && folded) { pendingFocus.current = true; setFolded(false, false); } }, [held]);
   useLayoutEffect(() => {
     if (folded) {
       if (root.current?.contains(document.activeElement) || document.activeElement === document.body) unfoldButton.current?.focus({ preventScroll: true });
-      focusFold.current = false;
     } else if (pending && pendingFocus.current) { focusBeat(); pendingFocus.current = false; }
     else if (focusFold.current) root.current?.querySelector(".agentcol__fold")?.focus({ preventScroll: true });
+    focusFold.current = false;
   }, [folded, pending]);
+  // A person's decision gets focus as a whole CARD, never its Approve button: one Enter must not approve (review of #856).
+  // The card is read first; Tab then reaches Approve and Deny.
+  // The live card: the docked Beat first, then an approval in the newest turn, then the last one on the page (never an older,
+  // already answered card higher up the conversation).
   const focusBeat = () => {
-    const target = root.current?.querySelector('.beat:not([hidden]) button.primary, .beat:not([hidden]) button:not([aria-disabled="true"]):not([disabled]), .approval:not([hidden]) button.primary, .approval:not([hidden]) button, [data-testid="approval"]:not([hidden]) button');
-    target?.focus();
+    const box = root.current;
+    const cards = box ? [...box.querySelectorAll('.approval:not([hidden]), [data-testid="approval"]:not([hidden])')] : [];
+    const target = box?.querySelector(".agentcol__beat .beat:not([hidden])") || box?.querySelector('.turn:last-child :is(.approval, [data-testid="approval"]):not([hidden])') || cards[cards.length - 1] || box?.querySelector(".beat:not([hidden])");
+    if (!target) return;
+    if (!target.hasAttribute("tabindex")) target.setAttribute("tabindex", "-1");
+    target.focus();
   };
+  // Act on an Answer pressed after this column mounted, never on an earlier one (a remounted column must not grab focus).
+  const answered = useRef(answerRequest);
   useEffect(() => {
-    if (!answerRequest) return;
-    setFolded(false);
+    if (!answerRequest || answerRequest === answered.current) return;
+    answered.current = answerRequest;
+    setFolded(false, false);
     requestAnimationFrame(focusBeat);
   }, [answerRequest]);
-  const openHeld = () => { if (foldContext.onAnswer) foldContext.onAnswer(); else { setFolded(false); onAnswer?.(); requestAnimationFrame(focusBeat); } };
+  // Story opens the agent (with or without a full-screen view); it does not move focus.
+  useEffect(() => {
+    const story = (event) => { if (event.detail?.on) setFoldedRef.current(false, false); };
+    window.addEventListener("story:view", story);
+    return () => window.removeEventListener("story:view", story);
+  }, []);
+  const openHeld = () => { if (foldContext.onAnswer) foldContext.onAnswer(); else { setFolded(false, false); onAnswer?.(); requestAnimationFrame(focusBeat); } };
   const [state, label] = STATUS[status] || STATUS.ready;
   const box = useRef(null);
   const follow = useRef(true);       // the visitor is parked at the newest end
@@ -368,7 +395,7 @@ export default function AgentColumn({ agent, status = "ready", now, beat, starte
   const used = historyOf(composer, turns);
   return (
     <>
-    {folded && <div className="agentcol-fold" data-testid="agent-fold"><button ref={unfoldButton} type="button" aria-expanded="false" aria-label={`Show the agent — ${agent?.name || "agent"}`} onClick={() => held ? openHeld() : setFolded(false)}>› <span>{agent?.name || "Agent"}</span><Tag state={state}>{label}</Tag>{held && <span>Answer needed</span>}</button></div>}
+    {folded && <div className="agentcol-fold" data-testid="agent-fold"><button ref={unfoldButton} type="button" aria-expanded="false" aria-label={`Show the agent — ${agent?.name || "agent"}`} onClick={() => held ? openHeld() : setFolded(false)}><span aria-hidden="true">›</span> <span className="agentcol-fold__word">Show the agent</span> <span>{agent?.name || "Agent"}</span><Tag state={state}>{label}</Tag>{held && <span>Answer needed</span>}</button></div>}
     <section className={`agentcol ${folded ? "agentcol--folded" : ""}`} aria-label="Agent" ref={root} hidden={folded} data-testid="agent-column" data-talking={turns.length ? "true" : undefined}>
       <header className="agentcol__head">
         <span className="avatar avatar--agent" aria-hidden="true">{agent.initials || "AI"}</span>

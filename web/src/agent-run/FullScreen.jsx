@@ -30,7 +30,7 @@ export default function FullScreen({ children, label, onClose, onStoryStart, wai
     let branchParent = node;
     while (branchParent && branchParent !== document.body) {
       for (const branch of branchParent.parentElement.children) {
-        if (branch === branchParent || branch.contains(node) || branch.matches(".fd-panel,.fd-backdrop,.story-overlay,.story-bar,.story-proof,[aria-live]")) continue;
+        if (branch === branchParent || branch.contains(node) || branch.matches('.fd-panel,.fd-backdrop,.story-overlay,.story-bar,.story-proof,[aria-live],[role="status"],[role="alert"]')) continue;
         touched.push({ node: branch, inert: branch.hasAttribute("inert"), aria: branch.getAttribute("aria-hidden") });
         branch.setAttribute("inert", "");
         branch.setAttribute("aria-hidden", "true");

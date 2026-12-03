@@ -1,13 +1,14 @@
-# sha256 of the files apps copy unchanged into web/src/evidence/. Re-pin: shasum -a 256 ActorCard.jsx CallLine.jsx MovieReel.jsx SequenceView.jsx StepDetailPanel.jsx Tag.jsx callLine.test.jsx calls.js evidence.css evidence.test.jsx fixtures.js lanes.js safeText.js
+# sha256 of the files apps copy unchanged into web/src/evidence/. Re-pin: shasum -a 256 ActorCard.jsx CallLine.jsx MovieReel.jsx SequenceView.jsx StepDetailPanel.jsx Tag.jsx callFixes.test.jsx callLine.test.jsx calls.js evidence.css evidence.test.jsx fixtures.js lanes.js safeText.js
 9f710e67a7a14eca20a99b7f31446579550716e9c7539efb028f4dcc4ad50c6a  ActorCard.jsx
-54f4ae85c8bbd1543148b786375ddbf65f8f736fc56837227299263d40f72672  CallLine.jsx
-0dbf3f60c75d0ab9597c5ff03d378415cc062946b297f3b098f4f2deab2494b0  MovieReel.jsx
-f6d5758102eb769fd793876e3c904488b8beee9cb12dc233d2618f34764c9ea3  SequenceView.jsx
+29a8268396aa76ed9eeeddb1f11d51f99547e262e387226d7f377742e49c74f0  CallLine.jsx
+6aba05db9db7643804e27e3c21c9dcd663e5ba068451caf0d28126956f546722  MovieReel.jsx
+69727ffcdf99323820354b6cc6df233571e721c8bad065ba46a894a22d57f7fe  SequenceView.jsx
 76988bd9fb84652108e5e044923fe3569d7fd75b8826c101c1ba8a67afe4fdae  StepDetailPanel.jsx
 177e086cfafa1cb19b018a9917c1643181d53b93868a206b8a4a6c609412f400  Tag.jsx
+4e95bbedb81380f7904833443ffb220813b5d38284297f3646928e28c07c0082  callFixes.test.jsx
 b030fabe6d4a92c71605199ae3fca6d29dbc68e6a20c764239d7f0f0861d9cdd  callLine.test.jsx
-9657096a29e017813d460173924aa4d5190bff4709a1007305814798bafeb49b  calls.js
-3c63a74ee31f52efe821f460b39452b1f95464138db67b74d5100878f0205bb5  evidence.css
+b82a784f4e8f12ea3a1c348dbb47de8894c61dad31c43dd76cb7fbe18a87b485  calls.js
+01a547b7fde28c2c785c3dc773623801d0f910fc3fa9321662855c4cb9cb31c1  evidence.css
 54b89fc22aa5ba6f24aacf0ab7539cdba25bdb5622bfa652b73fae126d1be0f2  evidence.test.jsx
 b87aa5042dd16148f298c4a5ff91a0afea6feb48aed877648bd30f495f08e6f2  fixtures.js
 856355f4a3d03f0af489b20b3355003e16a64e797709312a08c3c15f554e1142  lanes.js
