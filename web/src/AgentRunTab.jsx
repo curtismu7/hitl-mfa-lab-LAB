@@ -1,5 +1,7 @@
-// Agent run tab (the runner pattern, Agent run adoption guide §8): use-case picker + one Run button on the left,
-// the shared evidence column on the right. A hold pauses the reveal inside the turn and the lab's own human-beat
+// Agent run tab: a chat with the refunds agent on the left (the approved mock, docs/final-ui-standard/after-hitl-full-app.html in
+// AI-DEMO-Standalone; owner 2026-12-02: the agent interface is the whole idea, not a use-case list and a Run button). The visitor types a
+// request or picks a prompt; caseFor() reads it as one of the lab's own use cases or a typed amount the engine decides. The shared evidence
+// column is on the right. A hold pauses the reveal inside the turn and the lab's own human-beat
 // endpoints answer it — nothing is rebuilt. The reply is derived from the call's HTTP status and the run's hops (guide rule: nothing invented).
 // This tab always runs the lab's MOCK engine (POST /api/transfer), whatever the Mock | Real switch says (owner 2026-11-30): its hops are mock:true and
 // say so. The one real AI Gateway call lives on the Transfer gate tab.
@@ -37,6 +39,88 @@ export const replyOf = (body = {}, status = null) => {
 
 // What the tab sends: exactly what the Transfer gate sends for the same use case (tool, amount, the declared step-up).
 const callOf = (useCase) => ({ tool: useCase.call?.tool, amount: useCase.call?.amount, ...(useCase.declaredStepUp ? { step_up_method: useCase.declaredStepUp } : {}) });
+
+const usd = (n) => `$${Number(n).toLocaleString("en-US")}`;
+const plain = (sc) => !sc.declaredStepUp && !sc.call?.replay && !sc.call?.reuseReceiptFor;
+// What a visitor would say for a use case, read from its own call (nothing invented). The chips, the prompt list and the tests use these words.
+export function promptOf(sc) {
+  const c = sc?.call || {};
+  const a = usd(c.amount);
+  if (c.reuseReceiptFor) return `Refund ${a}, more than the ${usd(c.reuseReceiptFor)} I approved`;
+  if (c.replay) return `Refund ${a}, then send the same call again`;
+  if (sc.declaredStepUp === "ciba") return `Refund ${a}, ask me on my phone`;
+  if (sc.declaredStepUp === "pingid-push") return `Refund ${a}, send me a PingID push`;
+  if (sc.declaredStepUp === "privilege") return `Refund ${a} through the Privilege approval`;
+  if (sc.declaredStepUp === "p1mfa") return `Refund ${a} with PingOne MFA`;
+  return `Refund ${a}`;
+}
+
+const LIMIT = 1_000_000; // the server's LIMITS.amount: above it the gate answers 400 (input), not a policy decision
+const NUMBER = /^-?\$?-?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?|\.\d{1,2})$/;
+// The amounts in what the visitor typed: a number written with "$" wins over a bare number ("refund passenger 2 $300" is $300).
+// Anything that reads two ways is not guessed: a malformed number ("1,2,3", "1.2.3", "1e6"), a negative one, or two different amounts.
+export function amountIn(low) {
+  const tokens = low.match(/[-$]*[\d.,]*\d[\d.,a-z]*/g) || [];
+  const parsed = [];
+  for (const raw of tokens) {
+    const token = raw.replace(/[.,]+$/, "");
+    if (/[a-z]/.test(token)) { if (/^\$?\d/.test(token) && /^\$?\d+(st|nd|rd|th)$/.test(token)) continue; return { unclear: true }; }
+    if (!NUMBER.test(token)) return { unclear: true };
+    if (token.includes("-")) return { unclear: true };
+    parsed.push({ dollar: token.includes("$"), value: Number(token.replace(/[$,]/g, "")) });
+  }
+  const dollars = parsed.filter((x) => x.dollar);
+  const values = [...new Set((dollars.length ? dollars : parsed).map((x) => x.value))];
+  if (values.length > 1) return { unclear: true };
+  return values.length ? { amount: values[0] } : {};
+}
+
+// What the visitor typed, read as a use case. A prompt from the list runs that case. Asking for the phone, a push, Privilege or PingOne MFA
+// sends the typed amount (else the case's own) with that step-up, and the engine decides it. Asking for the same call again, or for more than
+// an earlier approval, runs that prepared case. Otherwise the typed amount is sent as it is and the engine decides it.
+// Returns a case, or { question } when the agent must ask (nothing is sent): no amount, an amount that reads two ways, one over the limit,
+// two different approvals asked for at once, or a prepared case asked for with a different amount.
+const NO_AMOUNT = "How much should I refund? Type an amount, for example: refund $300.";
+const SPECIAL = [
+  { re: /\b(phone|ciba|out[- ]of[- ]band)\b/, is: (s) => s.declaredStepUp === "ciba", name: "approval on your phone" },
+  { re: /\b(push|pingid)\b/, is: (s) => s.declaredStepUp === "pingid-push", name: "a PingID push" },
+  { re: /\bprivilege\b/, is: (s) => s.declaredStepUp === "privilege", name: "the Privilege approval" },
+  { re: /\b(p1mfa|pingone mfa)\b/, is: (s) => s.declaredStepUp === "p1mfa", name: "PingOne MFA" },
+  { re: /\b(again|replay|spent)\b/, is: (s) => Boolean(s.call?.replay), fixed: true },
+  { re: /\b(my|earlier)\b.*\bapproval\b/, is: (s) => Boolean(s.call?.reuseReceiptFor), fixed: true },
+];
+export function caseFor(text, cases) {
+  const low = String(text || "").trim().toLowerCase();
+  if (!low) return { question: NO_AMOUNT };
+  const exact = cases.find((sc) => promptOf(sc).toLowerCase() === low);
+  if (exact) return exact;
+  const { amount, unclear } = amountIn(low);
+  if (unclear) return { question: "I read more than one amount there, or one I cannot use. Type one amount, for example: refund $300." };
+  if (amount > LIMIT) return { question: `I can refund up to ${usd(LIMIT)} here. Type a smaller amount.` };
+  const asked = SPECIAL.map((r) => ({ ...r, sc: r.re.test(low) ? cases.find(r.is) : null })).filter((r) => r.sc);
+  const stepUps = asked.filter((r) => !r.fixed);
+  if (stepUps.length > 1) return { question: `Which one should I use: ${stepUps.map((r) => r.name).join(" or ")}? Ask for one.` };
+  const tool = cases.find(plain)?.call?.tool || "create_transfer";
+  if (stepUps.length === 1) {
+    const sc = stepUps[0].sc;
+    if (amount == null || amount === Number(sc.call?.amount)) return sc;
+    if (!(amount > 0)) return { question: NO_AMOUNT };
+    return { id: `typed-${sc.declaredStepUp}-${amount}`, title: `Refund ${usd(amount)} (${stepUps[0].name})`, call: { tool, amount }, declaredStepUp: sc.declaredStepUp };
+  }
+  if (asked.length) {
+    const sc = asked[0].sc;
+    if (amount == null || amount === Number(sc.call?.amount)) return sc;
+    return { question: `That example uses its own amount: "${promptOf(sc)}". Pick it, or ask for ${usd(amount)} on its own.` };
+  }
+  if (!(amount > 0)) return { question: NO_AMOUNT };
+  const same = cases.find((sc) => plain(sc) && Number(sc.call?.amount) === amount);
+  if (same) return same;
+  return { id: `typed-${amount}`, title: `Refund ${usd(amount)}`, call: { tool, amount }, declaredStepUp: null };
+}
+
+// The prompt list, grouped the way the approved mock groups it.
+const groupOf = (sc) => (sc.call?.replay || sc.call?.reuseReceiptFor || sc.expected === "DENY" ? "Refused, or asked again" : sc.expected === "PERMIT" ? "Runs on its own" : "A person decides");
+const GROUPS = ["Runs on its own", "A person decides", "Refused, or asked again"];
 
 // The human beat, answered through the lab's own endpoints the way the Transfer gate's modals do. Returns the approval id a Privilege retry carries.
 async function answerBeat(body, approved) {
@@ -78,8 +162,7 @@ export default function AgentRunTab({ story, resetSignal }) {
   // Every scenario is opt-in and sends its own call. BOUND deliberately uses no receipt here: its $600 request must take
   // its own MFA step-up. The Transfer gate additionally demonstrates that the smaller receipt cannot discharge it.
   const cases = useMemo(() => story.scenarios, [story]);
-  const [chosen, setChosen] = useState(cases[0]);
-  const [ran, setRan] = useState(cases[0]); // frozen when Run is pressed (guide §15)
+  const [ran, setRan] = useState(cases[0]); // frozen when a request is sent (guide §15)
   const [run, setRun] = useState({ hops: [], key: 0 });
   const [imported, setImported] = useState(null);
   const [turns, setTurns] = useState([]);
@@ -96,15 +179,15 @@ export default function AgentRunTab({ story, resetSignal }) {
   useEffect(() => () => { generation.current += 1; }, []);
   const live = useRevealedHops({ hops: run.hops, runKey: run.key });
   useEffect(() => { if (live.last) setSelected(live.last.n); }, [live.revealed, run.key]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { setRun({ hops: [], key: 0 }); setTurns([]); setImported(null); setPending(null); setReplayDue(false); setChosen(cases[0]); setRan(cases[0]); generation.current += 1; }, [resetSignal]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setRun({ hops: [], key: 0 }); setTurns([]); setImported(null); setPending(null); setReplayDue(false); setRan(cases[0]); generation.current += 1; }, [resetSignal]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The reveal reaches a hold or the end: only then does the turn read its answer and the approval card appear.
   const reached = live.held || live.done;
   const reply = reached && run.body ? (run.declined ? { who: "Agent", outcome: "DENY", text: "The action was declined; nothing ran." } : replyOf(run.body, run.status)) : null;
 
-  const finishTurn = (id, you, body, status, extra = {}) => setTurns((t) => t.map((x) => (x.id === id ? { id, you, result: { ...replyOf(body, status), governance: governanceOf(body.demoHops || []), ...extra } } : x)));
+  const finishTurn = (id, you, body, status, extra = {}) => setTurns((t) => t.map((x) => (x.id === id ? { ...x, id, you, result: { ...replyOf(body, status), governance: governanceOf(body.demoHops || []), ...extra } } : x)));
 
-  const runCase = async (useCase) => {
+  const runCase = async (useCase, said) => {
     if (!useCase) return;
     const token = beginRun();
     setImported(null);
@@ -112,8 +195,8 @@ export default function AgentRunTab({ story, resetSignal }) {
     replayed.current = false;
     setReplayDue(false);
     const id = Date.now();
-    const you = `Run: ${useCase.title}`;
-    setTurns((t) => [...t, { id, you }]);
+    const you = said || promptOf(useCase);
+    setTurns((t) => [...t, { id, you, mine: true }]); // mine: the visitor's own prompt (history and Try next; the approver's and replay lines are not)
     setSelected(null);
     setPending(null);
     const res = await runTool(callOf(useCase)).catch(() => ({ ok: false, status: 0, body: {} }));
@@ -122,6 +205,15 @@ export default function AgentRunTab({ story, resetSignal }) {
     setRun((r) => ({ hops: body.demoHops || [], key: r.key + 1, body, status: res.status }));
     finishTurn(id, you, body, res.status);
     setPending(pendingOf(body));
+  };
+
+  // What the visitor typed or picked. Without an amount the agent asks for one and nothing is sent.
+  const ask = (text) => {
+    const said = String(text || "").trim();
+    if (!said) return;
+    const useCase = caseFor(said, cases);
+    if (!useCase.question) { runCase(useCase, said); return; }
+    setTurns((t) => [...t, { id: Date.now(), you: said, mine: true, result: { who: "Agent", text: useCase.question, call: null, local: true } }]);
   };
 
   // The hold answers inside the turn: the human-beat endpoints clear it, then the retry joins the same run (same key): the hops already drawn stay, the new ones draw.
@@ -191,7 +283,7 @@ export default function AgentRunTab({ story, resetSignal }) {
   const turnsForColumn = useMemo(() => turns.map((t, i) => {
     const isLast = i === turns.length - 1;
     const base = { id: t.id, you: t.you };
-    if (!t.result || (isLast && !reached)) return { ...base, working: true };
+    if (!t.result || (isLast && !reached && !t.result.local)) return { ...base, working: true };
     return { ...base, ...t.result };
   }), [turns, reached, pending, live.held]); // eslint-disable-line react-hooks/exhaustive-deps
   const status = live.playing ? "running" : run.declined ? "refused" : live.held ? "held" : reply ? (reply.outcome === "DENY" || reply.outcome === "ERROR" ? "refused" : "done") : "ready";
@@ -227,15 +319,16 @@ export default function AgentRunTab({ story, resetSignal }) {
         agent={{ initials: "AI", name: imported ? "AirGuard imported run reader" : "AirGuard Airline flight-recovery agent", actingFor: imported ? "a local, read-only record · no API calls" : "a passenger · AirGuard Operations - Flight Irregularity Operations" }}
         now={imported ? null : nowOf(live)}
         status={imported ? "ready" : status}
-        starter={imported ? { title: "Reading a local agent-run record", blurb: "This imported file executes nothing and changes no policy. The evidence is labelled read-only. Back to live runner restores a completed run; an interrupted hold is cancelled rather than resumed with a stale approval." } : { title: "Refund assistance with a human gate", blurb: "Pick one of the nine passenger-refund use cases and press Run. The same create_transfer engine decides each call; the evidence column draws every hop the gate took." }}
+        starter={imported ? { title: "Reading a local agent-run record", blurb: "This imported file executes nothing and changes no policy. The evidence is labelled read-only. Back to live runner restores a completed run; an interrupted hold is cancelled rather than resumed with a stale approval." } : { title: "Ask me to refund a passenger", blurb: "Type it in your own words, or pick a prompt below. Every refund I make is checked by the policy first. It decides by amount, and some refunds wait for your approval before any money moves." }}
         turns={imported ? [] : turnsForColumn}
         scrollKey={imported ? imported.hops.length : last?.id}
-        chips={imported ? null : { label: "Use cases", items: cases.map((c) => ({ id: c.id, text: c.title, pressed: c.id === chosen.id, onPick: () => setChosen(c) })) }}
+        chips={imported ? null : { label: "Try one", items: cases.filter(plain).map((c) => ({ id: c.id, text: promptOf(c), onPick: () => runCase(c) })) }}
+        picker={imported ? null : { heading: "All prompts", label: "All prompts", groups: GROUPS.map((label) => ({ label, items: cases.filter((c) => groupOf(c) === label).map((c) => ({ id: c.id, text: promptOf(c), title: c.title, testId: `prompt-${c.id}`, onPick: () => runCase(c) })) })).filter((g) => g.items.length) }}
         beat={imported ? null : approval}
-        composer={imported ? null : { kind: "run", label: "Run use case", running: live.playing, disabled: live.held && Boolean(pending), onSubmit: () => runCase(chosen) }} />}
+        composer={imported ? null : { kind: "chat", placeholder: "Try: refund $300", maxLength: 200, running: live.playing, onSubmit: ask, history: turns.filter((t) => t.mine).map((t) => t.you) }} />}
       evidence={<RunEvidence
         run={imported ? { key: "import", hops: imported.hops, status: imported.response?.status, body: imported.response?.body, reply: imported.response ? replyOf(imported.response.body, imported.response.status) : null } : { ...run, reply }}
-        live={live} ran={importedRan} turns={imported ? imported.turns : turns.slice(-1)} selected={selected} onSelect={setSelected} onCloseDetail={() => setSelected(null)}
+        live={live} ran={importedRan} turns={imported ? imported.turns : turns.filter((t) => !t.result?.local).slice(-1)} selected={selected} onSelect={setSelected} onCloseDetail={() => setSelected(null)}
         working={live.playing || Boolean(pending)} imported={imported} onImport={onImport} onLeave={onLeaveImport} />} />
   );
 }

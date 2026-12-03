@@ -263,7 +263,7 @@ describe("shell", () => {
     expect(screen.queryByTestId("mode-modal")).toBeNull();
     unmount();
     render(<App />);
-    await screen.findByText("HITL: $300 needs human consent");
+    await screen.findByRole("option", { name: "Refund $300" }); // the story has loaded: the agent offers its prompts
     expect(screen.queryByTestId("mode-modal")).toBeNull();
   });
   it("shows the mode and sends X-Workspace on API calls", async () => {
