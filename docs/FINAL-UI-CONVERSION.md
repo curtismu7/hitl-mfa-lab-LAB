@@ -1,5 +1,10 @@
 # Final UI conversion: hitl-mfa-lab-LAB
 
+## 2026-12-02 the lab name is the page's h1 again
+
+- The compact header (`31b7b3a`) had turned `<h1>HITL MFA Lab</h1>` into a `span`, so no page had an h1 (ui-patterns H1, found on the pin PR AI-DEMO-Standalone #877). `App.jsx` now renders `<h1 className="shell-brand__name">`, as cimd-LAB does; the shared `.shell-brand h1` rules keep it the same size. New App test "has exactly one h1 ... and one main landmark" failed first (no heading). Header measured in a Mock browser at 1440 light and 375 dark: same font size, weight, margin, position and bar height as before.
+- Left for now (owner, 2026-12-02): ui-patterns P9 on the Diagram view, whose four buttons have no primary action.
+
 ## 2026-12-02 re-vendored from AI-DEMO-Standalone main `71c4df4a` (#875 merged)
 
 - `web/src/agent-run` and `web/src/evidence` are now byte for byte main `71c4df4a`. In a step's one-line call, compact call text drops transport headers (`traceparent` and the like) and reads "POST /consent/respond (mock)" as `POST /consent/respond`. This fixes the spill noted in the section below.
