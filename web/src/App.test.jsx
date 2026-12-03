@@ -208,6 +208,17 @@ describe("shell", () => {
   // covered separately in StoryRoot.test.jsx and by the canonical browser walk.
   vi.mock("./StoryRoot.jsx", () => ({ default: ({ onExit }) => <div data-testid="story-bar"><button type="button" data-testid="story-exit" onClick={onExit}>Exit</button></div> }));
 
+  it("has exactly one h1, the lab name in the header, and one main landmark (ui-patterns H1)", async () => {
+    override.info = () => ({ ok: true, status: 200, json: async () => ({ mode: "mock", simulated: true, hosted: false, realAvailable: false }) });
+    sessionStorage.setItem("hmlab-mode-seen-mock", "1");
+    render(<App />);
+    await screen.findByTestId("mode-badge");
+    const headings = screen.getAllByRole("heading", { level: 1 });
+    expect(headings).toHaveLength(1);
+    expect(headings[0]).toHaveTextContent(/^HITL MFA Lab$/);
+    expect(headings[0].closest(".shell-bar")).not.toBeNull();
+    expect(screen.getAllByRole("main")).toHaveLength(1);
+  });
   it("can reopen Story after Exit", async () => {
     sessionStorage.setItem("hmlab-mode-seen-mock", "1");
     render(<App />);

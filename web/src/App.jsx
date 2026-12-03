@@ -130,7 +130,7 @@ export default function App() {
         <span className="shell-brand">
           <span className="shell-logo brand-mark" aria-hidden="true">HITL</span>
           <span className="shell-brand__text">
-            <span className="shell-brand__name">HITL MFA Lab</span>
+            <h1 className="shell-brand__name">HITL MFA Lab</h1>
             <span className="shell-brand__tag" title={WORKSPACES[vertical]}>{WORKSPACES[vertical]}</span>
           </span>
           {info?.mode === "real"
