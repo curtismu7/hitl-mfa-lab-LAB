@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import ToolCallLine from "./ToolCallLine";
+import TurnSteps from "./TurnSteps";
 import { useAgentFold } from "./AgentRunLayout";
 import { readPref, writePref } from "../evidence/lanes";
 import { Tag } from "../evidence/Tag";
@@ -17,7 +18,9 @@ import { norm, tryNext } from "./tryNext";
 //   beat       node, usually <Beat>                  docked above Now and the composer; Send/Run wait until this approval closes
 //   starter    node, or { title, blurb }            shown until the first turn
 //   turns      array, and renderTurn(turn) => <li>  the lab's own turn (its replies, hand-off cards, notes); default: one You / AI exchange
-//              default turn fields: { id, you, who, text, outcome, working, workingNode, extra, governance, call }   governance = governanceOf(hops)
+//              default turn fields: { id, you, who, text, outcome, working, workingNode, extra, governance, call, steps }   governance = governanceOf(hops)
+//              steps = this turn's own hops, listed inside the reply (TurnSteps.jsx): the working turn takes the live reveal (live.shown, so it grows);
+//              a finished turn keeps the hops it was given when it ended, never a later run's
 //              call { hop, hops } is the turn's own tool dispatch + same run (never the selected inspector's record)
 //   scrollKey  anything that changes when the newest turn changes (smart scroll)
 //   chips      { label, items: [{ id, text, onPick, pressed, stops?, outcome? }], tryNext?: false, nextLabel?, stopsLabel? }   "What to type" chips, or use cases
@@ -27,7 +30,7 @@ import { norm, tryNext } from "./tryNext";
 //   foot       node                                  the lab's own footer (replaces chips), e.g. a "no demo pack yet" note
 //   composer   { kind: "chat", onSubmit(text), running, maxLength, placeholder }          free text + Send (uncontrolled; Enter or Send)
 //              { kind: "chat", value, onChange, onSubmit(), running, placeholder }       controlled
-//              { kind: "run", onSubmit(), running, disabled, disabledReason, label }      one Run button (testers and runners with no prompt); say WHY it is off in disabledReason
+//              { kind: "run", onSubmit(), running, disabled, disabledReason, label }      one Run button (testers and tools with no agent); say WHY it is off in disabledReason
 //   composer.inputId  the input's id (default "composer-input"); give each column its own when a page has two
 //
 // Every agent has these (owner 2026-11-28, "all agents"; each is built in, a lab only feeds it data):
@@ -40,7 +43,7 @@ import { norm, tryNext } from "./tryNext";
 //   5. Smart scroll: new turns follow only while the visitor is at the newest end (the newest turn comes into view whole when it fits); otherwise a
 //      "N new / Jump to latest" pill. The scroller is a labelled, keyboard-focusable region, and the turn list is a polite live region, so a reply is spoken.
 //   6. Try next: a prompt already used drops out of the chips (it comes back with "Show all"); cases that stop (stops / outcome DENY, HOLD) sit in their
-//      own group. chips.tryNext === false turns this off (runner use cases are run again on purpose). Chat chips are locked while the agent works, and a
+//      own group. chips.tryNext === false turns this off (a tester's use cases are run again on purpose). Chat chips are locked while the agent works, and a
 //      pick hands keyboard focus to the composer. The lab must clear composer.history on Reset (that is what "tried" means).
 //   7. A copy button on every reply, and a governance line under it when the turn carries one.
 //   8. A Send / Run button that says why it is unavailable (aria-disabled + aria-describedby), and stays focusable.
@@ -64,6 +67,7 @@ function DefaultTurn({ t, newest = false }) {
       <div className="turn__agent">
         <span className="avatar avatar--agent" aria-hidden="true">AI</span>
         <div className="turn__body">
+          <TurnSteps steps={t.steps} />
           {t.working ? (t.workingNode || <PingSpinner size={44} label="Working on it…" />) : (
             <div className="turn__answer" data-testid="turn-answer">
               {t.who && <p className="turn__who kicker">{t.who}</p>}
@@ -338,9 +342,10 @@ export default function AgentColumn({ agent, status = "ready", now, beat, starte
     const over = r.bottom + 8 - floor;
     if (over > 0 && typeof window.scrollBy === "function") window.scrollBy({ top: Math.min(over, Math.max(0, r.top - 60)), behavior: "auto" });
   };
-  // What changes in the newest turn without a new turn: its reply arrives, an approval card appears, a governance line is added.
+  // What changes in the newest turn without a new turn: its reply arrives, an approval card appears, a governance line is added, a step is revealed.
   const tail = turns[turns.length - 1];
-  const autoKey = tail ? [tail.working ? 1 : 0, typeof tail.text === "string" ? tail.text.length : 0, tail.extra ? 1 : 0, tail.governance ? 1 : 0].join(":") : "";
+  const autoKey = tail ? [tail.working ? 1 : 0, typeof tail.text === "string" ? tail.text.length : 0, tail.extra ? 1 : 0, tail.governance ? 1 : 0,
+    Array.isArray(tail.steps) ? tail.steps.length : 0].join(":") : "";
   const onScroll = () => {
     const b = box.current;
     if (!b) return;

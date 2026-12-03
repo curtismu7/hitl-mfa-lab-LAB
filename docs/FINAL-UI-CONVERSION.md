@@ -1,5 +1,51 @@
 # Final UI conversion: hitl-mfa-lab-LAB
 
+## 2026-12-02 re-vendored from AI-DEMO-Standalone main `71c4df4a` (#875 merged)
+
+- `web/src/agent-run` and `web/src/evidence` are now byte for byte main `71c4df4a`. In a step's one-line call, compact call text drops transport headers (`traceparent` and the like) and reads "POST /consent/respond (mock)" as `POST /consent/respond`. This fixes the spill noted in the section below.
+- Web **53 files / 975 tests**. The browser check (isolated Mock, **51/51**, 0 page errors) ran on these same bytes before #875 merged. Step 4 reads `POST /consent/respond` and step 5 reads `retry with receipt hitl-receipt-0001`.
+
+## 2026-12-02 re-vendored from AI-DEMO-Standalone main `70306c8f` (#873 and #874 merged)
+
+- `web/src/agent-run` and `web/src/evidence` are byte for byte main `70306c8f`, the #874 review fixes: steps scroll into view, answer hops read "Answer to step N", no verdict word before a verdict, the step list is not a live region, `<hidden>` not `%3Chidden%3E`, and lowercase or unpadded Basic credentials are hidden.
+- Web **53 files / 974 tests** (7 new shared tests). Isolated Mock browser run: **51/51**, 0 page errors.
+- **Seen in the browser, not fixed here:** a text request that does not start with a plain request line now shows whole on one line. So the step for "POST /consent/respond (mock)" also prints `decision: approved traceparent: 00-…`, and the retry step prints its `traceparent`. The fix belongs in the shared compact call text (follow-up AI-DEMO-Standalone PR), then re-vendor.
+
+## 2026-12-02 plain-English step titles (standard criterion 22, AI-DEMO-Standalone #873) and the review fixes carried up
+
+- **Why:** the owner asked for the steps to read like the mock ("Call the tool", "Ask policy") rather than `tools/call`. The shared hop catalog titles a `tool-call` as "tools/call", and `enrichHop` sets `title` from the catalog.
+- **Now:** `server/src/hopsOf.js` sets `title` after `enrichHop` from the lab's own label. Examples: "Call the refund tool", "Ask the policy", "Wait for your approval", "Send a PingID push", "Ask for approval on your phone", "Retry with the approval receipt", "The policy refuses".
+  - A label with no entry keeps its own words without its SHOUTED_PREFIX.
+  - The method, path or function stays on the call line.
+  - No vendored file changed.
+- **Tests:** `server/test/hopsOf.test.mjs` gets two criterion 22 tests. One checks every hop of every decision and of both resolved paths. The other checks every `label:` that `trace.js` can emit, so a new label without a plain title fails. Both **failed** first (hop 1 read `tools/call`).
+  - Server **196/196**.
+  - Web **53 files / 965 tests**, after merging #100's review fixes and #99's note into this branch with merges, not force-pushes.
+- **Re-vendor:** `shared/agent-run` and `shared/evidence` on AI-DEMO-Standalone main `72d00b0a` (after #872 merged) are byte-identical to what this branch vendored, so nothing changed. The #874 review fixes (scroll, one-line compact calls, answer hops) still need a re-vendor once they merge.
+- **Browser (isolated Mock, badge and `/api/info source:mock` checked):** 51/51, 0 page errors. Checked:
+  - the held reply lists "Call the refund tool", "Ask the policy" and "Wait for your approval", and no title reads `tools/call`;
+  - "Refund $5,000 through Privilege" is refused;
+  - "a PingID push to my phone" gets "Which one should I use";
+  - Up arrow recalls the visitor's own prompt;
+  - the earlier checks still pass at 1600, 1280, 900, 768 and 375, light and dark.
+- **Independent review of #101 (2026-12-02), fixed:**
+  - A push or CIBA hold response carries hops past the hold, and the reveal stops at the hold. The approver's turn started after all of them, so the held reply later showed "The approver answers on the phone".
+    - Fix: `start` is now the count drawn at the hold (`live.shown.length`).
+  - A held reply from an earlier run listed every hop it kept, including the ones past the hold.
+    - Fix: such a turn now stops at its hold.
+  - Tests: STEPS-4 (push) and STEPS-5 (CIBA, declined, then a new run) **failed** first, showing 1 and 5 steps where 3 were right.
+  - `server/package.json` ran only `test/*.test.js`, so `hopsOf.test.mjs` (including the criterion 22 tests) never ran in `npm test` or CI. It does now: server **196/196** (185 before).
+  - Wording: the CIBA hold reads "Wait for approval on your phone" (it claimed the approval had happened). The executing retry reads "Retry: the refund runs", since it is an MFA credit as often as an approval receipt.
+  - Left as nits: when the evidence replays or steps back, finished replies of the current run follow the reveal. A step that answers a call from before its turn's start has no call line; no HITL hop does this today, and the fix belongs in the shared `TurnSteps`.
+- **Still open:** the Now line and the step rail's narrative show the raw label ("HITL_CONSENT: the agent must pause for a human"). That is narrative, not a title, so criterion 22 does not cover it.
+
+## 2026-12-02 the agent's steps inside its reply (owner: "add the step list inside the agent reply")
+
+- **Shared:** `web/src/agent-run/` and `web/src/evidence/` copied byte for byte from AI-DEMO-Standalone branch `final-ui/turn-steps` @ `5a7c508c` (since merged as #872; main `72d00b0a` is byte-identical, see the section above). Adds `TurnSteps.jsx` (number, title, who to whom, the call on one line, the verdict word) and makes compact call text one line (HITL records each request as `{ text }`, which had printed its headers and JSON body).
+- **HITL:** each turn keeps its run (`key`), where its steps start (`start`) and the hops its answer brought. A reply lists only the steps it took: the held turn lists the steps up to the hold, and the approver's turn lists only the steps after it (receipt, retry to the tool). Earlier runs keep their own steps. A reply that sent nothing ("How much should I refund?") lists none.
+- **Tests:** STEPS-1..3 in `AgentRunTab.test.jsx` failed against #100's tab and pass now. Web **53 files / 959 tests**. Browser (isolated Mock as before): **46/46**, 0 page errors; screenshots at 1440 and 375 inspected.
+- **Hop titles:** this section left them as the MCP method (`tools/call`). They are plain English since the criterion 22 section above.
+
 ## 2026-12-02 the Agent run tab is a chat with the agent again (owner: "we lost the Agent interface, which was the whole idea")
 
 - **Why:** the approved mock (AI-DEMO-Standalone `docs/final-ui-standard/after-hitl-full-app.html`) is a chat: a greeting, prompts, a type box with Send, the visitor's own words in the turn, the approval card in the chat. The build had used the adoption guide's "runner pattern" instead: a wall of nine use-case titles and one Run button. No shared file changed: the vendored `AgentColumn` already does chat; only `web/src/AgentRunTab.jsx` changed what it passes.

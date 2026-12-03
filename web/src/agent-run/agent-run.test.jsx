@@ -961,6 +961,16 @@ describe("round 2: the newest turn comes into view whole when it fits, from its 
     rerender(<AgentColumn agent={agent} turns={[base[0], { id: 2, you: "q2", text: "the reply", extra: <p>card</p> }]} />);
     expect(el.scrollTop).toBe(300 + 150 + 8 - 200);
   });
+  test("a new step in the working turn's step list (no new turn, no scrollKey from the lab) scrolls it into view (review of #872)", () => {
+    const hop = (n) => ({ n, from: "agent", to: "gateway", title: `Step ${n}`, verdict: "ok" });
+    const base = [{ id: 1, you: "q1", text: "a1" }, { id: 2, you: "q2", working: true, steps: [hop(1)] }];
+    const { rerender } = render(<AgentColumn agent={agent} turns={base} />);
+    const el = metrics();
+    Object.defineProperty(HTMLElement.prototype, "offsetHeight", { configurable: true, get() { return 150; } });
+    el.scrollTop = 0;
+    rerender(<AgentColumn agent={agent} turns={[base[0], { ...base[1], steps: [hop(1), hop(2)] }]} />);
+    expect(el.scrollTop).toBe(300 + 150 + 8 - 200);
+  });
   test("the turn list is a polite live region that announces additions, so a reply is spoken", () => {
     render(<AgentColumn agent={agent} turns={mk(1)} />);
     expect(screen.getByTestId("turns")).toHaveAttribute("aria-live", "polite");

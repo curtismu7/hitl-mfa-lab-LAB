@@ -51,3 +51,30 @@ test('the old hops field is untouched', () => {
   assert.equal(hops[0].from, 'agent');
   assert.equal(typeof hops[0].request, 'string');
 });
+
+// Standard criterion 22 (owner 2026-12-02): every step title a viewer reads is plain English, never code. The catalog title for a
+// tool-call is "tools/call", so the lab sets its own. Every label trace.js can emit is checked, so a new label without a title fails here.
+import { readFileSync } from 'node:fs';
+import { resolvedHops } from '../src/trace.js';
+const looksLikeCode = (t) => /^(GET|POST|PUT|PATCH|DELETE)\b/.test(t) || /^[a-z]+\/[a-z]/i.test(t) || /\w\(/.test(t) || /[a-z]_[a-z]/.test(t) || /\b[A-Z]+_[A-Z]+\b/.test(t);
+test('criterion 22: every hop of every decision has a plain-English title, not its kind', () => {
+  const runs = decisions.map(([, args]) => ({ hops: buildHops(args), decision: args.decision }));
+  for (const gate of ['HITL', 'STEP_UP']) {
+    const args = base('PERMIT', { receipt: 'rcpt_1', step_up_method: gate === 'STEP_UP' ? 'p1mfa' : null });
+    const executed = buildHops(args);
+    runs.push({ hops: resolvedHops(args, gate, executed), decision: 'PERMIT', resolved: true });
+  }
+  for (const run of runs) for (const h of hopsOf(run, { mode: 'mock' })) {
+    assert.ok(h.title && h.title !== h.kind, `hop ${h.n} (${h.kind}) has no title of its own: ${h.title}`);
+    assert.ok(!looksLikeCode(h.title), `hop ${h.n} title looks like code: ${h.title}`);
+  }
+});
+test('criterion 22: every label trace.js can emit maps to a plain title', () => {
+  const labels = [...readFileSync(new URL('../src/trace.js', import.meta.url), 'utf8').matchAll(/label: '((?:[^'\\]|\\.)+)'/g)].map((m) => m[1].replace(/\\'/g, "'"));
+  assert.ok(labels.length >= 15, `found ${labels.length} labels`);
+  for (const label of labels) {
+    const [h] = hopsOf({ hops: [{ n: 1, from: 'agent', to: 'policy', label, request: 'r', response: 's' }, { n: 2, from: 'policy', to: 'agent', label: 'x', request: 'r', response: 's' }], decision: 'PERMIT' }, { mode: 'mock' });
+    assert.ok(!looksLikeCode(h.title), `${label} -> ${h.title}`);
+    assert.notEqual(h.title, h.kind, `${label} -> ${h.title}`);
+  }
+});

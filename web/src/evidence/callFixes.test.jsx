@@ -62,6 +62,11 @@ describe("secrets are hidden, evidence stays readable", () => {
     expect(recordedDetail({ client_assertion: "eyJREAL" }).client_assertion).toBe("<hidden>");
   });
   test("B9b a URL password with a raw @ is hidden whole", () => expect(recordedDetail("https://u:p@ss@x.example/a")).toBe("https://u:<hidden>@x.example/a"));
+  test("B10c a lowercase basic scheme and unpadded base64 are hidden too (review of hitl #99)", () => {
+    expect(recordedDetail("X-Upstream: basic dXNlcjpwYXNz")).not.toContain("dXNlcjpwYXNz");
+    expect(recordedDetail("X-Upstream: Basic dXNlcjpwYXNzd29yZA")).not.toContain("dXNlcjpwYXNzd29yZA");
+    expect(recordedDetail("basic settings applied")).toBe("basic settings applied");
+  });
   test("B10b prose after Basic stays readable; a user:password credential is hidden", () => {
     expect(recordedDetail("Basic settings applied")).toBe("Basic settings applied");
     expect(recordedDetail("X-Upstream: Basic YWxhZGRpbjpvcGVuc2VzYW1l")).not.toContain("YWxhZGRpbjpvcGVuc2VzYW1l");
