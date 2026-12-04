@@ -156,6 +156,7 @@ export default function PatternDiagram({ pattern, resetSignal = 0, liveStep = nu
       <ReactFlowProvider>
         <Canvas pattern={drawn} graph={graph} positions={positions} onMove={onMove} stepper={stepper} open={open} setOpen={setOpen} compact={compact} replaySignal={replaySignal} runKey={runKey} cancelKey={cancelKey} />
       </ReactFlowProvider>
+      {/* ui-pattern: allow P9 the shared StepperBar's go button is this view's red primary action (diagram-controls.css) */}
       {live ? <p className="keys">Drag any box. <button type="button" className="link" onClick={reset} data-testid="pattern-reset">Reset positions</button></p> : <p className="keys">Drag any box. Mock-issued token values; hosts are examples. Moved: {Object.keys(positions).filter((k) => positions[k].x !== initial[k].x || positions[k].y !== initial[k].y).length} box(es).</p>}
       {!live && <button type="button" className="link" onClick={reset} data-testid="pattern-reset">Reset positions</button>}
     </section>

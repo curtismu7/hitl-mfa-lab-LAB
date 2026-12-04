@@ -23,7 +23,7 @@ code { font-family: var(--font-mono); font-size: var(--font-size-2xs); }
 .shell-bar .shell-nav a:hover { background: color-mix(in srgb, var(--on-box) 10%, transparent); }
 .shell-bar .shell-nav a[aria-current="page"] { background: color-mix(in srgb, var(--on-box) 16%, transparent); box-shadow: inset 0 -3px 0 var(--on-box-line); font-weight: var(--w-bold); }
 .shell-bar .story-toggle { display: inline-flex; white-space: nowrap; }
-.shell-bar .story-toggle button { background: transparent; color: var(--on-box); border-color: color-mix(in srgb, var(--on-box) 30%, transparent); }
+.shell-bar .story-toggle button { background: transparent; color: var(--on-box); border-color: var(--border); }
 .shell-bar .sheet > .shell-nav { display: grid; gap: 12px; }
 .shell-bar .sheet .shell-nav a { color: var(--text); }
 .shell-bar .sheet .story-toggle { justify-self: start; }
