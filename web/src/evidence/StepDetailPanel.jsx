@@ -2,7 +2,7 @@ import { useState } from "react";
 import CallLine from "./CallLine";
 import { callOf, recordedDetail } from "./calls";
 import { Tag } from "./Tag";
-import { actorOf, readPref, STAGE_STATE, txt, verdictState, verdictWord, withSkipped, writePref } from "./lanes";
+import { actorOf, readPref, STAGE_STATE, txt, verdictState, verdictWord, withSkipped, writePref, readsReal } from "./lanes";
 import { Json, DecodedTokens } from "../components/JsonPane.jsx";
 import "./evidence.css";
 
@@ -83,7 +83,8 @@ export default function StepDetailPanel({ hops = [], selected = null, onSelect, 
   const order = withSkipped(hops, h.verdict === "skip");
   const at = order.indexOf(h);
   const prev = order[at - 1], next = order[at + 1];
-  const from = actorOf(h.from), to = actorOf(h.to);
+  const real = readsReal(h, hops);
+  const from = actorOf(h.from, real), to = actorOf(h.to, real);
   const stages = Array.isArray(h.stages) ? h.stages : [];
   const stopAt = stages.findIndex((s) => s.result === "fail");
   const kv = Array.isArray(h.kv) ? h.kv : [];
