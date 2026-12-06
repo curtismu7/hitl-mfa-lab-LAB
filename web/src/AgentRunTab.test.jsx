@@ -129,10 +129,8 @@ describe("AgentRunTab", () => {
       force.live = { revealed: 1, held: false, playing: true, done: false, shown: held3.slice(0, 1), last: held3[0] };
       run();
       await waitFor(() => expect(screen.getByTestId("evidence-count").textContent).toMatch(/1 of 3 hops/));
-      const text = screen.getByTestId("evidence-count").textContent;
-      expect(text).toMatch(/MOCK engine/);
-      expect(text).not.toMatch(/REAL/);
-      expect(text).toMatch(/HITL: \$300/);
+      expect(screen.getByTestId("evidence-count").textContent).not.toMatch(/REAL/);
+      expect(screen.getByTestId("agent-run-engine-note").textContent).toMatch(/mock engine/);
       unmount();
       force.live = null;
     }
@@ -422,130 +420,89 @@ describe("Reset invalidates every async continuation", () => {
   });
 });
 
-describe("six-view selected-run evidence", () => {
-  it("defaults to Flow and offers Timeline, reel, topology, tokens, Flow and Raw event one at a time", async () => {
-    runTool.mockResolvedValue(permitted);
+// Owner answer 2026-12-06 (sweep, hitl-mfa-lab-LAB): the evidence column is exactly the shared EvidenceColumn's five views; "Timeline" is
+// "Sequence"; Flow still opens first (standard owner decision 1). Raw event, Import / Back to live runner, the downloads, Decisions and the
+// Mock API request shape moved to the Run file tab (RunFileTab.test.jsx), and the lab's own one-row reel aside is gone.
+describe("the shared evidence column, five views (criterion 26)", () => {
+  it("shows exactly the five shared views in order, Sequence (not Timeline), Flow first, Run record off", async () => {
     mount(SC.allow);
+    const tabs = screen.getAllByTestId(/^evtab-/);
+    expect(tabs.map((t) => t.dataset.view)).toEqual(["sequence", "reel", "topology", "tokens", "flow"]);
+    expect(tabs.map((t) => t.textContent)).toEqual(["Sequence", "Movie reel", "Topology", "Tokens", "Flow"]);
     expect(screen.getByTestId("evtab-flow")).toHaveAttribute("aria-pressed", "true");
-    for (const [id, label] of [["sequence", "Timeline"], ["reel", "Movie reel"], ["topology", "Topology"], ["tokens", "Tokens"], ["flow", "Flow"], ["raw", "Raw event"]]) expect(screen.getByTestId(`evtab-${id}`)).toHaveTextContent(label);
+    expect(screen.queryByText("Timeline")).toBeNull();
+    expect(screen.queryByTestId("evtab-raw")).toBeNull();
+    runTool.mockResolvedValue(permitted);
     run();
     await waitFor(() => expect(screen.getByTestId("evidence-count")).toHaveTextContent("4 of 4 hops"));
-    fireEvent.click(screen.getByTestId("evtab-raw"));
-    expect(screen.getByTestId("raw-event")).toHaveTextContent("tool-call");
-    fireEvent.click(screen.getByTestId("raw-event-step-1"));
-    fireEvent.click(screen.getByTestId("raw-selected-json-raw"));
-    expect(screen.getByTestId("raw-selected-json")).toHaveTextContent('"kind": "tool-call"');
-    expect(screen.getByTestId("evidence-stock-view")).toHaveAttribute("hidden");
-    fireEvent.click(screen.getByTestId("evtab-reel"));
-    expect(screen.queryByTestId("raw-event")).toBeNull();
-    expect(screen.getByTestId("evidence-stock-view")).not.toHaveAttribute("hidden");
+    expect(screen.getByTestId("toggle-run-record")).toHaveAttribute("aria-pressed", "false");
   });
 
-  it("opens the selected hop in a read-only drawer with a mock request-shape viewer and no executable Swagger action", async () => {
+  it("the run-file tools left the demo view: no Raw event, Import, downloads, Decisions, request shape or lab reel aside", async () => {
     runTool.mockResolvedValue(permitted);
     mount(SC.allow); run();
     await waitFor(() => expect(screen.getByTestId("evidence-count")).toHaveTextContent("4 of 4 hops"));
-    fireEvent.click(screen.getByTestId("evtab-raw"));
-    fireEvent.click(screen.getByTestId("raw-event-step-1"));
-    expect(await screen.findByTestId("run-detail-dialog")).toHaveTextContent("Step 1");
-    fireEvent.click(screen.getByTestId("request-shape-toggle"));
-    fireEvent.click(screen.getByTestId("request-shape-json-raw"));
-    expect(screen.getByTestId("request-shape-json")).toHaveTextContent('"/api/transfer"');
-    expect(screen.getByTestId("request-shape")).toHaveTextContent("example only; it sends nothing");
-    expect(screen.getByTestId("operation-select")).toHaveValue("transfer");
-    fireEvent.change(screen.getByTestId("operation-select"), { target: { value: "unknown" } });
-    expect(screen.getByRole("alert")).toHaveTextContent("Unknown operation; no request was sent");
-    expect(runTool).toHaveBeenCalledTimes(1);
-    fireEvent.keyDown(document, { key: "Escape" });
-    await waitFor(() => expect(screen.queryByTestId("run-detail-dialog")).toBeNull());
+    for (const id of ["raw-event", "import-run", "download-json", "download-markdown", "decisions-toggle", "request-shape-toggle", "leave-import"]) expect(screen.queryByTestId(id), id).toBeNull();
+    expect(document.querySelector(".run-evidence")).toBeNull();
   });
 
-  it("opens Flow's selected hop in the shared drawer and restores focus when Escape closes it", async () => {
+  it("hands each run to the Run file tab (onRecord): title, the visitor's turn, the hops and the HTTP answer", async () => {
     runTool.mockResolvedValue(permitted);
-    mount(SC.allow); run();
-    await waitFor(() => expect(screen.getByTestId("evidence-count")).toHaveTextContent("4 of 4 hops"));
-    fireEvent.click(screen.getByTestId("evtab-flow"));
-    const frame = screen.getByTestId("flow-rail").querySelector("button");
-    frame.focus();
-    fireEvent.click(frame);
-    expect(await screen.findByTestId("run-detail-dialog")).toHaveTextContent("Step 1");
-    expect(screen.getByTestId("run-detail-dialog")).toHaveTextContent("Request");
-    expect(document.activeElement).toBe(screen.getByLabelText("Close", { selector: "[data-testid=run-detail-dialog] button" }));
-    fireEvent.keyDown(document, { key: "Escape" });
-    await waitFor(() => expect(screen.queryByTestId("run-detail-dialog")).toBeNull());
-    expect(document.activeElement).toBe(frame);
-    expect(runTool).toHaveBeenCalledTimes(1);
+    const onRecord = vi.fn();
+    current = SC.allow;
+    render(<AgentRunTab story={storyOf(SC.allow)} mode="mock" resetSignal={0} onRecord={onRecord} />);
+    run();
+    await waitFor(() => expect(onRecord).toHaveBeenLastCalledWith(expect.objectContaining({ hops: resolved4, response: { status: 200, body: permitted.body } })));
+    const rec = onRecord.mock.calls.at(-1)[0];
+    expect(rec.title).toBe(SC.allow.title);
+    expect(rec.useCase.id).toBe(SC.allow.id);
+    expect(rec.turns.map((t) => t.you)).toEqual([promptOf(SC.allow)]);
   });
+});
 
-  it("Decisions is optional and derives its rows from actual hops", async () => {
+// Criterion 25 (owner 2026-12-06): Start over stops the run, clears the chat, the evidence and the type box's history, and denies a held
+// call first (never approves it).
+describe("Start over (criterion 25)", () => {
+  const startOver = () => fireEvent.click(screen.getByTestId("start-over"));
+  it("is unavailable before a run, then clears the conversation and the evidence and puts the cursor in the type box", async () => {
     runTool.mockResolvedValue(permitted);
-    mount(SC.allow); run();
+    mount(SC.allow);
+    expect(screen.getByTestId("start-over")).toHaveAttribute("aria-disabled", "true");
+    run();
     await waitFor(() => expect(screen.getByTestId("evidence-count")).toHaveTextContent("4 of 4 hops"));
-    fireEvent.click(screen.getByTestId("decisions-toggle"));
-    expect(screen.getByTestId("run-decisions")).toHaveTextContent("tool-dispatched");
-    expect(screen.getByTestId("run-decisions")).toHaveTextContent("Recorded mock hop");
+    expect(screen.getByTestId("start-over")).not.toHaveAttribute("aria-disabled");
+    startOver();
+    await waitFor(() => expect(screen.getByTestId("evidence-count")).toHaveTextContent("nothing run yet"));
+    expect(screen.getByTestId("agent-column").textContent).not.toMatch(/Done: the transfer/);
+    expect(document.activeElement).toBe(screen.getByTestId("composer-input"));
+    fireEvent.keyDown(screen.getByTestId("composer-input"), { key: "ArrowUp" });
+    expect(screen.getByTestId("composer-input").value).toBe(""); // composer.history cleared
   });
 
-  it("downloads JSON and Markdown; imports a read-only run without executing any call", async () => {
-    runTool.mockResolvedValue(permitted);
-    vi.stubGlobal("createObjectURL", undefined);
-    Object.defineProperty(URL, "createObjectURL", { configurable: true, value: vi.fn(() => "blob:local-run") });
-    Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: vi.fn() });
-    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
-    mount(SC.allow); run();
-    await waitFor(() => expect(screen.getByTestId("evidence-count")).toHaveTextContent("4 of 4 hops"));
-    fireEvent.click(screen.getByTestId("download-json"));
-    expect(URL.createObjectURL).toHaveBeenCalledOnce();
-    fireEvent.click(screen.getByTestId("download-markdown"));
-    expect(URL.createObjectURL).toHaveBeenCalledTimes(2);
-    const blob = URL.createObjectURL.mock.calls[0][0];
-    const text = await (blob.text ? blob.text() : new Promise((resolve) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.readAsText(blob); }));
-    const file = new File([text], "evidence.json", { type: "application/json" });
-    fireEvent.change(screen.getByTestId("import-run"), { target: { files: [file] } });
-    expect(await screen.findByTestId("import-notice")).toHaveTextContent("read-only");
-    expect(screen.getByTestId("evidence-count")).toHaveTextContent("Imported");
-    await new Promise((resolve) => setTimeout(resolve, 40));
-    expect(screen.getByTestId("import-notice")).toHaveTextContent("read-only"); // effects must not erase the successful import notice
+  it("denies a held call first (the consent is answered denied), never approves it, and sends no retry", async () => {
+    runTool.mockResolvedValue(blocked("mcp_hitl_required", { challengeId: "c1", amount: 300 }));
+    respondConsent.mockResolvedValue({ ok: true, status: 200, body: {} });
+    mount(SC.consent);
+    run();
+    await waitFor(() => expect(screen.getByTestId("approval")).toBeTruthy());
+    startOver();
+    await waitFor(() => expect(respondConsent).toHaveBeenCalledWith({ challengeId: "c1", decision: "denied" }));
+    expect(respondConsent).not.toHaveBeenCalledWith(expect.objectContaining({ decision: "approved" }));
+    await waitFor(() => expect(screen.getByTestId("evidence-count")).toHaveTextContent("nothing run yet"));
+    expect(screen.queryByTestId("approval")).toBeNull();
     expect(runTool).toHaveBeenCalledTimes(1);
-    expect(screen.queryByTestId("composer-input")).toBeNull();
-    expect(screen.getByTestId("verdict-banner")).toHaveTextContent("ALLOWED"); // this rich export contains the actual HTTP answer
-    const canonicalFile = new File([JSON.stringify({ format: "agent-run/1", turns: [], hops: permitted.body.demoHops })], "canonical.json");
-    fireEvent.change(screen.getByTestId("import-run"), { target: { files: [canonicalFile] } });
-    await waitFor(() => expect(screen.queryByTestId("verdict-banner")).toBeNull()); // the canonical JSON has no HTTP answer: no verdict can be invented
-    fireEvent.change(screen.getByTestId("import-run"), { target: { files: [file] } });
-    await screen.findByTestId("verdict-banner");
-    const richText = text;
-    expect(JSON.parse(richText).response).toEqual({ status: 200, body: permitted.body });
-    fireEvent.change(screen.getByTestId("import-run"), { target: { files: [new File([richText], "evidence-rich.json")] } });
-    expect(await screen.findByTestId("verdict-banner")).toHaveTextContent("ALLOWED");
-    expect(runTool).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByTestId("leave-import"));
-    expect(screen.getByTestId("composer-input")).toBeTruthy();
   });
 
-  it("leaving an import cancels an invalidated approval without a retry", async () => {
-    runTool.mockResolvedValue(blocked("mcp_step_up_required", { step_up_method: "p1mfa" }));
-    mount(SC.mfa); run();
-    await waitFor(() => expect(screen.getByTestId("approval-approve")).toBeTruthy());
-    fireEvent.change(screen.getByTestId("import-run"), { target: { files: [new File([JSON.stringify({ format: "agent-run/1", turns: [], hops: [hop(1, "tool-call"), hop(2, "verdict")] })], "held.json")] } });
-    await screen.findByTestId("leave-import");
-    fireEvent.click(screen.getByTestId("leave-import"));
-    expect(screen.queryByTestId("approval-approve")).toBeNull();
-    expect(screen.getByTestId("evidence-count")).toHaveTextContent("nothing run yet");
-    expect(screen.queryByTestId("import-notice")).toBeNull();
-    expect(startMfa).not.toHaveBeenCalled();
-    expect(verifyMfa).not.toHaveBeenCalled();
-    expect(runTool).toHaveBeenCalledTimes(1); // no stale retry, no silent success
-  });
-
-  it("a bad import leaves the current run untouched and reports recovery", async () => {
-    runTool.mockResolvedValue(permitted);
-    mount(SC.allow); run();
-    await waitFor(() => expect(screen.getByTestId("evidence-count")).toHaveTextContent("4 of 4 hops"));
-    fireEvent.change(screen.getByTestId("import-run"), { target: { files: [new File(["{}"], "bad.json")] } });
-    expect(await screen.findByRole("alert")).toHaveTextContent("Choose a run exported by this lab");
-    expect(screen.queryByTestId("evidence-count")).toHaveTextContent("4 of 4 hops");
-    expect(runTool).toHaveBeenCalledTimes(1);
+  it("a deny the lab refuses clears nothing and says where to deny it", async () => {
+    runTool.mockResolvedValue(blocked("mcp_hitl_required", { challengeId: "c1", amount: 300 }));
+    respondConsent.mockResolvedValue({ ok: false, status: 500, body: {} });
+    mount(SC.consent);
+    run();
+    await waitFor(() => expect(screen.getByTestId("approval")).toBeTruthy());
+    startOver();
+    await waitFor(() => expect(respondConsent).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByTestId("agent-column").textContent).toMatch(/could not be denied/));
+    expect(screen.getByTestId("evidence-count")).toHaveTextContent("3 of 3 hops");
   });
 });
 

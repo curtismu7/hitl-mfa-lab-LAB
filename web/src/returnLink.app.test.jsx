@@ -52,9 +52,11 @@ describe("hand-off from Customer Agent LAB", () => {
     window.location.hash = "#gate"; render(<App />);
     const note = screen.getByRole("note", NOTE);
     expect(note.textContent).toContain("UC22");
-    expect(document.querySelector("header.shell-bar .shell-right button.return-link--header")).not.toBeNull(); // header Back in the shell bar TopMenu
+    const back = screen.getByTestId("shell-bar").querySelector("[data-testid=return-link]"); // header Back: the bar's T11 link (criterion 28)
+    expect(back).not.toBeNull();
+    expect(back).toHaveAttribute("href", "http://127.0.0.1:5603/?returned=hitl-mfa-lab&uc=UC22");
     expect(document.querySelector("main").firstElementChild).toBe(note); // shell bar first, then main with the return strip first (the modal is outside main)
-    expect(screen.getAllByRole("button", { name: /Back to Customer Agent LAB/ })).toHaveLength(2);
+    expect(screen.getAllByRole("button", { name: /Back to Customer Agent LAB/ })).toHaveLength(1); // the strip's button; the bar's Back is a link
     await waitFor(() => expect(screen.getByTestId("pg").textContent).toBe("ciba-150"));
     expect(calls).toContain("/api/scenarios?vertical=finance");
   });
@@ -72,6 +74,7 @@ describe("hand-off from Customer Agent LAB", () => {
       window.history.replaceState(null, "", q);
       window.location.hash = "#gate"; render(<App />);
       expect(screen.queryByRole("button", { name: /Back to/ })).toBeNull();
+      expect(screen.queryByTestId("return-link")).toBeNull();
       expect(screen.queryByRole("note")).toBeNull();
       await waitFor(() => expect(screen.getByTestId("pg").textContent).toBe("null"));
       cleanup();

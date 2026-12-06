@@ -172,66 +172,73 @@ const ready = async () => {
 const readyClosed = async () => { sessionStorage.setItem("hmlab-mode-seen-mock", "1"); await ready(); };
 
 describe("shell", () => {
-  it("uses the shared nav slot with the brand and AirGuard workspace", async () => {
+  // Criterion 28 (top menu standard, owner 2026-12-06): the shared ShellBar draws the whole bar. Brand and nav left, the tools in the
+  // catalogue order, no mode chip or VerifyMark by the brand, Business in the View menu, no Talk track tab (the toggle opens the dialog).
+  it("draws the one shared ShellBar: brand, the four sections, the catalogue tools, Business in the View menu", async () => {
     override.info = () => ({ ok: true, status: 200, json: async () => ({ mode: "mock", simulated: true, hosted: false, realAvailable: false }) });
     sessionStorage.setItem("hmlab-mode-seen-mock", "1");
     render(<App />);
-    expect(await screen.findByRole("combobox", { name: "Business", exact: true })).toHaveValue("airlines");
-    expect(document.querySelector(".top-menu__row > .shell-bar__nav")).not.toBeNull();
-    expect(document.querySelector(".shell-brand__name")).toHaveTextContent("HITL MFA Lab");
-    expect(document.querySelector(".shell-brand__tag")).toHaveTextContent("AirGuard Operations - Flight Irregularity Operations");
-    expect(document.querySelector(".top-menu__row > [data-testid='shelf-link']")).not.toBeNull();
-    expect(screen.getByTestId("mode-badge")).toHaveTextContent("Mock");
+    await screen.findByTestId("evidence-column");
+    const bar = screen.getByTestId("shell-bar");
+    expect(within(bar).getByTestId("shell-brand")).toHaveTextContent(/^HITL HITL MFA Lab$|^HITL MFA Lab$/);
+    expect(within(bar).getAllByRole("link").filter((a) => a.closest("nav[aria-label='Lab sections']")).map((a) => a.textContent)).toEqual(["Agent run", "Transfer gate", "Diagram", "Run file"]);
+    expect(within(bar).queryByRole("link", { name: "Talk track" })).toBeNull();
+    expect(screen.getByTestId("nav-agent")).toHaveAttribute("aria-current", "page");
+    const order = [...bar.querySelectorAll("[data-cat]")].map((el) => el.dataset.cat).filter((c, i, all) => all.indexOf(c) === i);
+    expect(order).toEqual(["T1", "T2", "T3", "T4", "T5", "T7", "T8", "T12"]);
+    expect(screen.queryByTestId("mode-badge")).toBeNull();
+    expect(bar.querySelector(".verify, .shell-brand__tag, select")).toBeNull();
+    expect(screen.getByTestId("mode-mock")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("mode-real")).toHaveAttribute("aria-disabled", "true");
+    await userEvent.click(screen.getByTestId("mode-real"));
+    expect(calls.some((c) => c.url === "/api/mode")).toBe(false);
+    await userEvent.click(screen.getByTestId("view-menu"));
+    const business = screen.getByTestId("vertical-select");
+    expect(within(business).getByRole("button", { name: "Airline" })).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(within(business).getByRole("button", { name: "Retail" }));
+    await waitFor(() => expect(calls.some((c) => c.url === "/api/scenarios?vertical=retail")).toBe(true));
     await userEvent.click(screen.getByTestId("menu-button"));
     const sheet = screen.getByTestId("menu-sheet");
-    expect(within(sheet).getByTestId("story-toggle-story")).toBeInTheDocument();
-    expect(within(sheet).getByRole("combobox", { name: "Business", exact: true })).toHaveValue("airlines");
-    expect(within(sheet).getByRole("link", { name: "Shelf", exact: true })).toBeInTheDocument();
-    expect(within(sheet).getByTestId("sheet-mode-mock")).toHaveAttribute("aria-pressed", "true");
-    expect(within(sheet).getByTestId("sheet-mode-real")).toHaveAttribute("aria-disabled", "true");
-    await userEvent.click(within(sheet).getByTestId("sheet-mode-real"));
-    expect(calls.some((c) => c.url === "/api/mode")).toBe(false);
-    await userEvent.click(within(sheet).getByRole("link", { name: "Transfer gate" }));
+    expect(within(sheet).getByTestId("sheet-nav-runfile")).toBeInTheDocument();
+    expect(within(sheet).getByTestId("sheet-story-toggle")).toBeInTheDocument();
+    expect(within(sheet).getByTestId("sheet-shelf-link")).toBeInTheDocument();
+    await userEvent.click(within(sheet).getByTestId("sheet-nav-gate"));
     expect(screen.queryByTestId("menu-sheet")).toBeNull();
     expect(window.location.hash).toBe("#gate");
-    await userEvent.click(screen.getByTestId("menu-button"));
-    const storySheet = screen.getByTestId("menu-sheet");
-    await userEvent.click(within(storySheet).getByTestId("story-toggle-story"));
-    await screen.findByTestId("story-exit");
-    expect(screen.queryByTestId("menu-sheet")).toBeNull();
-    expect(localStorage.getItem("hmlab.story.view")).toBe("story");
-    await userEvent.click(screen.getByTestId("story-exit"));
-    expect(screen.getByTestId("story-toggle-story")).toHaveAttribute("aria-pressed", "false");
   });
 
   // The shell test isolates the toggle contract; StoryRoot's real startup is
   // covered separately in StoryRoot.test.jsx and by the canonical browser walk.
   vi.mock("./StoryRoot.jsx", () => ({ default: ({ onExit }) => <div data-testid="story-bar"><button type="button" data-testid="story-exit" onClick={onExit}>Exit</button></div> }));
 
-  it("has exactly one h1, the lab name in the header, and one main landmark (ui-patterns H1)", async () => {
+  it("has exactly one h1, the lab name, and one main landmark (ui-patterns H1)", async () => {
     override.info = () => ({ ok: true, status: 200, json: async () => ({ mode: "mock", simulated: true, hosted: false, realAvailable: false }) });
     sessionStorage.setItem("hmlab-mode-seen-mock", "1");
     render(<App />);
-    await screen.findByTestId("mode-badge");
+    await screen.findByTestId("mode-seg");
     const headings = screen.getAllByRole("heading", { level: 1 });
     expect(headings).toHaveLength(1);
     expect(headings[0]).toHaveTextContent(/^HITL MFA Lab$/);
-    expect(headings[0].closest(".shell-bar")).not.toBeNull();
     expect(screen.getAllByRole("main")).toHaveLength(1);
   });
-  it("can reopen Story after Exit", async () => {
+  it("Demo | Story is the bar's control: Story starts, is remembered, Exit goes back to Demo, and it can start again", async () => {
     sessionStorage.setItem("hmlab-mode-seen-mock", "1");
+    const seen = [];
+    const listen = (e) => seen.push(e.detail.on);
+    window.addEventListener("story:view", listen);
     render(<App />);
-    await screen.findByRole("combobox", { name: "Business", exact: true });
+    await screen.findByTestId("evidence-column");
     for (let round = 0; round < 2; round += 1) {
-      await userEvent.click(screen.getByTestId("menu-button"));
-      const sheet = screen.getByTestId("menu-sheet");
-      await userEvent.click(within(sheet).getByTestId("story-toggle-story"));
+      await userEvent.click(screen.getByTestId("story-toggle-story"));
       await screen.findByTestId("story-exit");
+      expect(localStorage.getItem("hmlab.story.view")).toBe("story");
       await userEvent.click(screen.getByTestId("story-exit"));
       await waitFor(() => expect(screen.queryByTestId("story-bar")).not.toBeInTheDocument());
       expect(screen.getByTestId("story-toggle-story")).toHaveAttribute("aria-pressed", "false");
+      expect(localStorage.getItem("hmlab.story.view")).toBe("demo");
     }
+    expect(seen).toEqual([true, false, true, false]);
+    window.removeEventListener("story:view", listen);
   });
 
   it("restores and persists the one View menu's dark theme and large text", async () => {
@@ -239,7 +246,7 @@ describe("shell", () => {
     localStorage.setItem("hmlab.theme", "dark");
     localStorage.setItem("hmlab.fontSize", "L");
     const { unmount } = render(<App />);
-    await screen.findByRole("combobox", { name: "Business", exact: true });
+    await screen.findByTestId("evidence-column");
     expect(document.documentElement).toHaveAttribute("data-theme", "dark");
     expect(document.documentElement.style.getPropertyValue("--fs")).toBe("18px");
     await userEvent.click(screen.getByTestId("view-menu"));
@@ -250,7 +257,7 @@ describe("shell", () => {
     expect(localStorage.getItem("hmlab.fontSize")).toBe("M");
     unmount();
     render(<App />);
-    expect(await screen.findByRole("combobox", { name: "Business", exact: true })).toHaveValue("airlines");
+    await screen.findByTestId("evidence-column");
     expect(document.documentElement).toHaveAttribute("data-theme", "light");
     expect(document.documentElement.style.getPropertyValue("--fs")).toBe("16px");
   });
@@ -258,7 +265,7 @@ describe("shell", () => {
   it("shows the Shelf button in the header, linking to the shelf URL from /api/shelf", async () => {
     sessionStorage.setItem("hmlab-mode-seen-mock", "1");
     render(<App />);
-    await screen.findByRole("combobox", { name: "Business", exact: true });
+    await screen.findByTestId("evidence-column");
     const link = await screen.findByRole("link", { name: "Shelf" });
     expect(link).toHaveAttribute("href", "https://shelf.example:8443");
   });
@@ -887,20 +894,24 @@ describe("talk track and presenter mode", () => {
     expect(readme).toMatch(/receipt-specific REPLAY and BOUND mechanics remain simulated/i);
     expect(readme).not.toMatch(/makes ONE scenario real|Every other scenario stays simulated/);
   });
-  it("lists the talk track; presenter mode keeps the mode modal and shows the say-text; Esc leaves", async () => {
+  // Q4 of the top menu standard: the Talk track is the bar's toggle and the shared TalkTrackDialog, not a tab. Nothing is lost: the
+  // presenter lessons and every scenario's note are in the dialog, in that order.
+  it("the Talk track toggle opens the dialog with the lessons and every scenario note; presenter mode keeps the mode modal; Esc leaves", async () => {
     await ready();
-    await userEvent.click(screen.getByRole("link", { name: "Talk track" }));
-    expect(screen.getByTestId("talk-track")).toHaveTextContent("Everything is simulated.");
-    expect(screen.getByRole("heading", { name: "The scenarios" })).toBeInTheDocument();
-    expect(within(screen.getByTestId("talk-scenarios")).getAllByRole("listitem")).toHaveLength(STORY.scenarios.length);
+    expect(screen.queryByRole("link", { name: "Talk track" })).toBeNull();
+    await userEvent.click(screen.getByTestId("talk-track-toggle"));
+    const dialog = await screen.findByTestId("talk-track-dialog");
+    expect(screen.getByTestId("talk-track-toggle")).toHaveAttribute("aria-pressed", "true");
+    const items = within(screen.getByTestId("talk-track")).getAllByRole("listitem");
+    expect(items).toHaveLength(STORY.talkTrack.length + STORY.scenarios.length);
+    expect(dialog).toHaveTextContent("Everything is simulated.");
     for (const sc of STORY.scenarios) {
-      const card = screen.getByTestId(`talk-scenario-${sc.id}`);
-      expect(within(card).getByRole("heading")).toHaveTextContent(sc.title);
-      expect(card).toHaveTextContent(sc.lesson);
-      expect(within(card).getByRole("heading").textContent.endsWith(".")).toBe(false); // the Markdown generator adds this separator
+      const item = items.find((li) => within(li).getByRole("heading").textContent === sc.title);
+      expect(item, sc.id).toBeTruthy();
+      expect(item).toHaveTextContent(sc.lesson);
     }
-    expect(screen.getByRole("link", { name: "Talk track" })).toHaveAttribute("aria-current", "page"); // shell-nav pill marks the current section
-    await userEvent.click(screen.getByRole("link", { name: "Transfer gate" }));
+    await userEvent.click(screen.getByTestId("talk-track-toggle"));
+    await waitFor(() => expect(screen.queryByTestId("talk-track-dialog")).toBeNull());
     await userEvent.click(screen.getByTestId("presenter")); // the toolbar button: the open modal swallows the P key
     expect(await screen.findByTestId("presenter-say")).toHaveTextContent("One policy decides by band.");
     expect(screen.getByTestId("mode-modal")).toHaveTextContent(/SIMULATED/);
@@ -908,6 +919,33 @@ describe("talk track and presenter mode", () => {
     await userEvent.click(screen.getByTestId("mode-modal-ok")); // keys reach the page again once Got it is spent
     await userEvent.keyboard("{Escape}");
     expect(document.querySelector(".app--presenter")).toBeNull();
+  });
+  it("an old #talk link opens the Talk track dialog on the Agent run tab", async () => {
+    sessionStorage.setItem("hmlab-mode-seen-mock", "1");
+    window.location.hash = "#talk";
+    render(<App />);
+    expect(await screen.findByTestId("talk-track-dialog")).toBeInTheDocument();
+    expect(screen.getByTestId("nav-agent")).toHaveAttribute("aria-current", "page");
+  });
+  it("teaching stays off the agent view: no page intro or presenter aside there; the intro stays on the other tabs", async () => {
+    sessionStorage.setItem("hmlab-mode-seen-mock", "1");
+    render(<App />);
+    await screen.findByTestId("evidence-column");
+    expect(screen.queryByText("intro text")).toBeNull();
+    await userEvent.click(screen.getByTestId("presenter"));
+    expect(screen.queryByTestId("presenter-say")).toBeNull();
+    await userEvent.click(screen.getByTestId("nav-gate"));
+    expect(await screen.findByText("intro text")).toBeInTheDocument();
+    expect(screen.getByTestId("presenter-say")).toBeInTheDocument();
+  });
+  it("the Run file tab sits beside Transfer gate and Diagram and holds the last Agent run", async () => {
+    sessionStorage.setItem("hmlab-mode-seen-mock", "1");
+    render(<App />);
+    await screen.findByTestId("evidence-column");
+    await userEvent.click(screen.getByTestId("nav-runfile"));
+    expect(window.location.hash).toBe("#runfile");
+    expect(await screen.findByTestId("run-file-source")).toHaveTextContent(/No run yet/);
+    expect(screen.getByTestId("import-run")).toBeInTheDocument();
   });
   it("the hosted build says HOSTED SIMULATION in the Mock modal", async () => {
     STORY.hosted = true;
@@ -962,7 +1000,7 @@ describe("the mode modal on every tab, presenter mode and hosted mode (the old b
   it("is visible (not hidden, not display:none) over every tab, and no banner is left", async () => {
     await ready();
     expect(screen.getByTestId("mode-modal")).toBeVisible();
-    for (const name of ["Diagram", "Talk track"]) {
+    for (const name of ["Diagram", "Run file"]) {
       await userEvent.click(screen.getByRole("link", { name }));
       expect(screen.getByTestId("mode-modal")).toBeVisible();
       expect(screen.queryByTestId("banner")).toBeNull();
