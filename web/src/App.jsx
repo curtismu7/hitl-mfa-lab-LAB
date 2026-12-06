@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, lazy, Suspense } from "react";
+import { cookieLabMismatch, fixCookie } from "./labCookie";
 import PolicyGate from "./components/PolicyGate";
 import DiagramTab from "./components/DiagramTab";
 import TalkTrack from "./components/TalkTrack";
@@ -53,6 +54,7 @@ const hashParts = () => {
 export default function App() {
   // Opened from Customer Agent LAB: preselect the matching scenario and vertical (handoffMap.js), once, on load.
   const [handoff] = useState(() => readReturnContext(window.location.search));
+  const [cookieFixed, setCookieFixed] = useState(() => { const m = cookieLabMismatch(); if (m) fixCookie(); return Boolean(m); });
   const [vertical, setVertical] = useState(() => verticalFor(handoff) || "airlines");
   const [story, setStory] = useState(null);
   const [shelf, setShelf] = useState(null);
@@ -70,6 +72,8 @@ export default function App() {
   const [resetMsg, setResetMsg] = useState("");
 
   useEffect(() => { getJson("/api/info").then(setInfo, () => setInfo(null)); }, []);
+  // The proxy cookie was pointing at another lab: fixed above, reload once so every request carries it.
+  useEffect(() => { if (cookieFixed) window.location.reload(); }, [cookieFixed]);
   useEffect(() => { getJson("/api/shelf").then(setShelf, () => setShelf(null)); }, []);
   useEffect(() => { document.documentElement.dataset.theme = theme; saveShellPref("theme", theme); }, [theme]);
   useEffect(() => { applyFontSize(fontSize); saveShellPref("fontSize", fontSize); }, [fontSize]);
