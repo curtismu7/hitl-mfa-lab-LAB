@@ -41,7 +41,7 @@ describe("hand-off from Customer Agent LAB", () => {
     expect(SCENARIOS.find((x) => x.id === UC_SCENARIO.UC8).title).toMatch(/consent/);
     expect(SCENARIOS.find((x) => x.id === UC_SCENARIO.UC22).title).toMatch(/CIBA/);
     for (const v of ["banking", "healthcare", "retail"]) expect(Object.keys(VERTICALS)).toContain(verticalFor({ vertical: v }));
-    expect(VERTICALS.airlines.castBrand).toBe("AirGuard Airline");
+    expect(VERTICALS.airlines.castBrand).toBe("PingAir Airlines");
     expect(scenarioFor({ uc: "UC27" })).toBeNull();
     expect(scenarioFor({ uc: "toString" })).toBeNull();
     expect(verticalFor({ vertical: "constructor" })).toBeNull();

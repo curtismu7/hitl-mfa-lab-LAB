@@ -1,6 +1,7 @@
 // Agent run tab adoption (guide §11): default tab, old tabs and hashes, reply derived from the run, plus the fixes of 2026-11-30:
 // the verdict comes from the HTTP status, Approve really clears each beat, a retry joins the same run, the box shows at the held hop,
 // the header counts "n of N hops", the tab is honestly the mock engine, and REPLAY / BOUND remain available with their own calls.
+import { AIRLINE, findRetiredNames } from "./brand/airlineBrand.js";
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, act, within } from "@testing-library/react";
 import AgentRunTab, { replyOf, promptOf, caseFor } from "./AgentRunTab.jsx";
@@ -94,7 +95,8 @@ describe("AgentRunTab", () => {
     mount(SC.consent, SC.deny, SC.bound, SC.allow);
     expect(screen.getByRole("option", { name: promptOf(SC.allow) })).toBeTruthy();
     expect(screen.getByRole("option", { name: promptOf(SC.bound) })).toBeTruthy();
-    expect(within(screen.getByTestId("agent-column")).getByText("AirGuard Airline", { exact: false })).toBeTruthy();
+    expect(within(screen.getByTestId("agent-column")).getByText(AIRLINE.name, { exact: false })).toBeTruthy();
+    expect(findRetiredNames(document.body.textContent)).toEqual([]); // PingAir brand: no retired airline name on the page
   });
 
   it("the BOUND case runs its own $600 step-up instead of silently substituting another scenario", async () => {
