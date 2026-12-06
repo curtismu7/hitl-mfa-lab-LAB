@@ -180,12 +180,12 @@ describe("shell", () => {
     render(<App />);
     await screen.findByTestId("evidence-column");
     const bar = screen.getByTestId("shell-bar");
-    expect(within(bar).getByTestId("shell-brand")).toHaveTextContent(/^HITL HITL MFA Lab$|^HITL MFA Lab$/);
+    expect(within(bar).getByTestId("shell-brand")).toHaveTextContent(/^HITL\s*HITL MFA Lab$/);
     expect(within(bar).getAllByRole("link").filter((a) => a.closest("nav[aria-label='Lab sections']")).map((a) => a.textContent)).toEqual(["Agent run", "Transfer gate", "Diagram", "Run file"]);
     expect(within(bar).queryByRole("link", { name: "Talk track" })).toBeNull();
     expect(screen.getByTestId("nav-agent")).toHaveAttribute("aria-current", "page");
     const order = [...bar.querySelectorAll("[data-cat]")].map((el) => el.dataset.cat).filter((c, i, all) => all.indexOf(c) === i);
-    expect(order).toEqual(["T1", "T2", "T3", "T4", "T5", "T7", "T8", "T12"]);
+    expect(order).toEqual(["T1", "T2", "T3", "T4", "T5", "T7", "T8", "T12", "T13"]); // T13 is the Menu button
     expect(screen.queryByTestId("mode-badge")).toBeNull();
     expect(bar.querySelector(".verify, .shell-brand__tag, select")).toBeNull();
     expect(screen.getByTestId("mode-mock")).toHaveAttribute("aria-pressed", "true");
@@ -935,8 +935,9 @@ describe("talk track and presenter mode", () => {
     await userEvent.click(screen.getByTestId("presenter"));
     expect(screen.queryByTestId("presenter-say")).toBeNull();
     await userEvent.click(screen.getByTestId("nav-gate"));
+    expect(await screen.findByTestId("presenter-say")).toBeInTheDocument();
+    await userEvent.click(screen.getByTestId("presenter"));
     expect(await screen.findByText("intro text")).toBeInTheDocument();
-    expect(screen.getByTestId("presenter-say")).toBeInTheDocument();
   });
   it("the Run file tab sits beside Transfer gate and Diagram and holds the last Agent run", async () => {
     sessionStorage.setItem("hmlab-mode-seen-mock", "1");

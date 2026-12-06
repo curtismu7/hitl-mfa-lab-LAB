@@ -2,79 +2,9 @@
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--th-bg-page); color: var(--th-text); font-family: var(--font-sans); font-size: var(--font-size-base); }
 code { font-family: var(--font-mono); font-size: var(--font-size-2xs); }
-/* No side padding or width cap here: the body already has the 16px gutter, so the shell bar (-16px) runs edge to edge and .page centres the content. */
+/* No side padding or width cap here: the body already has the 16px gutter and .page centres the content. The shared ShellBar draws the bar. */
 .app { padding: 0 0 32px; }
-/* Core Dark in both themes, with the shared 3px brand gradient and menu/popover
-   anchor. Geometry is app-owned; brand sizing stays in the pinned shared sheet. */
-.shell-bar { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 350; display: flex; flex-wrap: nowrap; align-items: center; gap: 8px 20px; margin: 0 -16px; padding: 7px 20px;
-  background: var(--box-dark); color: var(--on-box); border-bottom: 3px solid transparent; border-image: var(--accent-gradient) 1; }
-.shell-brand  { flex: 0 1 auto; font-weight: 700; letter-spacing: 0; }
-.shell-brand__text { max-width: 22rem; }
-.shell-brand__tag { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.shell-logo { display: inline-grid; place-items: center; min-width: 30px; height: 30px; padding: 0 4px; border-radius: var(--radius-sm); background: var(--accent-gradient); color: var(--on-accent); font: 800 var(--font-size-xs) var(--font-mono); }
-.shell-bar > .shell-brand { flex: 0 1 auto; min-width: 0; }
-.shell-brand__text { max-width: 18rem; }
-.shell-bar > .top-menu { flex: 1 1 0; margin-left: auto; min-width: 0; padding-left: 0; }
-.shell-bar .top-menu__row { flex: 1 1 auto; flex-wrap: nowrap; min-width: 0; }
-.shell-bar .shell-nav { order: -1; display: flex; flex: 0 1 auto; align-items: center; gap: 8px; min-width: 0; }
-.shell-bar .shell-nav > * { flex: 0 0 auto; }
-.shell-bar .shell-nav .shell-nav__list { display: flex; align-items: center; flex-wrap: nowrap; gap: 4px; }
-.shell-bar .shell-nav a { display: inline-flex; align-items: center; padding: 5px 12px; border: 1px solid transparent; border-radius: var(--r-md); color: var(--on-box); text-decoration: none; font-size: var(--font-size-sm); font-weight: var(--w-semi); white-space: nowrap; }
-.shell-bar .shell-nav a:hover { background: color-mix(in srgb, var(--on-box) 10%, transparent); }
-.shell-bar .shell-nav a[aria-current="page"] { background: color-mix(in srgb, var(--on-box) 16%, transparent); box-shadow: inset 0 -3px 0 var(--on-box-line); font-weight: var(--w-bold); }
-.shell-bar .story-toggle { display: inline-flex; white-space: nowrap; }
-.shell-bar .story-toggle button { background: transparent; color: var(--on-box); border-color: var(--border); }
-.shell-bar .sheet > .shell-nav { display: grid; gap: 12px; }
-.shell-bar .sheet .shell-nav a { color: var(--text); }
-.shell-bar .sheet .story-toggle { justify-self: start; }
-.shell-bar .sheet .story-toggle button { background: var(--surface); color: var(--text); }
-.shell-bar .sheet .story-toggle button[aria-pressed="true"] { background: var(--surface-2); color: var(--text); }
-.shell-bar .sheet .shell-business { display: inline-flex; justify-self: start; margin: 0; color: var(--text); }
-.shell-bar .sheet .shell-sheet-mode .seg { justify-self: start; }
-.shell-bar .sheet .verify { display: flex; }
-@container shell (max-width: 1799px) {
-  .shell-bar > .top-menu > .top-menu__row > .shell-bar__nav > .shell-business,
-  .shell-bar > .top-menu > .top-menu__row > .shell-bar__nav > .shell-verify { display: none; }
-}
-@container shell (max-width: 1599px) {
-  .shell-bar > .top-menu > .top-menu__row > [data-testid="talk-track-toggle"],
-  .shell-bar > .top-menu > .top-menu__row > [data-testid="version"] { display: none; }
-}
-@container shell (min-width: 900px) and (max-width: 1399px) {
-  .shell-bar .shell-brand__tag { display: none; }
-  .shell-bar > .top-menu > .top-menu__row > :not(.shell-bar__nav):not(.shell__menu):not(.seg) { display: none; }
-  .shell-bar > .top-menu > .top-menu__row > .shell__menu { display: inline-flex; }
-  .shell-bar .shell-nav a { padding-inline: 8px; }
-  .shell-bar, .shell-bar .top-menu__row { gap: 6px; }
-}
-@container shell (min-width: 1400px) and (max-width: 1599px) {
-  .shell-bar > .top-menu > .top-menu__row > [data-testid="presenter"] { display: none; }
-  .shell-bar .shell-brand__tag { display: none; }
-}
-@container shell (min-width: 600px) and (max-width: 899px) {
-  .shell-bar .shell-brand__tag { display: none; }
-  .shell-bar > .top-menu > .top-menu__row > .shell-bar__nav { display: none; }
-  .shell-bar > .top-menu > .top-menu__row > :not(.shell__menu):not(.seg):not(.shell-bar__nav) { display: none; }
-  .shell-bar > .top-menu > .top-menu__row > .shell__menu { display: inline-flex; }
-}
-.shell-bar > .top-menu > .top-menu__row > .shell-bar__nav > .shell-sheet-mode { display: none; }
-@container shell (max-width: 599px) {
-  .shell-bar { gap: 10px; padding: 7px 16px; }
-  .shell-bar > .top-menu > .top-menu__row > .seg,
-  .shell-bar > .top-menu > .top-menu__row > .shell-bar__nav { display: none; }
-  .sheet { max-height: calc(100dvh - var(--head-h)); overflow-y: auto; }
-  .shell-bar .sheet .shell-nav { display: grid; gap: 8px; }
-  .shell-bar .sheet .shell-nav .shell-nav__list { display: grid; gap: 2px; }
-  .shell-bar .sheet .shell-nav a { display: flex; min-height: 44px; padding: 11px 12px; color: var(--text); border-radius: var(--r-sm); white-space: normal; }
-  .shell-bar .sheet .shell-nav a[aria-current="page"] { background: var(--surface-2); box-shadow: inset 0 -3px 0 var(--accent-line); }
-  .shell-bar .sheet .shell-business { display: grid; align-items: start; height: auto; margin: 0; color: var(--text); }
-  .shell-bar .sheet .shell-business select { min-height: 44px; }
-  .shell-bar .sheet .pop__row > .seg { justify-self: start; }
-  .shell-bar .sheet .shell-sheet-mode { display: grid; gap: 6px; }
-  .shell-bar .sheet .story-toggle button { min-height: 44px; }
-  .shell-bar .sheet .shell-return { min-height: 44px; }
-}
-@media (max-width: 599px) { :root { --head-h: 64px; } .shell-brand__text { max-width: min(13rem, calc(100vw - 13rem)); } }
+@media (max-width: 599px) { :root { --head-h: 64px; } }
 /* Page frame (section 3): one centred 1100px column; the intro and the return strip follow the header. */
 .page { max-width: 2200px; margin: 0 auto; padding: 4px 0 32px; }
 .page-head { margin: 12px 0; }
@@ -132,16 +62,12 @@ label.inline { display: inline-flex; margin-top: 0; font-weight: 400; }
 .kv { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 10px 0 0; font-size: var(--font-size-sm); }
 .kv dt { font-weight: 600; color: var(--th-text-muted); } .kv dd { margin: 0; overflow-wrap: anywhere; } .kv ul { margin: 4px 0 0; padding-left: 18px; }
 @media (max-width: 480px) { .kv { grid-template-columns: 1fr; gap: 0; } .kv dd { margin-bottom: 8px; } }
-/* Agent evidence is app-owned composition around unchanged canonical views. Flow keeps
-   only its compact rail here: selecting any hop opens the shared floating detail dialog. */
-.run-evidence .flow-view { grid-template-columns: minmax(0, 1fr); }
-.run-evidence .flow-detail { display: none; }
-.run-evidence .flow-rail .rl { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
-.run-evidence .evcol__head > [data-testid="evidence-count"] { flex: 1 1 240px; }
-.run-evidence .evcol__act[aria-disabled="true"] { opacity: 0.6; }
-.run-evidence > * { min-width: 0; }
-.run-evidence-tabs { width: 100%; max-width: 100%; min-width: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; }
-.run-evidence-tabs button { flex: 0 0 auto; }
+/* Run file tab (owner answer 2026-12-06): the run-file tools that left the evidence column. */
+.run-file { display: grid; gap: 12px; min-width: 0; }
+.run-file__head h2 { margin: 0 0 4px; }
+.run-file__actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+.run-file__actions [aria-disabled="true"] { opacity: 0.6; }
+.agent-run-note { margin: 8px 0 0; }
 .run-import { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; margin: 0; white-space: nowrap; }
 .run-import input { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
 .run-import:focus-within { outline: 2px solid var(--focus); outline-offset: 3px; border-radius: var(--r-sm); }
@@ -156,12 +82,6 @@ label.inline { display: inline-flex; margin-top: 0; font-weight: 400; }
 .request-shape > .link { padding: 8px 0; }
 .request-shape label { display: flex; align-items: center; gap: 8px; }
 .run-decisions h2 { font-size: var(--fs-md); }
-@media (max-width: 599px) {
-  .run-evidence .evcol__head { align-items: stretch; }
-  .run-evidence .evcol__head > [data-testid="evidence-count"] { flex-basis: calc(100% - 90px); }
-  .run-evidence .flow-view__controls { justify-content: flex-start; }
-  .run-evidence .flow-rail .rl { grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); }
-}
 /* The legacy segmented style belongs to the old gate, never the neutral shared evidence tabs. */
 .field-error { color: var(--th-deny-text); background: var(--th-deny-bg); border: 1px solid var(--th-deny); border-radius: var(--radius-md); padding: 6px 10px; font-size: var(--font-size-sm); }
 details { margin: 6px 0; } summary { cursor: pointer; font-size: var(--font-size-sm); font-weight: 600; }
@@ -182,8 +102,6 @@ details { margin: 6px 0; } summary { cursor: pointer; font-size: var(--font-size
 .shelf-link { display: inline-flex; align-items: center; min-height: 40px; padding: 8px 12px; border: 1px solid var(--th-border-strong); border-radius: var(--radius-lg); background: var(--th-bg-card); color: var(--th-text); font: inherit; font-weight: 600; text-decoration: none; }
 .shelf-link:hover { border-color: var(--th-accent); }
 .shelf-link:focus-visible { outline: 3px solid var(--th-accent); outline-offset: 2px; }
-/* On the Core Dark shell bar the red ring is under 3:1; use the bar's own text colour there (after .shelf-link, same specificity). */
-.shell-bar :focus-visible { outline-color: var(--on-box); }
 /* The vendored ReturnLink uses the shared token names; map them to this app's tokens, for the return link only. */
 .return-link { --border: var(--th-border-strong); --surface: var(--th-bg-card); --text: var(--th-text); --focus: var(--th-status-info); }
 /* The vendored FloatingDialog (src/floating-dialog) uses the shared token names; map them to this app's tokens, for the dialog only. */

@@ -40,7 +40,7 @@ const resolved4 = [hop(1, "tool-call"), hop(2, "policy-check"), hop(3, "tool-hel
 const blocked = (error, extra = {}, status = 428) => ({ ok: false, status, body: { decision: "STEP_UP", error, amount: 150, reason: "r", demoHops: held3, ...extra } });
 const permitted = { ok: true, status: 200, body: { decision: "PERMIT", amount: 150, receipt: "rcpt_1", demoHops: resolved4 } };
 
-beforeEach(() => { window.location.hash = ""; hookCalls.length = 0; force.live = null; });
+beforeEach(() => { window.location.hash = ""; hookCalls.length = 0; force.live = null; localStorage.clear(); });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 // The tab is a chat: run() types the current use case's prompt and presses Send; pick(title) chooses which use case run() asks for.
@@ -635,10 +635,12 @@ describe("the agent is a chat (CHAT-1..7)", () => {
 
 // Owner 2026-12-02: "add the step list inside the agent reply". Each reply lists the steps its own call took (shared TurnSteps).
 describe("the agent's steps inside its reply (STEPS-1..3)", () => {
+  // Beside the evidence column "Show each step" starts off (criterion 25; agent-run README re-vendor notes): these tests turn it on.
+  const mountShown = (...cases) => { const view = mount(...cases); fireEvent.click(screen.getByTestId("steps-switch")); return view; };
   const stepsIn = (turn) => within(turn).queryByTestId("turn-steps") ? within(within(turn).getByTestId("turn-steps")).getAllByRole("listitem").length : 0;
   it("STEPS-1 a held run lists the steps up to the hold inside the agent's reply", async () => {
     runTool.mockResolvedValue(blocked("mcp_hitl_required", { challengeId: "c1", amount: 300 }));
-    mount(SC.consent);
+    mountShown(SC.consent);
     run();
     await waitFor(() => expect(screen.getByTestId("approval")).toBeTruthy());
     const [first] = screen.getAllByTestId("turn");
@@ -648,7 +650,7 @@ describe("the agent's steps inside its reply (STEPS-1..3)", () => {
   it("STEPS-2 after Approve, the approver's turn lists only the steps after the hold; the first keeps its three", async () => {
     runTool.mockResolvedValueOnce(blocked("mcp_hitl_required", { challengeId: "c1", amount: 300 })).mockResolvedValueOnce({ ...permitted, body: { ...permitted.body, amount: 300 } });
     respondConsent.mockResolvedValue({ ok: true, status: 200, body: {} });
-    mount(SC.consent);
+    mountShown(SC.consent);
     run();
     await waitFor(() => expect(screen.getByTestId("approval")).toBeTruthy());
     approve();
@@ -660,7 +662,7 @@ describe("the agent's steps inside its reply (STEPS-1..3)", () => {
   it("STEPS-3 a new run keeps the earlier reply's steps; a reply with no run lists none", async () => {
     runTool.mockResolvedValueOnce({ ok: true, status: 200, body: { decision: "PERMIT", amount: 120, demoHops: [hop(1, "tool-call"), hop(2, "verdict")] } })
       .mockResolvedValueOnce({ ok: true, status: 200, body: { decision: "PERMIT", amount: 75, demoHops: [hop(1, "tool-call"), hop(2, "policy-check"), hop(3, "verdict")] } });
-    mount(SC.allow);
+    mountShown(SC.allow);
     run();
     await waitFor(() => expect(stepsIn(screen.getAllByTestId("turn")[0])).toBe(2));
     say("refund $75");
@@ -678,7 +680,7 @@ describe("the agent's steps inside its reply (STEPS-1..3)", () => {
     startPush.mockResolvedValue({ ok: true, status: 200, body: { challenge: { id: "p1" } } });
     respondPush.mockResolvedValue({ ok: true, status: 200, body: {} });
     pollPush.mockResolvedValue({ ok: true, status: 200, body: {} });
-    mount(SC.push);
+    mountShown(SC.push);
     run();
     await waitFor(() => expect(screen.getByTestId("approval")).toBeTruthy());
     expect(stepsIn(screen.getAllByTestId("turn")[0])).toBe(3);
@@ -692,7 +694,7 @@ describe("the agent's steps inside its reply (STEPS-1..3)", () => {
       .mockResolvedValueOnce({ ok: true, status: 200, body: { decision: "PERMIT", amount: 75, demoHops: [hop(1, "tool-call"), hop(2, "verdict")] } });
     bcAuthorize.mockResolvedValue({ ok: true, status: 200, body: { auth_req_id: "a1" } });
     respondCiba.mockResolvedValue({ ok: true, status: 200, body: {} });
-    mount(SC.ciba);
+    mountShown(SC.ciba);
     run();
     await waitFor(() => expect(screen.getByTestId("approval")).toBeTruthy());
     fireEvent.click(screen.getByTestId("approval-decline"));
