@@ -68,7 +68,8 @@ label.inline { display: inline-flex; margin-top: 0; font-weight: 400; }
 .run-file__actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
 .run-file__actions [aria-disabled="true"] { opacity: 0.6; }
 .agent-run-note { margin: 8px 0 0; }
-.run-import { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; margin: 0; white-space: nowrap; }
+/* Import run looks like the buttons beside it (it is a label over a hidden file input): the shared button's fill, border, radius and padding. */
+.run-import { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; margin: 0; white-space: nowrap; background: var(--control-bg, var(--surface)); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; cursor: pointer; }
 .run-import input { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
 .run-import:focus-within { outline: 2px solid var(--focus); outline-offset: 3px; border-radius: var(--r-sm); }
 .raw-event { display: grid; gap: 12px; min-width: 0; }
