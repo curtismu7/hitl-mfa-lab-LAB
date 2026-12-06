@@ -948,6 +948,31 @@ describe("talk track and presenter mode", () => {
     expect(await screen.findByTestId("run-file-source")).toHaveTextContent(/No run yet/);
     expect(screen.getByTestId("import-run")).toBeInTheDocument();
   });
+  // Review P2-1: the Run file tab is one click away, so leaving the Agent run tab must not wipe the conversation or the evidence.
+  it("going to Run file and back keeps the Agent run conversation", async () => {
+    sessionStorage.setItem("hmlab-mode-seen-mock", "1");
+    render(<App />);
+    await screen.findByTestId("evidence-column");
+    await userEvent.type(screen.getByTestId("composer-input"), "refund $300");
+    await userEvent.click(screen.getByTestId("composer-send"));
+    await waitFor(() => expect(screen.getByTestId("agent-column").textContent).toMatch(/Yourefund \$300/)); // this file's mock /api/transfer sends no demoHops: the chat is the proof
+    const said = screen.getByTestId("agent-column").textContent;
+    await userEvent.click(screen.getByTestId("nav-runfile"));
+    expect(await screen.findByTestId("run-file")).toBeInTheDocument();
+    await userEvent.click(screen.getByTestId("nav-agent"));
+    expect(screen.getByTestId("agent-column")).toBeVisible();
+    expect(screen.getByTestId("agent-column").textContent).toMatch(/Yourefund \$300/);
+    expect(screen.getByTestId("agent-column").textContent).toBe(said);
+  });
+  // Review P2-3: Story remembered from an earlier visit reaches the agent column once the page has loaded (steps forced on).
+  it("Story on at load reaches the agent column: Show each step is forced on", async () => {
+    sessionStorage.setItem("hmlab-mode-seen-mock", "1");
+    localStorage.setItem("hmlab.story.view", "story");
+    render(<App />);
+    await screen.findByTestId("evidence-column");
+    await waitFor(() => expect(screen.getByTestId("steps-switch")).toBeChecked());
+    expect(screen.getByTestId("steps-switch")).toHaveAttribute("aria-disabled", "true");
+  });
   it("the hosted build says HOSTED SIMULATION in the Mock modal", async () => {
     STORY.hosted = true;
     try { render(<App />); await waitFor(() => expect(screen.getByTestId("mode-modal")).toHaveTextContent(/HOSTED SIMULATION: a mock transfer gate/)); expect(screen.getByTestId("mode-mock")).toHaveAttribute("aria-pressed", "true"); }

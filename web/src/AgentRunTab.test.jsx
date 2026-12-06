@@ -506,6 +506,39 @@ describe("Start over (criterion 25)", () => {
     await waitFor(() => expect(screen.getByTestId("agent-column").textContent).toMatch(/could not be denied/));
     expect(screen.getByTestId("evidence-count")).toHaveTextContent("3 of 3 hops");
   });
+
+  // Review P2-2: while an Approve is on its way, Start over must not send a second, opposite answer (the kit's BUSY contract).
+  it("while an answer is on its way, Start over sends no deny and says to wait", async () => {
+    const deferred = () => { let resolve; const promise = new Promise((r) => { resolve = r; }); return { promise, resolve }; };
+    runTool.mockResolvedValueOnce(blocked("mcp_hitl_required", { challengeId: "c1", amount: 300 }));
+    const answer = deferred();
+    respondConsent.mockReturnValue(answer.promise);
+    mount(SC.consent);
+    run();
+    await waitFor(() => expect(screen.getByTestId("approval")).toBeTruthy());
+    approve();
+    startOver();
+    await waitFor(() => expect(screen.getByTestId("agent-column").textContent).toMatch(/still on its way/));
+    expect(respondConsent).toHaveBeenCalledTimes(1);
+    expect(respondConsent).not.toHaveBeenCalledWith(expect.objectContaining({ decision: "denied" }));
+    runTool.mockResolvedValueOnce(permitted);
+    await act(async () => { answer.resolve({ ok: true, status: 200, body: {} }); await answer.promise; });
+  });
+});
+
+// Review P2-4 (owner decision 2026-12-05): the agent column names the chosen business pack's own brand, agent and customer.
+describe("the agent column follows the business pack", () => {
+  it("airline (default): PingAir; retail: Northwind, its orders agent and its customer, no airline word", () => {
+    const { unmount } = render(<AgentRunTab story={storyOf(SC.allow)} mode="mock" resetSignal={0} />);
+    expect(screen.getByTestId("agent-column").textContent).toMatch(new RegExp(`${AIRLINE.name} flight-recovery agent`));
+    unmount();
+    const cast = { castBrand: "Northwind Retail", castAgentId: "orders-agent", castClientId: "orders-agent", castHost: "northwind", castWho: "customer", castDesk: "" };
+    render(<AgentRunTab story={{ ...storyOf(SC.allow), cast }} mode="mock" resetSignal={0} />);
+    const col = screen.getByTestId("agent-column").textContent;
+    expect(col).toMatch(/Northwind Retail orders agent/);
+    expect(col).toMatch(/Ask me to refund a customer/);
+    expect(col).not.toMatch(/PingAir|passenger|Flight/);
+  });
 });
 
 describe("the tab is the mock engine and says so (SEQ-7)", () => {
