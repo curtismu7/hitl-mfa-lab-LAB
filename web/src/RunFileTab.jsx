@@ -75,7 +75,7 @@ export default function RunFileTab({ record, onLeave }) {
       <p className="muted" data-testid="run-file-source">{imported ? `Imported · read-only · ${title}` : record ? `Last Agent run: ${title} · ${hops.length} hops · MOCK engine` : "No run yet. Run a prompt on the Agent run tab, or import a run file this lab exported."}</p>
       <div className="run-file__actions">
         <label className="run-import">Import run<input type="file" data-testid="import-run" accept=".json,application/json" onChange={importFile} /></label>
-        <button type="button" data-testid="download-json" aria-disabled={!hops.length || undefined} onClick={() => download("json")}>Download JSON</button>
+        <button type="button" className="primary" data-testid="download-json" aria-disabled={!hops.length || undefined} onClick={() => download("json")}>Download JSON</button>
         <button type="button" data-testid="download-markdown" aria-disabled={!hops.length || undefined} onClick={() => download("markdown")}>Download Markdown</button>
         <button type="button" data-testid="decisions-toggle" aria-expanded={decisions} aria-controls="run-decisions" aria-disabled={!hops.length || undefined} onClick={() => hops.length && setDecisions((value) => !value)}>Decisions</button>
         {imported && <button type="button" data-testid="leave-import" onClick={leave}>Back to live runner</button>}
