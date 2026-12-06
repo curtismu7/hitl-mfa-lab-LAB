@@ -7,6 +7,15 @@ export const catalog = JSON.parse(readFileSync(new URL('./vendor/hop-catalog.jso
 
 // Lab actor ids -> lane ids shared/evidence/lanes.js knows.
 const ACTOR = { agent: 'agent', policy: 'authorize', human: 'hitl', approver: 'hitl', pingid: 'idp', idp: 'idp', transfer: 'mcp' };
+// The lab's own actor for each lane, so catalog text with {from}/{to} names them (shared/hop-detail README, Rules). The idp lane is the
+// approval channel here (PingID push, device MFA, CIBA), a product name, so it takes no article.
+export const NAMES = Object.freeze({
+  agent: 'refunds agent',
+  authorize: 'transfer gate',
+  hitl: 'approver',
+  idp: { label: 'PingID', article: '' },
+  mcp: 'refund tool',
+});
 
 // The hop where the run waits for a person: every beat the Agent run tab pauses on (consent, device MFA, the PingID push, the CIBA phone, the Privilege hold).
 // Its verdict is "held" so the reveal stops there; once the human beat has answered (run.resolved) the same hop reads "ok" and the reveal carries on.
@@ -76,6 +85,6 @@ export function hopsOf(run, { mode = 'mock' } = {}) {
     },
     catalog,
     {},
-    { tokens: mode === 'mock' ? 'raw' : 'redact' },
+    { tokens: mode === 'mock' ? 'raw' : 'redact', names: NAMES },
   ), title: titleFor(h.label) }));
 }
