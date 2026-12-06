@@ -92,8 +92,9 @@ export default function App() {
     window.addEventListener("story:view", on);
     return () => window.removeEventListener("story:view", on);
   }, [closeSheet]);
-  // Story on at load (remembered, or ?story=1): say so once, as choosing it does, so the agent column opens for the bubbles.
-  useEffect(() => { if (storyOn) window.dispatchEvent(new CustomEvent("story:view", { detail: { on: true } })); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // Story on at load (remembered, or ?story=1): say so once the page (and so the agent column, which listens) has loaded, as choosing it does.
+  const loaded = Boolean(story) && info !== undefined;
+  useEffect(() => { if (loaded && storyOn) window.dispatchEvent(new CustomEvent("story:view", { detail: { on: true } })); }, [loaded]); // eslint-disable-line react-hooks/exhaustive-deps
   const pickScenario = (sid) => { try { window.history.replaceState(null, "", `#scenario-${sid}`); } catch { /* ignore */ } };
 
   useEffect(() => {
@@ -164,7 +165,8 @@ export default function App() {
                   {story.talkTrack.filter((t) => (tab === "gate" ? ["say-first", "bands", "precedence", "ciba", "receipts", "pingid", "unverified"] : ["say-first"]).includes(t.id)).map((t) => <p key={t.id}><strong>{t.title}.</strong> {t.say}</p>)}
                 </aside>
               )}
-              {tab === "agent" && <AgentRunTab story={story} mode={info?.mode === "real" ? "real" : "mock"} resetSignal={resetSignal} onRecord={setLastRun} onEndStory={leaveStory} />}
+              {/* Kept mounted on every tab: going to Run file and back keeps the conversation, the evidence and a held approval. */}
+              <div hidden={tab !== "agent"}><AgentRunTab story={story} mode={info?.mode === "real" ? "real" : "mock"} resetSignal={resetSignal} onRecord={setLastRun} onEndStory={leaveStory} active={tab === "agent"} /></div>
               {tab === "gate" && <PolicyGate key={vertical} vertical={vertical} mode={info?.mode === "real" ? "real" : "mock"} story={story} resetSignal={resetSignal} requestedId={requested} onSelect={pickScenario} />}
               {tab === "diagram" && <DiagramTab vertical={vertical} resetSignal={resetSignal} />}
               {tab === "runfile" && <RunFileTab record={lastRun} onLeave={() => select("agent")} />}

@@ -16,6 +16,7 @@ import { nowOf } from "./agent-run/nowLine.js";
 import { governanceOf } from "./agent-run/governance.js";
 import { Json } from "./components/JsonPane.jsx";
 import { AIRLINE } from "./brand/airlineBrand.js";
+import { BUSY } from "./agent-run/beatHost";
 import { runTool, respondConsent, startMfa, verifyMfa, startPush, respondPush, pollPush, bcAuthorize, respondCiba, decidePrivilege } from "./api";
 
 const DEMO_OTP = "123123"; // the labelled demo OTP the MFA beat shows (docs/talk-track.md)
@@ -165,7 +166,9 @@ const LAB_ID = "/hitl-mfa-lab/";
 // The actors this lab's runs use, for the evidence column's starter card before the first run.
 const STARTER_CAST = ["agent", "authorize", "hitl", "idp", "mcp"];
 
-export default function AgentRunTab({ story, resetSignal, onRecord, onEndStory }) {
+const AIRLINE_CAST = { castBrand: AIRLINE.name, castAgentId: "flight-recovery-agent", castWho: "passenger", castDesk: " in Flight Irregularity Operations" };
+
+export default function AgentRunTab({ story, resetSignal, onRecord, onEndStory, active = true }) {
   // Every scenario is opt-in and sends its own call. BOUND deliberately uses no receipt here: its $600 request must take
   // its own MFA step-up. The Transfer gate additionally demonstrates that the smaller receipt cannot discharge it.
   const cases = useMemo(() => story.scenarios, [story]);
@@ -228,7 +231,13 @@ export default function AgentRunTab({ story, resetSignal, onRecord, onEndStory }
   };
 
   // The hold answers inside the turn: the human-beat endpoints clear it, then the retry joins the same run (same key): the hops already drawn stay, the new ones draw.
+  // An answer on its way (Approve or Decline until its retry settles): Start over waits instead of sending the opposite answer (BUSY).
+  const answering = useRef(false);
   const decide = async (approved) => {
+    answering.current = true;
+    try { await answerAndRetry(approved); } finally { answering.current = false; }
+  };
+  const answerAndRetry = async (approved) => {
     const token = beginRun();
     setPending(null);
     const id = Date.now();
@@ -336,9 +345,12 @@ export default function AgentRunTab({ story, resetSignal, onRecord, onEndStory }
 
   // Start over (criterion 25): the kit denies a held call first through denyHeld, then calls onStartOver. The server keeps no conversation
   // (each refund is its own call), so clearing the chat, the evidence and the type box's history here starts a fresh conversation.
+  // The business pack's own brand, agent and customer (/api/scenarios returns the filled cast; owner decision 2026-12-05).
+  const cast = { ...AIRLINE_CAST, ...(story?.cast || {}) };
   const runRef = useRef(run);
   runRef.current = run;
   const denyHeld = useCallback(async () => {
+    if (answering.current) return BUSY;
     const body = runRef.current.body || {};
     if (!heldKindOf(body)) return true;
     const beat = await answerBeat(body, false);
@@ -346,6 +358,7 @@ export default function AgentRunTab({ story, resetSignal, onRecord, onEndStory }
   }, []);
   const startOver = useCallback(({ generation: gen, story: storyOn } = {}) => {
     clear();
+    recordRef.current?.(null); // the Run file tab no longer shows the cleared run
     setSoGen(gen || 0);
     if (storyOn && onEndStory) onEndStory();
   }, [onEndStory]); // eslint-disable-line react-hooks/exhaustive-deps -- clear only sets state
@@ -354,10 +367,10 @@ export default function AgentRunTab({ story, resetSignal, onRecord, onEndStory }
     <>
       <AgentRunLayout labId={LAB_ID} onStartOver={startOver} denyHeld={denyHeld} heldAt="the transfer gate"
         agent={<AgentColumn
-          agent={{ initials: "AI", name: `${AIRLINE.name} flight-recovery agent`, actingFor: "a passenger · Flight Irregularity Operations" }}
+          agent={{ initials: "AI", name: `${cast.castBrand} ${cast.castAgentId.replace(/-agent$/, "")} agent`, actingFor: `a ${cast.castWho}${cast.castDesk ? ` · ${cast.castDesk.replace(/^ in /, "")}` : ""}` }}
           now={nowOf(live)}
           status={status}
-          starter={{ title: "Ask me to refund a passenger", blurb: "Type it in your own words, or pick a prompt below." }}
+          starter={{ title: `Ask me to refund a ${cast.castWho}`, blurb: "Type it in your own words, or pick a prompt below." }}
           turns={turnsForColumn}
           scrollKey={last?.id}
           chips={{ label: "Try one", items: cases.filter(plain).map((c) => ({ id: c.id, text: promptOf(c), onPick: () => runCase(c) })) }}
@@ -367,7 +380,7 @@ export default function AgentRunTab({ story, resetSignal, onRecord, onEndStory }
         evidence={<EvidenceColumn hops={run.hops} shown={live.shown} selected={selected} onSelect={setSelected} onCloseDetail={() => setSelected(null)}
           decision={reply ? { outcome: reply.outcome, text: reply.text } : null} started={run.hops.length > 0} runKey={run.key}
           working={live.playing || Boolean(pending)} JsonView={Json} onReplay={live.replay} onSkip={live.playing ? live.skip : undefined}
-          saveTurns={runTurns} defaultView="flow" starterCast={STARTER_CAST} hint="Pick a step to see the actual request and response." />} />
+          saveTurns={runTurns} active={active} defaultView="flow" starterCast={STARTER_CAST} hint="Pick a step to see the actual request and response." />} />
       <p className="muted agent-run-note" data-testid="agent-run-engine-note">This tab always runs the lab's mock engine, whatever the Mock | Real switch says, and its hops are labelled MOCK. Real runs and their full PingOne device authentication are on the <a href="#gate">Transfer gate</a> tab. The run file (raw events, downloads, import) is on the <a href="#runfile">Run file</a> tab.</p>
     </>
   );

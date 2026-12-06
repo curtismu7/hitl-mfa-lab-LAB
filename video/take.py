@@ -163,6 +163,7 @@ def wait_for_owner(page, selector, what, timeout_s=None, on_tick=None):
 
 def take_on(page, on):
     """Tell the shared agent column a take is running (criterion 24: it opens and shows each step); off again at the end."""
+    page.wait_for_selector("[data-testid=agent-column]", state="attached")  # mounted on every tab once the page has loaded
     page.evaluate("on => window.dispatchEvent(new CustomEvent('agent-run:take', { detail: { on } }))", on)
 
 def switch_source(page, source):
