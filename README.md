@@ -22,17 +22,22 @@ Scaffold copied from mcp-gateway-lab-LAB (fork rule 4 attribution); every surfac
 - Through the shared lab-proxy: `https://local.ping-devops.com:8443/hitl-mfa-lab/` (never a raw loopback URL).
 ## The converted UI
 
-Four sections — **Agent run**, **Transfer gate**, **Diagram** and **Talk track** — sit under the compact shell. The View control persists theme and text size; the compact Menu on a narrow screen also carries the business-pack picker. The opening airline cast still has four packs (`airlines`, `retail`, `health`, `finance`). Story mode starts on Agent run; the original gate remains available as a numbered walk.
+Four tabs — **Agent run**, **Transfer gate**, **Diagram** and **Run file** — sit in the shared ShellBar (one row: brand, tabs, Mock/Real, Story, Talk track, Present, Reset, Help, View, Menu). The View menu persists theme and text size and carries the Business picker (four packs: `airlines`, `retail`, `health`, `finance`); on a narrow screen the Menu sheet carries the tabs and the same controls. Story mode starts on Agent run; the original gate remains available as a numbered walk.
 
-- **Agent run:** the agent's tool call, the human beats, and six synchronized evidence views. Flow is the default; Topology, Steps, Context, Tokens and Run record are also selectable. Details open in one drawer. Decisions, the standard JSON export and the lab's rich export/import round trip are opt-in.
+- **Agent run:** a chat with the refunds agent on the left and the shared evidence column on the right: exactly the five shared views (Sequence, Reel, Topology, Tokens, Flow). Flow opens first in this lab (owner-approved exception, 2026-11-30); Sequence is the standard's name for the old Timeline. "Show each step" and the Run record are off until you turn them on. Start over denies a held approval first and clears the run.
 - **Transfer gate:** choose any of nine uses, change the amount bands, make the agent call, point to the mock HITL Requests, approve the PingID beat and inspect the receipt, trace and run record. The gate's visual flow links to the same run evidence.
 - **Diagram:** the whole flow with Next/Previous/Draw/Stop, draggable boxes, box detail and a copyable `?box=` link. Reset clears steps and positions together.
-- **Talk track:** the presenter lessons and all nine scenario notes, generated from the same story data as `docs/talk-track.md`.
+- **Run file:** everything about the last run as a file: the Raw event view (each step's JSON), the JSON and Markdown downloads, Decisions, the Mock API request shape (documentation only, sends nothing) and Import run, a read-only local replay (512 KB cap) with **Back to live runner**. An import never executes its request.
+- **Talk track:** the bar's Talk track toggle opens the presenter lessons and all nine scenario notes in a dialog, from the same story data as `docs/talk-track.md` (an old `#talk` link opens it).
 
 ## Verification and attribution
 
 - Tests: `npm ci && npm test` (server, browser DOM and packaging/pin suites).
 - Conversion evidence, verified browser routes, retained shared-component pins and deferred shared-lane naming are in `docs/FINAL-UI-CONVERSION.md`.
+
+## Third-party notices
+
+This lab includes elkjs 0.12.2 (Eclipse Layout Kernel, https://github.com/kieler/elkjs/tree/0.12.2), used unmodified under the Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/). It lays out the shared evidence diagrams and is loaded in its own chunk.
 
 ## Run from a clone
 
