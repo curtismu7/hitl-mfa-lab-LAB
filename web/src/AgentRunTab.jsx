@@ -15,6 +15,7 @@ import Beat from "./agent-run/Beat.jsx";
 import { nowOf } from "./agent-run/nowLine.js";
 import { governanceOf } from "./agent-run/governance.js";
 import { Json } from "./components/JsonPane.jsx";
+import { AIRLINE } from "./brand/airlineBrand.js";
 import { runTool, respondConsent, startMfa, verifyMfa, startPush, respondPush, pollPush, bcAuthorize, respondCiba, decidePrivilege } from "./api";
 
 const DEMO_OTP = "123123"; // the labelled demo OTP the MFA beat shows (docs/talk-track.md)
@@ -353,7 +354,7 @@ export default function AgentRunTab({ story, resetSignal, onRecord, onEndStory }
     <>
       <AgentRunLayout labId={LAB_ID} onStartOver={startOver} denyHeld={denyHeld} heldAt="the transfer gate"
         agent={<AgentColumn
-          agent={{ initials: "AI", name: "AirGuard Airline flight-recovery agent", actingFor: "a passenger · AirGuard Operations - Flight Irregularity Operations" }}
+          agent={{ initials: "AI", name: `${AIRLINE.name} flight-recovery agent`, actingFor: "a passenger · Flight Irregularity Operations" }}
           now={nowOf(live)}
           status={status}
           starter={{ title: "Ask me to refund a passenger", blurb: "Type it in your own words, or pick a prompt below." }}
