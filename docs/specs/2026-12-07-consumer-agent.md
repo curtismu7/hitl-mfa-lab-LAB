@@ -1,14 +1,14 @@
 # Consumer-first agent and Real-path integration — Phase B spec
 
-**Status:** in progress, tests first  
+**Status:** BLOCKED: kit — current shared main `d268374e` lacks the required safe chat-resume and auto-Story follow-ups; PR #1113 and the auto-Story follow-up branch must merge before re-vendor
 **Tier:** 2  
 **Scope:** B1–B6 and B8 auto Story. The owner's newer handoff supersedes this spec's earlier B8 parking. B7 recordings remain explicitly PARKED despite `shared/recordings` having since reached the shared main, and no recording is implemented or captured. Auto Story replaces the hand-written Story without re-recording the published video.
 
 ## What and for whom
-SEs and customers open a small PingAir site with the same refunds agent in a corner panel. They can expand it to a full-page chat or open the existing Agent + Evidence details page without remounting or rerunning it. Existing Transfer gate, Diagram, Run file, Talk track, Help, Reset, business selector and hand-written Story remain available. In Real mode the agent uses the lab's existing gateway call path with upstreams stubbed in tests; no live tenant call is made during implementation.
+SEs and customers open a small PingAir site with the same refunds agent in a corner panel. They can expand it to a full-page chat or open the existing Agent + Evidence details page without remounting or rerunning it. Existing Transfer gate, Diagram, Run file, Talk track, Help, Reset and business selector remain available. B8 replaces the hand-written Story with the shared auto Story after its prerequisite reaches main. In Real mode the agent uses the lab's existing gateway call path with upstreams stubbed in tests; no live tenant call is made during implementation.
 
 ## Implementation
-- Re-vendor `agent-run`, `top-menu`, `evidence`, `standalone-ui.css` and the old `run-observability` copy byte-for-byte from current read-only AI-DEMO-Standalone `d268374e`; verify all pins. No lab override survives in a vendored file. Vendor the `story` and `hop-detail` kits needed by auto Story from the same source.
+- After the blocker clears, re-vendor `agent-run`, `top-menu`, `evidence`, `standalone-ui.css` and the old `run-observability` copy byte-for-byte from the then-current read-only AI-DEMO-Standalone main containing #1113 and the auto-Story follow-ups; verify all pins. No lab override survives in a vendored file. Vendor the `story` and `hop-detail` kits needed by auto Story from the same source. A dry-run against `d268374e` exposed the blocker and its partial writes were discarded; no unmerged branch bytes are accepted.
 - Put `ConsumerViews` around the one `AgentRunLayout`/`AgentColumn`, with data-only `web/src/site.js`. The shared `ShellBar` provides the only header, theme control and consumer/details switch.
 - Keep run, reveal, turns and human-beat ownership in `AgentRunTab`. Export a stable run controller for App's view wiring without composing any consumer view in the lab.
 - Use `useChatResume`: text-only reload, Mock-only rebuild, no held/working restoration and no Real POST on reload. Start over denies an open hold through the product deny before clearing.
@@ -23,7 +23,7 @@ SEs and customers open a small PingAir site with the same refunds agent in a cor
 | Diagram, Run file, Talk track, Help | Existing tab/dialog/control, unchanged |
 | Brand/cast/prompt data | AgentRunTab plus data-only `site.js`; every site prompt is verbatim |
 | Mode notice and other overlays | `ConsumerViews.overlays`, mounted once across views |
-| Hand-written Story | Existing StoryRoot/story wiring, unchanged until B8 |
+| Hand-written Story | Retire `storyScript.js`, StoryRoot and hand-written route words; shared auto Story after the kit blocker clears |
 
 ## Acceptance criteria
 1. Site opens with docked agent; site controls send only exact listed prompts.
@@ -45,7 +45,7 @@ SEs and customers open a small PingAir site with the same refunds agent in a cor
 - A reload during a Real or held turn cannot repeat the call or reopen an approval.
 
 ## Out of scope
-Live Real/tenant calls, tenant objects or credentials, recordings, auto Story, video re-recording, deployment, merge, submodule pin and Privilege-object changes. Polaris reply generation is out of scope.
+Live Real/tenant calls, tenant objects or credentials, recordings, video re-recording, deployment, merge, submodule pin and Privilege-object changes. Polaris reply generation is out of scope.
 
 ## Recorded conflict
 The older lab `CLAUDE.md` says the Agent run tab is always Mock. The 2026-12-07 consumer-agent handoff explicitly wins and requires the same agent in Mock and Real. The existing real gateway endpoint, netguard, trace redaction and Transfer gate remain intact.
