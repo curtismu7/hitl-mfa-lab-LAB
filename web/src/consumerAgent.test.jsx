@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import App from "./App.jsx";
-import { promptOf } from "./AgentRunTab.jsx";
+import { promptOf, restoredReplyOf } from "./AgentRunTab.jsx";
+import { slimTurn } from "./agent-run/chatResume.js";
 import { buildAutoStory, toApi } from "./story/autoScript.js";
 import { parseOverrides } from "../../server/src/story/captions.js";
 import { readFileSync } from "node:fs";
@@ -36,6 +37,10 @@ let stores;
 let autoStory;
 let resolveStoryRead;
 let resolveTransfer;
+let resolveConsent;
+let delayFirstScenario;
+let holdTransfer;
+let delayTransfer;
 
 beforeEach(() => {
   const prompts = STORY.scenarios.map((sc) => ({ id: sc.id, text: promptOf(sc), outcome: sc.expected === "PERMIT" ? "allowed" : sc.expected === "DENY" ? "refused" : "held" }));
@@ -52,7 +57,11 @@ beforeEach(() => {
 function fetchMock(url, opts = {}) {
   calls.push({ url, opts });
   const reply = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
-  if (url.startsWith("/api/scenarios")) return resolveStoryRead ? new Promise((resolve) => { const settle = () => { resolveStoryRead = null; resolve(reply(STORY)); }; resolveStoryRead = settle; }) : Promise.resolve(reply(STORY));
+  if (url.startsWith("/api/scenarios")) {
+    if (resolveStoryRead) return new Promise((resolve) => { const settle = () => { resolveStoryRead = null; resolve(reply(STORY)); }; resolveStoryRead = settle; });
+    if (delayFirstScenario) { delayFirstScenario = false; resolveStoryRead = () => {}; return new Promise(() => {}); }
+    return Promise.resolve(reply(STORY));
+  }
   if (url === "/api/info") return Promise.resolve(reply({ mode: mock ? "mock" : "real", source: mock ? "mock" : "real", simulated: mock, hosted: false, realAvailable: !mock }));
   if (url === "/api/shelf") return Promise.resolve(reply({ shelfUrl: null }));
   if (url === "/api/diagram") return Promise.resolve(reply({ nodes: [], steps: [] }));
@@ -60,12 +69,18 @@ function fetchMock(url, opts = {}) {
   if (url === "/api/transfer") {
     const body = JSON.parse(opts.body);
     if (resolveTransfer) return new Promise((resolve) => { const settle = () => { resolveTransfer = null; resolve(reply(PERMIT)); }; resolveTransfer = settle; });
-    if (body.amount === 300 && !mockApproved) return Promise.resolve(reply({ decision: "HITL", amount: 300, error: "mcp_hitl_required", challengeId: "c1", demoHops: [hop(1), hop(2), hop(3, "held")] }, 428));
+    if (body.amount === 300 && !mockApproved) {
+      const response = reply({ decision: "HITL", amount: 300, error: "mcp_hitl_required", challengeId: "c1", demoHops: [hop(1), hop(2), hop(3, "held")] }, 428);
+      if (delayTransfer) return new Promise((resolve) => { holdTransfer = () => resolve(response); });
+      holdTransfer = () => {};
+      return Promise.resolve(response);
+    }
     if (body.amount === 300) return Promise.resolve(reply({ decision: "PERMIT", amount: 300, receipt: "r1", demoHops: [hop(1), hop(2, "held"), { ...hop(4), kind: "hitl-receipt" }, hop(5)] }));
     if (body.amount === 2500) return Promise.resolve(reply({ decision: "DENY", amount: 2500, reason: "amount 2500 exceeds the hard limit of 2000", demoHops: [{ ...hop(1), verdict: "deny", kind: "policy-deny" }, { ...hop(2), verdict: "deny" }] }, 403));
     return Promise.resolve(reply(PERMIT));
   }
   if (url === "/api/consent/respond") {
+    if (resolveConsent) return new Promise((resolve) => { const settle = () => { mockApproved = true; resolveConsent = null; resolve(reply({ challenge: { status: "approved" } })); }; resolveConsent = settle; });
     const approved = JSON.parse(opts.body).decision === "approved";
     if (approved) mockApproved = true;
     return Promise.resolve(reply({ challenge: { status: approved ? "approved" : "denied" } }));
@@ -85,7 +100,7 @@ beforeEach(() => {
   // autoHost's real visibility contract, as used by the canonical consumerStory suite.
   Element.prototype.getClientRects = function getClientRects() { return this.closest("[hidden]") ? [] : [{ x: 0, y: 0, width: 10, height: 10 }]; };
   cleanup();
-  calls = []; mock = true; realOutcome = "executed"; realBodies = []; mounts = 0; mockApproved = false; resolveStoryRead = null; resolveTransfer = null;
+  calls = []; mock = true; realOutcome = "executed"; realBodies = []; mounts = 0; mockApproved = false; resolveStoryRead = null; resolveTransfer = null; resolveConsent = null; delayFirstScenario = false; holdTransfer = null; delayTransfer = false;
   window.location.hash = ""; window.history.replaceState(null, "", "/");
   sessionStorage.clear(); localStorage.clear();
   sessionStorage.setItem("hmlab-mode-seen-mock", "1"); sessionStorage.setItem("hmlab-mode-seen-real", "1");
@@ -186,6 +201,89 @@ describe("B5 reload and Start over", () => {
     expect(calls.some((c) => c.url === "/api/consent/respond" && JSON.parse(c.opts.body).decision === "approved")).toBe(true);
   });
 
+  it("a second reload during an approved-hold retry keeps the saved completion", async () => {
+    const { saveChat, loadChat } = await import("./agent-run/chatResume.js");
+    resolveConsent = () => {};
+    saveChat("/hitl-mfa-lab/", [{ id: 2, you: promptOf(STORY.scenarios[1]), text: "Done: the transfer of $300 executed after the human beat cleared it.", who: "Agent", status: "done", outcome: "PERMIT", ucId: "consent-hitl", steps: [hop(1), hop(2, "held"), { ...hop(4), kind: "hitl-receipt" }, hop(5)] }]);
+    await start();
+    await waitFor(() => {
+      const saved = loadChat("/hitl-mfa-lab/")[0];
+      expect(saved).toMatchObject({ outcome: "PERMIT", answeredHold: true });
+      expect(saved.interrupted).toBeUndefined();
+    });
+    await waitFor(() => expect(typeof resolveConsent).toBe("function"));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    await waitFor(() => {
+      const saved = loadChat("/hitl-mfa-lab/")[0];
+      expect(saved).toMatchObject({ outcome: "PERMIT", answeredHold: true });
+      expect(saved.interrupted).toBeUndefined();
+    });
+    cleanup();
+    resolveConsent = null;
+    calls = [];
+    mockApproved = false;
+    await start();
+    await within(screen.getByTestId("turns")).findByText(/Done: the transfer of \$300 executed after the human beat cleared it/);
+    await waitFor(() => expect(calls.filter((c) => c.url === "/api/transfer")).toHaveLength(2));
+    expect(calls.filter((c) => c.url === "/api/consent/respond")).toHaveLength(1);
+    expect(calls.filter((c) => c.url === "/api/transfer").at(-1).opts.headers["X-Hmlab-Retry"]).toBe("1");
+  });
+
+  it("a reload while scenario metadata is unresolved keeps the approved completion", async () => {
+    const { saveChat, loadChat } = await import("./agent-run/chatResume.js");
+    saveChat("/hitl-mfa-lab/", [{ id: 2, you: promptOf(STORY.scenarios[1]), text: "Done: the transfer of $300 executed after the human beat cleared it.", who: "Agent", status: "done", outcome: "PERMIT", ucId: "consent-hitl", steps: [hop(1), hop(2, "held"), { ...hop(4), kind: "hitl-receipt" }, hop(5)] }]);
+    delayFirstScenario = true;
+    window.history.replaceState(null, "", "/?details=1");
+    render(<App />);
+    await waitFor(() => expect(resolveStoryRead).toBeTypeOf("function"));
+    expect(loadChat("/hitl-mfa-lab/")[0]).toMatchObject({ outcome: "PERMIT", answeredHold: true });
+    cleanup();
+    resolveStoryRead = null;
+    resolveConsent = () => {};
+    await start();
+    await waitFor(() => expect(typeof resolveConsent).toBe("function"));
+    expect(loadChat("/hitl-mfa-lab/")[0]).toMatchObject({ outcome: "PERMIT", answeredHold: true });
+    expect(loadChat("/hitl-mfa-lab/")[0].interrupted).toBeUndefined();
+  });
+
+  it("the final-reveal window retains the approved saved completion without persisting working", () => {
+    const saved = { id: "restored-1", result: { who: "Agent", outcome: "PERMIT", text: "Done: the transfer of $300 executed after the human beat cleared it." }, steps: [hop(1), hop(2, "held"), { ...hop(4), kind: "hitl-receipt" }, hop(5)] };
+    for (const rebuilding of [true, false]) {
+      const base = { id: "restored-1", you: "Refund $300", ucId: "consent-hitl", answeredHold: true, rebuilding };
+      const view = { ...base, ...restoredReplyOf(saved, base), working: true };
+      expect(view.working).toBe(true);
+      expect(view.resumeSave).toBeDefined();
+      expect(slimTurn(view.resumeSave || view)).toMatchObject({ outcome: "PERMIT", answeredHold: true, text: saved.result.text });
+      expect(slimTurn(view.resumeSave || view).interrupted).toBeUndefined();
+    }
+  });
+
+  it("the transfer-to-approval response window retains the approved saved completion", { timeout: 10000 }, async () => {
+    const { saveChat, loadChat } = await import("./agent-run/chatResume.js");
+    saveChat("/hitl-mfa-lab/", [{ id: 2, you: promptOf(STORY.scenarios[1]), text: "Done: the transfer of $300 executed after the human beat cleared it.", who: "Agent", status: "done", outcome: "PERMIT", ucId: "consent-hitl", steps: [hop(1), hop(2, "held"), { ...hop(4), kind: "hitl-receipt" }, hop(5)] }]);
+    delayTransfer = true;
+    resolveConsent = () => {};
+    await start();
+    await waitFor(() => expect(holdTransfer).toBeTypeOf("function"));
+    await within(screen.getByTestId("turns")).findByText(/Done: the transfer of \$300 executed after the human beat cleared it/);
+    await act(async () => { holdTransfer(); });
+    await within(screen.getByTestId("turns")).findByText(/Done: the transfer of \$300 executed after the human beat cleared it/);
+    await waitFor(() => expect(resolveConsent).toBeTypeOf("function"));
+    await waitFor(() => {
+      const saved = loadChat("/hitl-mfa-lab/")[0];
+      expect(saved).toMatchObject({ outcome: "PERMIT", answeredHold: true });
+      expect(saved.interrupted).toBeUndefined();
+    });
+    await within(screen.getByTestId("turns")).findByText(/Done: the transfer of \$300 executed after the human beat cleared it/);
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    await waitFor(() => {
+      const saved = loadChat("/hitl-mfa-lab/")[0];
+      expect(saved).toMatchObject({ outcome: "PERMIT", answeredHold: true });
+      expect(saved.interrupted).toBeUndefined();
+    });
+    expect(loadChat("/hitl-mfa-lab/")[0].interrupted).toBeUndefined();
+  });
+
   it("a declined Mock hold stays text-only and never reruns after reload", async () => {
     const { loadChat } = await import("./agent-run/chatResume.js");
     await start();
@@ -257,6 +355,28 @@ describe("B5 reload and Start over", () => {
     await act(async () => { resolveTransfer(); });
     await waitFor(() => expect(globalThis.__auto).toBeTruthy());
     expect(calls.filter((c) => c.url === "/api/transfer")).toHaveLength(1);
+  });
+
+  it("a remembered Story waits for an approved-hold retry before its first prompt", async () => {
+    const { saveChat } = await import("./agent-run/chatResume.js");
+    resolveConsent = () => {};
+    saveChat("/hitl-mfa-lab/", [{ id: 2, you: promptOf(STORY.scenarios[1]), text: "Done: the transfer of $300 executed after the human beat cleared it.", who: "Agent", status: "done", outcome: "PERMIT", ucId: "consent-hitl", steps: [hop(1), hop(2, "held"), { ...hop(4), kind: "hitl-receipt" }, hop(5)] }]);
+    window.history.replaceState(null, "", "/?story=1");
+    render(<App />);
+    await screen.findByTestId("agent-column");
+    await waitFor(() => expect(typeof resolveConsent).toBe("function"));
+    expect(globalThis.__auto).toBeUndefined();
+    await act(async () => { resolveConsent(); });
+    await waitFor(() => expect(calls.filter((c) => c.url === "/api/transfer")).toHaveLength(2));
+    await waitFor(() => expect(globalThis.__auto).toBeTruthy());
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 1200)); });
+    expect(globalThis.__auto.state().starts).toBe(0);
+    const firstPrompt = globalThis.__auto.steps.find((s) => s.prompt?.text && !s.prompt.hold && s.prompt.text !== promptOf(STORY.scenarios[1]));
+    expect(firstPrompt.prompt.text).toBe(promptOf(STORY.scenarios[0]));
+    await act(async () => { globalThis.__auto.host.prefill(firstPrompt); });
+    await act(async () => { await globalThis.__auto.host.send(firstPrompt); });
+    await waitFor(() => expect(calls.filter((c) => c.url === "/api/transfer")).toHaveLength(3));
+    expect(calls.filter((c) => c.url === "/api/transfer").at(-1).opts.body).toContain("120");
   });
 
   it("a finished Mock turn waits for its scenario before rebuilding evidence once", async () => {

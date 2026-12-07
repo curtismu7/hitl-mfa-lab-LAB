@@ -162,11 +162,24 @@ const STARTER_CAST = ["agent", "authorize", "hitl", "idp", "mcp"];
 
 const AIRLINE_CAST = { castBrand: AIRLINE.name, castAgentId: "flight-recovery-agent", castWho: "passenger", castDesk: " in Flight Irregularity Operations" };
 
+// The saved completion is a preview while its evidence rebuilds and while the final evidence reveal catches up.
+// `working` belongs to the view; the separate `resumeSave` never sends it through the shared interrupted-turn sanitizer.
+export const restoredReplyOf = (saved, base) => {
+  if (saved?.id !== base.id || !saved.result) return null;
+  const result = { ...base, ...saved.result, steps: saved.steps };
+  return { ...result, resumeSave: result };
+};
+
 export default function AgentRunTab({ story = null, mode = "mock", modeKnown = true, resetSignal, onRecord, onEndStory, active = true, children }) {
   // Every scenario is opt-in and sends its own call. BOUND deliberately uses no receipt here: its $600 request must take
   // its own MFA step-up. The Transfer gate additionally demonstrates that the smaller receipt cannot discharge it.
   // Keep the controller mounted while the page loads so the text-only restore cannot be cleared by a second mount.
   const cases = useMemo(() => story?.scenarios || [], [story]);
+  // A completed restore keeps its saved reply while its evidence is rebuilt. An intermediate HOLD or a failed
+  // continuation must not overwrite the completed state persisted for the next reload; Story waits for the flag to clear.
+  const [restoringId, setRestoringId] = useState(null);
+  const [restoreSaved, setRestoreSaved] = useState(null);
+  const previousSavedReply = useRef(null);
   const [ran, setRan] = useState(cases[0]); // frozen when a request is sent (guide §15)
   const [run, setRun] = useState({ hops: [], key: 0 });
   const [turns, setTurns] = useState([]);
@@ -184,7 +197,7 @@ export default function AgentRunTab({ story = null, mode = "mock", modeKnown = t
   useEffect(() => () => { generation.current += 1; }, []);
   const live = useRevealedHops({ hops: run.hops, runKey: run.key });
   useEffect(() => { if (live.last) setSelected(live.last.n); }, [live.revealed, run.key]); // eslint-disable-line react-hooks/exhaustive-deps
-  const clear = () => { generation.current += 1; setRun((r) => ({ hops: [], key: r.key + 1 })); setTurns([]); setSelected(null); setPending(null); setReplayDue(false); setRan(cases[0]); };
+  const clear = () => { generation.current += 1; previousSavedReply.current = null; setRun((r) => ({ hops: [], key: r.key + 1 })); setTurns([]); setSelected(null); setPending(null); setReplayDue(false); setRan(cases[0]); };
   const lastReset = useRef(resetSignal);
   useEffect(() => { if (lastReset.current === resetSignal) return; lastReset.current = resetSignal; clear(); }, [resetSignal]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -201,12 +214,22 @@ export default function AgentRunTab({ story = null, mode = "mock", modeKnown = t
   const runCase = async (useCase, said, resume = null, { noHold = false } = {}) => {
     if (!useCase) return;
     const token = beginRun();
+    previousSavedReply.current = null;
+    const id = resume?.id || Date.now();
+    const done = () => {
+      if (!currentRun(token)) return;
+      setRestoringId(null);
+      setRestoreSaved(null);
+      setTurns((t) => t.map((x) => x.id === id ? { ...x, rebuilding: false } : x));
+    };
     setRan(useCase);
     replayed.current = false;
     setReplayDue(false);
-    const id = resume?.id || Date.now();
     const you = said || promptOf(useCase);
-    setTurns((t) => resume ? t.map((x) => x.id === id ? { ...x, id, you, mine: true, ucId: useCase.id, restored: false, key: undefined, start: undefined, hops: undefined, result: null } : x) : [...t, { id, you, mine: true, ucId: useCase.id }]); // mine: the visitor's own prompt (history and Try next; the approver's and replay lines are not)
+    const saved = resume ? { result: resume.result || { who: resume.who, text: resume.text, outcome: resume.outcome }, steps: resume.steps } : null;
+    setRestoreSaved(saved ? { id, ...saved } : null);
+    setRestoringId(resume ? id : null);
+    setTurns((t) => resume ? t.map((x) => x.id === id ? { ...x, id, you, mine: true, ucId: useCase.id, restored: false, key: undefined, start: undefined, hops: undefined, rebuilding: true } : x) : [...t, { id, you, mine: true, ucId: useCase.id }]); // mine: the visitor's own prompt (history and Try next; the approver's and replay lines are not)
     setSelected(null);
     setPending(null);
     const res = mode === "real"
@@ -227,8 +250,8 @@ export default function AgentRunTab({ story = null, mode = "mock", modeKnown = t
       if (!beat.ok) {
         const error = { error: "restore_failed", reason: "The saved approval could not be rebuilt. Start over before trying this call again." };
         setRun((r) => ({ ...r, body: error, status: 0, declined: false }));
-        finishTurn(id, you, error, 0);
         setPending(null);
+        done();
         return;
       }
       const retried = await runTool(callOf(useCase), { retry: true, approvalId: beat.approvalId }).catch(() => ({ ok: false, status: 0, body: {} }));
@@ -237,7 +260,10 @@ export default function AgentRunTab({ story = null, mode = "mock", modeKnown = t
       setRun((r) => ({ ...r, hops: finalBody.demoHops?.length ? finalBody.demoHops : r.hops, body: finalBody, status: retried.status, declined: false }));
       finishTurn(id, you, finalBody, retried.status, {}, { key, start: 0, hops: finalBody.demoHops?.length ? finalBody.demoHops : body.demoHops || [] });
       setPending(pendingOf(finalBody));
+      done();
+      return;
     }
+    done();
   };
 
   // What the visitor typed or picked. Without an amount the agent asks for one and nothing is sent.
@@ -367,18 +393,27 @@ export default function AgentRunTab({ story = null, mode = "mock", modeKnown = t
     }
     return list.slice(from, end);
   };
+  if (restoreSaved) previousSavedReply.current = restoreSaved;
   const turnsForColumn = useMemo(() => turns.map((t, i) => {
     const isLast = i === turns.length - 1;
     const base = { id: t.id, you: t.you, steps: stepsOf(t), ucId: t.ucId, ...(t.status ? { status: t.status } : {}), ...(t.interrupted ? { interrupted: true } : {}), ...(t.answeredHold ? { answeredHold: true } : {}) };
-    if (t.restored) return { ...base, who: "Agent", text: t.text || "The previous call had not finished when this page was closed. It was not sent again.", local: true };
-    if (!t.result || (isLast && !reached && !t.result.local)) return { ...base, working: true };
+    // The durable store keeps its saved shape during the first useLayoutEffect -> effect window, even before
+    // the catalogue arrives and the Mock rebuild starts. Without this, that first save drops outcome and answeredHold.
+    if (t.restored) return { ...base, who: "Agent", text: t.text || "The previous call had not finished when this page was closed. It was not sent again.", ...(t.outcome ? { outcome: t.outcome } : {}), local: true, resumeSave: { ...base, said: t.said || t.you, who: "Agent", text: t.text, ...(t.outcome ? { outcome: t.outcome } : {}), ...(t.answeredHold ? { answeredHold: true } : {}), ...(t.interrupted ? { interrupted: true } : {}) } };
+    // A busy view may retain the completed reply but must not persist `working`: an intermediate HOLD is not
+    // the final restore result. Only the final retry replaces this non-persisted saved view.
+    const save = restoredReplyOf(restoreSaved?.id === t.id ? restoreSaved : previousSavedReply.current, base);
+    const waitingForRestore = save && (!t.result || t.result.outcome === "HOLD");
+    if (waitingForRestore || !t.result || (isLast && !reached && !t.result.local)) return { ...base, working: true, ...(save ? { workingNode: <div className="turn__answer"><p className="turn__who kicker">{save.who}</p><p>{save.text}</p></div>, resumeSave: save.resumeSave } : {}) };
     return { ...base, ...t.result };
-  }), [turns, reached, pending, live.held, live.shown, run.key]); // eslint-disable-line react-hooks/exhaustive-deps
+  }), [turns, reached, pending, live.held, live.shown, run.key, restoreSaved]); // eslint-disable-line react-hooks/exhaustive-deps
   // /api/info can answer before /api/scenarios. Wait for the use-case list before allowing the one Mock rebuild;
   // the shared first-known-mode guard still prevents a later mode switch, Real, or an interrupted turn from running again.
   const resumeKnown = modeKnown && story !== null;
+  // restored turns carry a non-persisted saved view from the first render: waiting for scenario metadata must
+  // neither mark them interrupted nor look like Start over (null/empty turns clear the shared durable store).
   useChatResume({
-    labId: LAB_ID, turns: turnsForColumn, setTurns, mode, modeKnown: resumeKnown, textOf: (t) => t.text,
+    labId: LAB_ID, turns: turnsForColumn.map((t) => t.resumeSave || t), setTurns, mode, modeKnown: resumeKnown, textOf: (t) => t.text,
     rebuild: (t, { noHold = false } = {}) => {
       const useCase = cases.find((c) => c.id === t.ucId);
       if (useCase) runCase(useCase, t.you || t.said, t, { noHold });
@@ -412,7 +447,8 @@ export default function AgentRunTab({ story = null, mode = "mock", modeKnown = t
   if (restoredTurn && !restoredForStory.current) restoredForStory.current = restoredTurn;
   const rebuilds = restoredForStory.current && mode === "mock" && cases.some((c) => c.id === restoredForStory.current.ucId) && !restoredForStory.current.interrupted && !["note", "handoff", "refused", "nomatch"].includes(restoredForStory.current.status);
   useEffect(() => {
-    const restoreSettled = turns.some((t) => !t.restored && t.result?.outcome);
+    const restored = restoredForStory.current;
+    const restoreSettled = restored && turns.some((t) => t.id === restored.id && !t.rebuilding && !t.restored && t.result?.outcome && t.result.outcome !== "HOLD");
     if (resumeKnown && (!rebuilds || restoreSettled)) setStoryReady(true);
   }, [resumeKnown, rebuilds, turns]);
   const denyHeld = useCallback(async () => {
@@ -448,7 +484,7 @@ export default function AgentRunTab({ story = null, mode = "mock", modeKnown = t
   if (children) return children({ agent: column, layoutProps, ask, busy: live.playing || turnsForColumn.some((t) => t.working),
     // A remembered Story must not mistake this lab's initial restore for a run answering its prompt. The host already
     // understands a run that was busy when it started; wait for that restore's first idle state before exposing Story.
-    autoStory: !storyReady ? null : { runHops: () => runRef.current.hops, held: Boolean(pending && live.held), answerHold: (approve) => decide(approve), mode, modeKnown } });
+    autoStory: !storyReady || restoringId !== null ? null : { runHops: () => runRef.current.hops, held: Boolean(pending && live.held), answerHold: (approve) => decide(approve), mode, modeKnown } });
   return (
     <>
       <AgentRunLayout {...layoutProps} agent={column} />
