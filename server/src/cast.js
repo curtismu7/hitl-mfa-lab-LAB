@@ -2,16 +2,18 @@
 // Tokens are {{castBrand}}, {{castAgentId}}, {{castClientId}}, {{castHost}}. A test fails on any token the cast does not define.
 import fs from 'node:fs';
 import { scanHosts } from './safety.js';
+import { AIRLINE } from './brand/airlineBrand.js';
 
 const TOKEN = /\{\{(\w+)\}\}/g;
 const MAX_CAST = 40;
 const ID = /^[a-z0-9-]{1,40}$/;
 
 export const VERTICALS = {
-  airlines: { castBrand: 'AirGuard Airline', castAgentId: 'flight-recovery-agent', castClientId: 'flight-recovery-agent', castHost: 'airguard' },
-  retail: { castBrand: 'AirGuard Airline', castAgentId: 'flight-recovery-agent', castClientId: 'flight-recovery-agent', castHost: 'airguard' },
-  health: { castBrand: 'AirGuard Clinics', castAgentId: 'flight-recovery-agent', castClientId: 'flight-recovery-agent', castHost: 'airguard' },
-  finance: { castBrand: 'AirGuard TravelPay', castAgentId: 'flight-recovery-agent', castClientId: 'flight-recovery-agent', castHost: 'airguard' },
+  // The airline pack reads the shared brand (spec 2026-12-05-pingair-brand.md). Owner decision 2026-12-05: the other packs keep their own brands.
+  airlines: { castBrand: AIRLINE.name, castAgentId: 'flight-recovery-agent', castClientId: 'flight-recovery-agent', castHost: AIRLINE.host, castWho: 'passenger', castDesk: ' in Flight Irregularity Operations' },
+  retail: { castBrand: 'Northwind Retail', castAgentId: 'orders-agent', castClientId: 'orders-agent', castHost: 'northwind', castWho: 'customer', castDesk: '' },
+  health: { castBrand: 'Contoso Health', castAgentId: 'claims-agent', castClientId: 'claims-agent', castHost: 'contoso', castWho: 'patient', castDesk: '' },
+  finance: { castBrand: 'Fabrikam Bank', castAgentId: 'payments-agent', castClientId: 'payments-agent', castHost: 'fabrikam', castWho: 'customer', castDesk: '' },
 };
 export const DEFAULT_VERTICAL = 'airlines';
 export const DEFAULT_CAST = VERTICALS[DEFAULT_VERTICAL];

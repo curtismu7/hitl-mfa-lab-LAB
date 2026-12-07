@@ -18,10 +18,10 @@ export const HELP_SECTIONS = [
   {
     heading: "How to use the page",
     body: [
-      "The default tab is Agent run: ask the agent for a refund in your own words or pick a prompt, answer the human beat and inspect the evidence (it always runs the mock engine). The other tabs are Transfer gate, Diagram and Talk track. The Mock/Real selector and compact Menu are in the shell; the View menu holds theme and text size. Present, Help and Reset remain available, with the business-pack picker in compact Menu on a narrow screen.",
+      "The default tab is Agent run: ask the agent for a refund in your own words or pick a prompt, answer the human beat and inspect the evidence (it always runs the mock engine). The other tabs are Transfer gate, Diagram and Run file (the raw step JSON, downloads, Decisions, the request shape and a read-only import). The Mock/Real selector, Talk track, Present, Reset and Help are in the bar; the View menu holds theme, text size and the Business picker; on a narrow screen the Menu sheet carries all of them.",
       "On Transfer gate: pick one of the nine scenarios — ALLOW: $120 and PUSH: $150, plus HITL: $300 (human consent), MFA: $600 (device MFA), CIBA: $150 (out-of-band phone approval), DENY: $2500 (over the hard limit), PRIVILEGE, REPLAY and BOUND — or type your own Amount (USD) and press Call as the agent. Transfer-gate bands (admin-editable, live) lets you edit the bands and Save bands; the same call flips with no restart.",
       "When the gate raises HITL, an Approve / Deny consent modal appears. Approvals are receipts: single-use, amount-bound, and the MFA credit expires after five minutes.",
-      "Talk track is the presenter script; Present (P key) shows the per-tab say lines alongside the page."
+      "The Talk track toggle in the bar opens the presenter script; Present (P key) shows the per-tab say lines beside the Transfer gate and Diagram pages (the Agent run tab keeps its page to the agent and the evidence)."
     ]
   },
   {

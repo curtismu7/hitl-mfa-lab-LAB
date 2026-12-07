@@ -95,7 +95,7 @@ describe("Flow view", () => {
       const entry = { target: observer.target, contentRect: { width: 900, height: 600 } };
       observer.callback([entry]);
       observer.callback([{ ...entry, contentRect: { width: 1100, height: 700 } }]);
-      expect(fitView).toHaveBeenCalledWith({ padding: 0.15, duration: 0 });
+      expect(fitView).toHaveBeenCalledWith({ padding: 0.15, duration: 0, maxZoom: 1 });
       expect(nodeEvents.at(-1).nodes.find((node) => node.id === "agent").position).toBe(latest.position);
     } finally { vi.unstubAllGlobals(); }
   });
@@ -115,5 +115,24 @@ describe("Flow view", () => {
     fireEvent.change(screen.getByLabelText("Flow speed"), { target: { value: "2" } });
     expect(c.setSpeed).toHaveBeenCalledWith(325);
     expect(factorOf(650)).toBe(1);
+  });
+});
+
+describe("Flow view actor names follow the run", () => {
+  it("a real run's identity provider node is not called mock", () => {
+    const real = [{ n: 1, from: "agent", to: "idp", verdict: "ok", title: "Token", source: "real" }];
+    render(<FlowView hops={real} shown={real} controls={controls()} />);
+    expect(screen.getByTestId("tp-node-idp").textContent).toMatch(/Identity provider/);
+    expect(screen.getByTestId("tp-node-idp").textContent).not.toMatch(/mock/i);
+  });
+});
+
+describe("Flow view names follow the next run too", () => {
+  const run = (source) => [{ n: 1, from: "agent", to: "idp", verdict: "ok", title: "Token", source }];
+  it.each([["real", "mock", /Mock IdP/], ["mock", "real", /Identity provider/]])("%s then %s with the same actors", (first, second, after) => {
+    const { rerender } = render(<FlowView hops={run(first)} shown={run(first)} controls={controls()} />);
+    const next = run(second);
+    rerender(<FlowView hops={next} shown={next} controls={controls()} />);
+    expect(screen.getByTestId("tp-node-idp").textContent).toMatch(after);
   });
 });

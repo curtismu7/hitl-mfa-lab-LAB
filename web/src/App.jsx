@@ -2,19 +2,19 @@ import { useCallback, useEffect, useState, lazy, Suspense } from "react";
 import { cookieLabMismatch, fixCookie } from "./labCookie";
 import PolicyGate from "./components/PolicyGate";
 import DiagramTab from "./components/DiagramTab";
-import TalkTrack from "./components/TalkTrack";
+import TalkTrackDialog from "./talk-track/TalkTrackDialog.jsx";
 import AgentRunTab from "./AgentRunTab";
+import RunFileTab from "./RunFileTab.jsx";
 import HelpDialog from "./help-dialog/HelpDialog";
 import { HELP_SECTIONS } from "./helpContent";
-import "./components/VerifyMark.css";
-import VerifyMark from "./components/VerifyMark.jsx";
-import TopMenu, { applyFontSize } from "./top-menu/TopMenu";
+import ShellBar from "./top-menu/ShellBar.jsx";
+import { applyFontSize } from "./top-menu/TopMenu";
 import { readShellPrefs, saveShellPref } from "./shellPrefs";
 import ReturnLink from "./return-link/ReturnLink.jsx";
 import ModeModal from "./mode-modal/ModeModal.jsx";
-import StoryToggle, { readView, storyKey } from "./story/StoryToggle.jsx";
+import { useStoryView } from "./story/StoryToggle.jsx";
 import { StoryBoundary } from "./StoryBoundary.jsx";
-import { readReturnContext } from "./return-link/returnTargets.js";
+import { readReturnContext, returnLinkFor } from "./return-link/returnTargets.js";
 import { scenarioFor, verticalFor } from "./handoffMap";
 import { getJson, resetWorkspace, setMode } from "./api";
 
@@ -22,24 +22,22 @@ import { getJson, resetWorkspace, setMode } from "./api";
 const StoryRoot = lazy(() => import("./StoryRoot.jsx"));
 export const STORY_PREFIX = "hmlab";
 
+// Criterion 28 (top menu standard Q4): the Talk track is the bar's toggle and the shared dialog, not a tab. Run file holds the run-file tools
+// the evidence column no longer carries (owner answer 2026-12-06).
 export const TABS = [
   { id: "agent", label: "Agent run" },
   { id: "gate", label: "Transfer gate" },
   { id: "diagram", label: "Diagram" },
-  { id: "talk", label: "Talk track" },
+  { id: "runfile", label: "Run file" },
 ];
+// The Business choice in the View menu: words, not ids (top menu standard T9). The ids stay what the server knows.
+const BUSINESS_LABELS = { airlines: "Airline", retail: "Retail", health: "Health", finance: "Bank" };
 // The mode modal (shared mode-modal) says MOCK or REAL. Until /api/info answers (or if it fails) it shows nothing (mode null), so there is no "unknown" line.
 const TAIL = "Nothing here calls a real gateway, identity provider or tenant.";
 // Local Mock only: the MFA step-up asks real PingID for its code whenever a PingOne worker is set in the lab's .env (PolicyGate checks /api/mfa/real-otp/status in any mode).
 const TAIL_LOCAL = "Nothing here calls a real gateway, identity provider or tenant, except the MFA step-up when a PingOne worker is set in this lab's .env.";
 const REAL_HINT = "Real is owner-run: it needs HMLAB_REAL_URL, HMLAB_REAL_AGENT_KEY and HMLAB_REAL_TOOL in this lab's .env. In Real mode every scenario calls your real gateway with its own amount; the human beats stay simulated.";
 const MOCK_PARTS = "a mock transfer gate, mock MFA step-up, a mock CIBA out-of-band approval and a mock AI Gateway hold confirmed by a mock PingID";
-const WORKSPACES = Object.freeze({
-  airlines: "AirGuard Operations - Flight Irregularity Operations",
-  retail: "AirGuard Airline · flight-recovery refunds",
-  health: "AirGuard Clinics · flight-recovery refunds",
-  finance: "AirGuard TravelPay · flight-recovery refunds",
-});
 export const LINE_LOCAL = `SIMULATED: ${MOCK_PARTS}. ${TAIL_LOCAL}`;
 const LINE_HOSTED = `HOSTED SIMULATION: ${MOCK_PARTS}. ${TAIL}`;
 const LINE_REAL = "Every scenario is real in Real mode: each one sends a real tools/call with its own amount to the AI Gateway configured in this lab's .env, and the gateway's own policy decides. The approval is yours, confirmed with a real PingID push. The human beats the lab shows besides the call (the OTP screen, the mock phone, the consent and CIBA panels) stay simulated, and the MFA step-up is real only when the PingOne worker is configured.";
@@ -48,7 +46,7 @@ const hashParts = () => {
   const h = window.location.hash.replace("#", "");
   const m = /^scenario-([a-z0-9-]{1,40})$/.exec(h);
   if (m) return { tab: "gate", scenario: m[1] };
-  return { tab: TABS.some((t) => t.id === h) ? h : "agent", scenario: null };
+  return { tab: TABS.some((t) => t.id === h) ? h : "agent", scenario: null, talk: h === "talk" }; // an old #talk link opens the Talk track dialog
 };
 
 export default function App() {
@@ -64,10 +62,12 @@ export default function App() {
   const [requested, setRequested] = useState(() => hashParts().scenario || scenarioFor(handoff));
   const [presenter, setPresenter] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
-  const [storyOn, setStoryOn] = useState(() => readView(STORY_PREFIX) === "story");
+  const [storyView, chooseStory] = useStoryView(STORY_PREFIX);
+  const storyOn = storyView === "story";
+  const [talkOpen, setTalkOpen] = useState(() => hashParts().talk);
+  const [lastRun, setLastRun] = useState(null); // the newest Agent run, for the Run file tab
   const [shellPrefs, setShellPrefs] = useState(readShellPrefs);
   const { theme, fontSize } = shellPrefs;
-  const [toggleKey, setToggleKey] = useState(0);
   const [resetSignal, setResetSignal] = useState(0);
   const [resetMsg, setResetMsg] = useState("");
 
@@ -79,19 +79,22 @@ export default function App() {
   useEffect(() => { applyFontSize(fontSize); saveShellPref("fontSize", fontSize); }, [fontSize]);
   useEffect(() => { getJson(`/api/scenarios?vertical=${encodeURIComponent(vertical)}`).then((j) => { setStory(j); setError(null); }, (e) => setError(e.message)); }, [vertical]);
   useEffect(() => {
-    const on = () => { const p = hashParts(); setTab(p.tab); setRequested(p.scenario); };
+    const on = () => { const p = hashParts(); setTab(p.tab); setRequested(p.scenario); if (p.talk) setTalkOpen(true); };
     window.addEventListener("hashchange", on);
     return () => window.removeEventListener("hashchange", on);
   }, []);
   const closeSheet = useCallback(() => {
     document.querySelector('[data-testid="menu-button"][aria-expanded="true"]')?.click();
   }, []);
-  const select = (id) => { closeSheet(); setTab(id); setRequested(null); try { window.history.replaceState(null, "", `#${id}`); } catch { /* ignore */ } };
+  const select = (id) => { setTab(id); /* the shared sheet closes itself when a nav item is chosen */ setRequested(null); try { window.history.replaceState(null, "", `#${id}`); } catch { /* ignore */ } };
   useEffect(() => {
-    const on = (event) => { if (event.detail?.on) closeSheet(); setStoryOn(!!event.detail?.on); };
+    const on = (event) => { if (event.detail?.on) closeSheet(); };
     window.addEventListener("story:view", on);
     return () => window.removeEventListener("story:view", on);
   }, [closeSheet]);
+  // Story on at load (remembered, or ?story=1): say so once the page (and so the agent column, which listens) has loaded, as choosing it does.
+  const loaded = Boolean(story) && info !== undefined;
+  useEffect(() => { if (loaded && storyOn) window.dispatchEvent(new CustomEvent("story:view", { detail: { on: true } })); }, [loaded]); // eslint-disable-line react-hooks/exhaustive-deps
   const pickScenario = (sid) => { try { window.history.replaceState(null, "", `#scenario-${sid}`); } catch { /* ignore */ } };
 
   useEffect(() => {
@@ -107,17 +110,16 @@ export default function App() {
   const reset = useCallback(async () => {
     const ok = await resetWorkspace().catch(() => false);
     setResetSignal((n) => n + 1);
+    setLastRun(null);
     setResetMsg(ok ? "Reset: your workspace's bands, receipts and runs are back to defaults." : "Reset failed on the server; the view was reset.");
     try { window.dispatchEvent(new Event("hmlab:reset")); } catch { /* no window */ }
   }, []);
 
   // Exit in the Story bar: back to Demo, remembered, and ?story=1 dropped from the address so a reload stays in Demo.
   const leaveStory = useCallback(() => {
-    try { localStorage.setItem(storyKey(STORY_PREFIX), "demo"); } catch { /* storage blocked */ }
     try { const u = new URL(window.location.href); if (u.searchParams.has("story")) { u.searchParams.delete("story"); window.history.replaceState(null, "", u); } } catch { /* no address to tidy */ }
-    setStoryOn(false);
-    setToggleKey((k) => k + 1);
-  }, []);
+    chooseStory("demo"); // remembered and announced (story:view off)
+  }, [chooseStory]);
 
   const switchMode = useCallback(async (next) => {
     if (!info || next === info.mode) return;
@@ -128,76 +130,51 @@ export default function App() {
 
   const hosted = story ? !!story.hosted : !!info?.hosted;
   const modeLines = { mock: hosted ? LINE_HOSTED : LINE_LOCAL, real: LINE_REAL };
+  const back = returnLinkFor("hitl-mfa-lab");
+  const verticals = story ? story.verticals : ["airlines"];
+  const talk = story ? [...story.talkTrack, ...story.scenarios.map((sc) => ({ id: `scenario-${sc.id}`, title: sc.title, say: sc.lesson }))] : [];
   return (
     <div className={`app${presenter ? " app--presenter" : ""}`}>
-      <header className="shell-bar">
-        <span className="shell-brand">
-          <span className="shell-logo brand-mark" aria-hidden="true">HITL</span>
-          <span className="shell-brand__text">
-            <h1 className="shell-brand__name">HITL MFA Lab</h1>
-            <span className="shell-brand__tag" title={WORKSPACES[vertical]}>{WORKSPACES[vertical]}</span>
-          </span>
-          {info?.mode === "real"
-            ? <span className="mode-chip" data-mode="real" data-testid="mode-badge">Real</span>
-            : <span className="mode-chip" data-mode="mock" data-testid="mode-badge">Mock</span>}
-        </span>
-        <TopMenu
-          mode={{ value: info?.mode === "real" ? "real" : "mock", onChange: switchMode, realAvailable: info?.realAvailable ?? null, realHint: REAL_HINT }}
-          theme={{ value: theme, onChange: (value) => setShellPrefs((old) => ({ ...old, theme: value })) }}
-          fontSize={{ value: fontSize, onChange: (value) => setShellPrefs((old) => ({ ...old, fontSize: value })) }}
-          present={{ active: presenter, onToggle: () => setPresenter((v) => !v) }}
-          talkTrack={{ active: tab === "talk", onToggle: () => select("talk") }}
-          help={{ onClick: () => setHelpOpen(true), title: "What this lab is, and what is simulated" }}
-          version={info?.version || null}
-          shelfUrl={shelf?.shelfUrl || null}
-          onReset={reset}
-        >
-          <nav className="shell-nav shell-bar__nav" aria-label="Lab sections">
-            <span className="shell-nav__list">
-              {TABS.map((t) => (
-                <a key={t.id} href={`#${t.id}`} aria-current={tab === t.id ? "page" : undefined}
-                  onClick={(e) => { e.preventDefault(); select(t.id); }}>{t.label}</a>
-              ))}
-            </span>
-            <StoryToggle key={toggleKey} prefix={STORY_PREFIX} />
-            <label className="shell-business top-menu__ctl">Business pack
-              <select aria-label="Business" data-testid="vertical-select" value={vertical} onChange={(e) => setVertical(e.target.value)}>
-                {(story ? story.verticals : ["airlines"]).map((v) => <option key={v} value={v}>{v}</option>)}
-              </select>
-            </label>
-            <span className="shell-sheet-mode">
-              <span className="section-label" id="sheet-mode-label">Mode</span>
-              <span className="seg" role="group" aria-labelledby="sheet-mode-label">
-                <button type="button" aria-pressed={info?.mode !== "real"} data-testid="sheet-mode-mock" onClick={() => switchMode("mock")}>Mock</button>
-                <button type="button" aria-pressed={info?.mode === "real"} aria-disabled={info?.realAvailable === false} data-testid="sheet-mode-real" title={info?.realAvailable === false ? REAL_HINT : undefined} onClick={() => { if (info?.realAvailable !== false) switchMode("real"); }}>Real{info?.realAvailable === false ? <svg className="ic" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" width="1.25em" height="1.25em"><rect x="5" y="10.5" width="14" height="10" rx="2" /><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3M12 14.5v2" /></svg> : null}</button>
-              </span>
-            </span>
-            <ReturnLink app="hitl-mfa-lab" variant="header" className="shell-return" />
-            <VerifyMark id="hitl-mfa-lab" className="shell-verify" />
-          </nav>
-        </TopMenu>
-      </header>
+      <ShellBar
+        brand={{ mark: "HITL", name: "HITL MFA Lab", href: "#agent" }}
+        nav={{ items: TABS, current: tab, onSelect: select }}
+        mode={{ value: info?.mode === "real" ? "real" : "mock", onChange: switchMode, realAvailable: info?.realAvailable ?? null, realHint: REAL_HINT }}
+        demoStory={{ value: storyView, onChange: chooseStory }}
+        present={{ active: presenter, onToggle: () => setPresenter((v) => !v) }}
+        talkTrack={{ active: talkOpen, onToggle: () => setTalkOpen((v) => !v) }}
+        onReset={reset}
+        help={{ onClick: () => setHelpOpen(true), title: "What this lab is, and what is simulated" }}
+        version={info?.version || null}
+        theme={{ value: theme, onChange: (value) => setShellPrefs((old) => ({ ...old, theme: value })) }}
+        fontSize={{ value: fontSize, onChange: (value) => setShellPrefs((old) => ({ ...old, fontSize: value })) }}
+        vertical={{ value: vertical, onChange: setVertical, options: verticals.map((v) => ({ id: v, label: BUSINESS_LABELS[v] || v })) }}
+        returnTo={back ? { href: back.href, label: back.label } : undefined}
+        shelfUrl={shelf?.shelfUrl || null}
+      />
       <main className="page">
         <ReturnLink app="hitl-mfa-lab" />
+        <h1 className="sr-only">HITL MFA Lab</h1>
         {error && <p className="app-error" role="alert">Could not load the lab ({error}). Is the server running?</p>}
         <p className="sr-only" role="status" aria-live="polite">{resetMsg}</p>
-        {!presenter && story && <div className="page-head"><p className="intro">{story.intro}</p></div>}
+        {!presenter && story && tab !== "agent" && <div className="page-head"><p className="intro">{story.intro}</p></div>}
         <div id={`panel-${tab}`}>
           {error ? null : !story || info === undefined ? <p className="muted">Loading...</p> : (
             <>
-              {presenter && tab !== "talk" && (
+              {presenter && tab !== "agent" && (
                 <aside className="presenter-say" data-testid="presenter-say" aria-label="Talk track">
-                  {story.talkTrack.filter((t) => (tab === "gate" || tab === "agent" ? ["say-first", "bands", "precedence", "ciba", "receipts", "pingid", "unverified"] : ["say-first"]).includes(t.id)).map((t) => <p key={t.id}><strong>{t.title}.</strong> {t.say}</p>)}
+                  {story.talkTrack.filter((t) => (tab === "gate" ? ["say-first", "bands", "precedence", "ciba", "receipts", "pingid", "unverified"] : ["say-first"]).includes(t.id)).map((t) => <p key={t.id}><strong>{t.title}.</strong> {t.say}</p>)}
                 </aside>
               )}
-              {tab === "agent" && <AgentRunTab story={story} mode={info?.mode === "real" ? "real" : "mock"} resetSignal={resetSignal} />}
+              {/* Kept mounted on every tab: going to Run file and back keeps the conversation, the evidence and a held approval. */}
+              <div hidden={tab !== "agent"}><AgentRunTab story={story} mode={info?.mode === "real" ? "real" : "mock"} resetSignal={resetSignal} onRecord={setLastRun} onEndStory={leaveStory} active={tab === "agent"} /></div>
               {tab === "gate" && <PolicyGate key={vertical} vertical={vertical} mode={info?.mode === "real" ? "real" : "mock"} story={story} resetSignal={resetSignal} requestedId={requested} onSelect={pickScenario} />}
               {tab === "diagram" && <DiagramTab vertical={vertical} resetSignal={resetSignal} />}
-              {tab === "talk" && <TalkTrack talk={story.talkTrack} scenarios={story.scenarios} />}
+              {tab === "runfile" && <RunFileTab record={lastRun} onLeave={() => select("agent")} />}
             </>
           )}
         </div>
       </main>
+      <TalkTrackDialog isOpen={talkOpen} onClose={() => setTalkOpen(false)} talk={talk} storageKey="hmlab-talk-track" />
       <ModeModal mode={info ? (info.mode === "real" ? "real" : "mock") : null} lines={modeLines} suppress={storyOn} storageKey="hmlab-mode" />
       <HelpDialog isOpen={helpOpen} onClose={() => setHelpOpen(false)} sections={HELP_SECTIONS} docsUrl="https://github.com/curtismu7/hitl-mfa-lab-LAB#readme" />
       {storyOn && !presenter ? (

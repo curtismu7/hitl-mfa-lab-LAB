@@ -7,7 +7,7 @@ export const BANNER = 'SIMULATED: a mock authorization policy, mock MFA step-up,
 export const HOSTED_BANNER = 'HOSTED SIMULATION: a mock authorization policy, mock MFA step-up, a mock CIBA out-of-band approval, and a mock AI Gateway hold confirmed by a mock PingID. Nothing here calls a real identity provider, gateway, policy engine or tenant.';
 
 export const TITLE = "HITL & MFA: {{castBrand}} asks a person before issuing a refund";
-export const INTRO = 'A {{castBrand}} flight-recovery agent attempts a refund in AirGuard Operations - Flight Irregularity Operations. The mock policy decides by amount band — PERMIT below the confirm bar, human consent in the confirm band, MFA step-up at the MFA bar, hard DENY above the ceiling — and CIBA requests out-of-band approval on the passenger\'s own device for a sensitive agent-initiated action, regardless of amount. Approval receipts are single-use and amount-bound. The tool stays create_transfer, so AirGuard TravelPay preserves the transfer story.';
+export const INTRO = 'A {{castBrand}} agent ({{castAgentId}}) attempts a refund{{castDesk}}. The mock policy decides by amount band — PERMIT below the confirm bar, human consent in the confirm band, MFA step-up at the MFA bar, hard DENY above the ceiling — and CIBA requests out-of-band approval on the {{castWho}}\'s own device for a sensitive agent-initiated action, regardless of amount. Approval receipts are single-use and amount-bound. The tool stays create_transfer in every business pack.';
 
 // status: measured = seen live in AI-DEMO2 (transfer gate + CIBA page); inferred = our reading; UNVERIFIED = not confirmed.
 export const FACTS = [

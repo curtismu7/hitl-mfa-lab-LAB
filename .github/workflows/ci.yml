@@ -44,3 +44,8 @@ jobs:
           [ "$hits" = "0" ]
       - name: No AI attribution
         run: bash scripts/check-no-ai-attribution.sh
+  # Agent + Evidence standard (criteria 24-28) and ui-patterns, run from meta main (sweep handoff b9).
+  standards:
+    uses: curtismu7/AI-DEMO-Standalone/.github/workflows/lab-standards.yml@main
+    permissions:
+      contents: read

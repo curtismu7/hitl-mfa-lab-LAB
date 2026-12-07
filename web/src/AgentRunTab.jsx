@@ -1,19 +1,22 @@
 // Agent run tab: a chat with the refunds agent on the left (the approved mock, docs/final-ui-standard/after-hitl-full-app.html in
 // AI-DEMO-Standalone; owner 2026-12-02: the agent interface is the whole idea, not a use-case list and a Run button). The visitor types a
 // request or picks a prompt; caseFor() reads it as one of the lab's own use cases or a typed amount the engine decides. The shared evidence
-// column is on the right. A hold pauses the reveal inside the turn and the lab's own human-beat
+// column is on the right: exactly the shared EvidenceColumn's five views, Flow first (owner go 2026-11-30). The lab's run-file tools (Raw event,
+// Import / Back to live runner, the downloads, Decisions, the request shape) are on the Run file tab, fed by onRecord (owner answer 2026-12-06). A hold pauses the reveal inside the turn and the lab's own human-beat
 // endpoints answer it — nothing is rebuilt. The reply is derived from the call's HTTP status and the run's hops (guide rule: nothing invented).
 // This tab always runs the lab's MOCK engine (POST /api/transfer), whatever the Mock | Real switch says (owner 2026-11-30): its hops are mock:true and
 // say so. The one real AI Gateway call lives on the Transfer gate tab.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import AgentColumn from "./agent-run/AgentColumn.jsx";
-import RunEvidence from "./RunEvidence.jsx";
+import EvidenceColumn from "./agent-run/EvidenceColumn.jsx";
 import AgentRunLayout from "./agent-run/AgentRunLayout.jsx";
 import useRevealedHops from "./agent-run/useRevealedHops.js";
 import Beat from "./agent-run/Beat.jsx";
 import { nowOf } from "./agent-run/nowLine.js";
 import { governanceOf } from "./agent-run/governance.js";
 import { Json } from "./components/JsonPane.jsx";
+import { AIRLINE } from "./brand/airlineBrand.js";
+import { BUSY } from "./agent-run/beatHost";
 import { runTool, respondConsent, startMfa, verifyMfa, startPush, respondPush, pollPush, bcAuthorize, respondCiba, decidePrivilege } from "./api";
 
 const DEMO_OTP = "123123"; // the labelled demo OTP the MFA beat shows (docs/talk-track.md)
@@ -158,15 +161,21 @@ async function answerBeat(body, approved) {
   return { approvalId: null, ok: false };
 }
 
-export default function AgentRunTab({ story, resetSignal }) {
+// The lab-proxy prefix: remembered column width, place and "Show each step" stay under one key behind the proxy and on the lab's own port.
+const LAB_ID = "/hitl-mfa-lab/";
+// The actors this lab's runs use, for the evidence column's starter card before the first run.
+const STARTER_CAST = ["agent", "authorize", "hitl", "idp", "mcp"];
+
+const AIRLINE_CAST = { castBrand: AIRLINE.name, castAgentId: "flight-recovery-agent", castWho: "passenger", castDesk: " in Flight Irregularity Operations" };
+
+export default function AgentRunTab({ story, resetSignal, onRecord, onEndStory, active = true }) {
   // Every scenario is opt-in and sends its own call. BOUND deliberately uses no receipt here: its $600 request must take
   // its own MFA step-up. The Transfer gate additionally demonstrates that the smaller receipt cannot discharge it.
   const cases = useMemo(() => story.scenarios, [story]);
   const [ran, setRan] = useState(cases[0]); // frozen when a request is sent (guide §15)
   const [run, setRun] = useState({ hops: [], key: 0 });
-  const [imported, setImported] = useState(null);
   const [turns, setTurns] = useState([]);
-  const liveRunRef = useRef(null);
+  const [soGen, setSoGen] = useState(0); // Start over's generation, passed to the Beat (criterion 25)
   const [selected, setSelected] = useState(null);
   const [pending, setPending] = useState(null); // { kind } while a human beat is open
   const [replayDue, setReplayDue] = useState(false);
@@ -179,7 +188,8 @@ export default function AgentRunTab({ story, resetSignal }) {
   useEffect(() => () => { generation.current += 1; }, []);
   const live = useRevealedHops({ hops: run.hops, runKey: run.key });
   useEffect(() => { if (live.last) setSelected(live.last.n); }, [live.revealed, run.key]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { setRun({ hops: [], key: 0 }); setTurns([]); setImported(null); setPending(null); setReplayDue(false); setRan(cases[0]); generation.current += 1; }, [resetSignal]); // eslint-disable-line react-hooks/exhaustive-deps
+  const clear = () => { generation.current += 1; setRun((r) => ({ hops: [], key: r.key + 1 })); setTurns([]); setSelected(null); setPending(null); setReplayDue(false); setRan(cases[0]); };
+  useEffect(() => { setRun({ hops: [], key: 0 }); setTurns([]); setPending(null); setReplayDue(false); setRan(cases[0]); generation.current += 1; }, [resetSignal]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The reveal reaches a hold or the end: only then does the turn read its answer and the approval card appear.
   const reached = live.held || live.done;
@@ -194,7 +204,6 @@ export default function AgentRunTab({ story, resetSignal }) {
   const runCase = async (useCase, said) => {
     if (!useCase) return;
     const token = beginRun();
-    setImported(null);
     setRan(useCase);
     replayed.current = false;
     setReplayDue(false);
@@ -222,7 +231,13 @@ export default function AgentRunTab({ story, resetSignal }) {
   };
 
   // The hold answers inside the turn: the human-beat endpoints clear it, then the retry joins the same run (same key): the hops already drawn stay, the new ones draw.
+  // An answer on its way (Approve or Decline until its retry settles): Start over waits instead of sending the opposite answer (BUSY).
+  const answering = useRef(false);
   const decide = async (approved) => {
+    answering.current = true;
+    try { await answerAndRetry(approved); } finally { answering.current = false; }
+  };
+  const answerAndRetry = async (approved) => {
     const token = beginRun();
     setPending(null);
     const id = Date.now();
@@ -277,7 +292,7 @@ export default function AgentRunTab({ story, resetSignal }) {
 
   const approval = pending && live.held ? (
     <div data-testid="approval">
-      <Beat title="Your approval is needed" generation={`${run.key}:${pending.kind}`} actions={(
+      <Beat title="Your approval is needed" generation={`${soGen}:${run.key}:${pending.kind}`} actions={(
         <div className="approval__actions">
           <button type="button" className="primary" data-testid="approval-approve" onClick={() => decide(true)}>Approve</button>
           <button type="button" data-testid="approval-decline" onClick={() => decide(false)}>Decline</button>
@@ -314,48 +329,59 @@ export default function AgentRunTab({ story, resetSignal }) {
     return { ...base, ...t.result };
   }), [turns, reached, pending, live.held, live.shown, run.key]); // eslint-disable-line react-hooks/exhaustive-deps
   const status = live.playing ? "running" : run.declined ? "refused" : live.held ? "held" : reply ? (reply.outcome === "DENY" || reply.outcome === "ERROR" ? "refused" : "done") : "ready";
-  liveRunRef.current = { run, turns, ran, live, selected, reply };
-  const importedRan = imported ? { title: imported.title || "Imported agent run" } : ran;
-  const onImport = (record) => {
-    beginRun(); // an old live response cannot overwrite the imported local record
-    liveRunRef.current = { run, turns, ran, selected, reply };
-    setImported(record);
-    setSelected(null);
-    setPending(null);
-    setReplayDue(false);
-  };
-  const onLeaveImport = () => {
-    const saved = liveRunRef.current;
-    beginRun(); // invalidate every pre-import continuation; a held run is cancelled, not silently answered later
-    setImported(null);
-    if (pendingOf(saved.run.body)) {
-      // An import invalidated this hold. Keep no actionable approval tied to an old generation.
-      setRun({ hops: [], key: 0 }); setTurns([]); setRan(cases[0]); setSelected(null); setPending(null); return;
-    }
-    setRun(saved.run);
-    live.skip(); // the preserved completed run is re-shown, not executed or re-animated behind the import
-    setTurns(saved.turns);
-    setRan(saved.ran);
-    setSelected(saved.selected);
-    setPending(null); // completed or refused runs stay read-only results; a failed live call is not made retryable by import
-  };
+  // Each run, as the Run file tab reads it: the use case, the visitor's turn(s) of this run, its hops and the HTTP answer.
+  const runTurns = turns.filter((t) => t.key === run.key && !t.result?.local);
+  const recordRef = useRef(onRecord);
+  recordRef.current = onRecord;
+  useEffect(() => {
+    if (!run.hops.length) return;
+    recordRef.current?.({
+      title: ran?.title || "Agent run", useCase: ran,
+      turns: runTurns.map((t) => ({ you: t.you, who: t.result?.who || null, text: t.result?.text || null, outcome: t.result?.outcome || null })),
+      hops: run.hops,
+      response: Number.isInteger(run.status) && run.body ? { status: run.status, body: run.body } : null,
+    });
+  }, [run, turns]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Start over (criterion 25): the kit denies a held call first through denyHeld, then calls onStartOver. The server keeps no conversation
+  // (each refund is its own call), so clearing the chat, the evidence and the type box's history here starts a fresh conversation.
+  // The business pack's own brand, agent and customer (/api/scenarios returns the filled cast; owner decision 2026-12-05).
+  const cast = { ...AIRLINE_CAST, ...(story?.cast || {}) };
+  const runRef = useRef(run);
+  runRef.current = run;
+  const denyHeld = useCallback(async () => {
+    if (answering.current) return BUSY;
+    const body = runRef.current.body || {};
+    if (!heldKindOf(body)) return true;
+    const beat = await answerBeat(body, false);
+    return Boolean(beat.ok);
+  }, []);
+  const startOver = useCallback(({ generation: gen, story: storyOn } = {}) => {
+    clear();
+    recordRef.current?.(null); // the Run file tab no longer shows the cleared run
+    setSoGen(gen || 0);
+    if (storyOn && onEndStory) onEndStory();
+  }, [onEndStory]); // eslint-disable-line react-hooks/exhaustive-deps -- clear only sets state
 
   return (
-    <AgentRunLayout
-      agent={<AgentColumn
-        agent={{ initials: "AI", name: imported ? "AirGuard imported run reader" : "AirGuard Airline flight-recovery agent", actingFor: imported ? "a local, read-only record · no API calls" : "a passenger · AirGuard Operations - Flight Irregularity Operations" }}
-        now={imported ? null : nowOf(live)}
-        status={imported ? "ready" : status}
-        starter={imported ? { title: "Reading a local agent-run record", blurb: "This imported file executes nothing and changes no policy. The evidence is labelled read-only. Back to live runner restores a completed run; an interrupted hold is cancelled rather than resumed with a stale approval." } : { title: "Ask me to refund a passenger", blurb: "Type it in your own words, or pick a prompt below. Every refund I make is checked by the policy first. It decides by amount, and some refunds wait for your approval before any money moves." }}
-        turns={imported ? [] : turnsForColumn}
-        scrollKey={imported ? imported.hops.length : last?.id}
-        chips={imported ? null : { label: "Try one", items: cases.filter(plain).map((c) => ({ id: c.id, text: promptOf(c), onPick: () => runCase(c) })) }}
-        picker={imported ? null : { heading: "All prompts", label: "All prompts", groups: GROUPS.map((label) => ({ label, items: cases.filter((c) => groupOf(c) === label).map((c) => ({ id: c.id, text: promptOf(c), title: c.title, testId: `prompt-${c.id}`, onPick: () => runCase(c) })) })).filter((g) => g.items.length) }}
-        beat={imported ? null : approval}
-        composer={imported ? null : { kind: "chat", placeholder: "Try: refund $300", maxLength: 200, running: live.playing, onSubmit: ask, history: turns.filter((t) => t.mine).map((t) => t.you) }} />}
-      evidence={<RunEvidence
-        run={imported ? { key: "import", hops: imported.hops, status: imported.response?.status, body: imported.response?.body, reply: imported.response ? replyOf(imported.response.body, imported.response.status) : null } : { ...run, reply }}
-        live={live} ran={importedRan} turns={imported ? imported.turns : turns.filter((t) => !t.result?.local).slice(-1)} selected={selected} onSelect={setSelected} onCloseDetail={() => setSelected(null)}
-        working={live.playing || Boolean(pending)} imported={imported} onImport={onImport} onLeave={onLeaveImport} />} />
+    <>
+      <AgentRunLayout labId={LAB_ID} onStartOver={startOver} denyHeld={denyHeld} heldAt="the transfer gate"
+        agent={<AgentColumn
+          agent={{ initials: "AI", name: `${cast.castBrand} ${cast.castAgentId.replace(/-agent$/, "")} agent`, actingFor: `a ${cast.castWho}${cast.castDesk ? ` · ${cast.castDesk.replace(/^ in /, "")}` : ""}` }}
+          now={nowOf(live)}
+          status={status}
+          starter={{ title: `Ask me to refund a ${cast.castWho}`, blurb: "Type it in your own words, or pick a prompt below." }}
+          turns={turnsForColumn}
+          scrollKey={last?.id}
+          chips={{ label: "Try one", items: cases.filter(plain).map((c) => ({ id: c.id, text: promptOf(c), onPick: () => runCase(c) })) }}
+          picker={{ heading: "All prompts", label: "All prompts", groups: GROUPS.map((label) => ({ label, items: cases.filter((c) => groupOf(c) === label).map((c) => ({ id: c.id, text: promptOf(c), title: c.title, testId: `prompt-${c.id}`, onPick: () => runCase(c) })) })).filter((g) => g.items.length) }}
+          beat={approval}
+          composer={{ kind: "chat", placeholder: "Try: refund $300", maxLength: 200, running: live.playing, onSubmit: ask, history: turns.filter((t) => t.mine).map((t) => t.you) }} />}
+        evidence={<EvidenceColumn hops={run.hops} shown={live.shown} selected={selected} onSelect={setSelected} onCloseDetail={() => setSelected(null)}
+          decision={reply ? { outcome: reply.outcome, text: reply.text } : null} started={run.hops.length > 0} runKey={run.key}
+          working={live.playing || Boolean(pending)} JsonView={Json} onReplay={live.replay} onSkip={live.playing ? live.skip : undefined}
+          saveTurns={runTurns} active={active} defaultView="flow" starterCast={STARTER_CAST} hint="Pick a step to see the actual request and response." />} />
+      <p className="muted agent-run-note" data-testid="agent-run-engine-note">This tab always runs the lab's mock engine, whatever the Mock | Real switch says, and its hops are labelled MOCK. Real runs and their full PingOne device authentication are on the <a href="#gate">Transfer gate</a> tab. The run file (raw events, downloads, import) is on the <a href="#runfile">Run file</a> tab.</p>
+    </>
   );
 }

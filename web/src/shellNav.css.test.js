@@ -2,24 +2,16 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
-// The nav lives in the shared TopMenu slot. The shared container query hides the
-// desktop nav below 600px and repeats it in the phone sheet; the app must override
-// its older red-pill and forced-wrapping styles, never the vendored package.
-describe("shell nav in the final-UI menu slot", () => {
-  const css = readFileSync(path.join(process.cwd(), "src", "app.css"), "utf8");
-
-  it("keeps one desktop row and does not force the nav to a second row on phones", () => {
-    expect(css).toContain(".shell-bar { position: sticky;");
-    expect(css).toContain("flex-wrap: nowrap;");
-    expect(css).not.toMatch(/\.shell-bar h1\s*\{[^}]*font-size/);
-    expect(css).not.toMatch(/\.shell-brand\s*\{[^}]*flex-wrap:\s*wrap/);
-    expect(css).not.toMatch(/\.shell-bar \.shell-nav a\[aria-current="page"\]\s*\{[^}]*background:\s*var\(--accent-gradient\)/);
-    expect(css).toMatch(/@container shell \(max-width: 599px\)[\s\S]*\.top-menu__row > \.shell-bar__nav\s*\{ display: none;/);
-  });
-
-  it("gives the repeated sheet nav readable stacked links", () => {
-    expect(css).toMatch(/\.shell-bar \.shell-nav \.shell-nav__list\s*\{[^}]*display:\s*flex/);
-    expect(css).toMatch(/@container shell \(max-width: 599px\)[\s\S]*\.shell-bar \.sheet \.shell-nav\s*\{[^}]*display:\s*grid/);
-    expect(css).toMatch(/@container shell \(max-width: 599px\)[\s\S]*\.shell-bar \.sheet \.shell-nav a\s*\{[^}]*min-height:\s*44px/);
-  });
+// Criterion 28 (top menu standard section 5, owner 2026-12-06): the shared ShellBar draws the bar; a lab never restyles it. The
+// pattern is the checker's CSS_28 (AI-DEMO-Standalone scripts/check-agent-standard.mjs): .shell-bar, .shell-brand, .top-menu, .tbtn,
+// .shell__menu with any BEM suffix, or exactly .pop or .sheet. The vendored sheets (standalone-ui.css, top-menu.css) are not lab CSS.
+const CSS_28 = /\.(?:shell-bar|shell-brand|top-menu|tbtn|shell__menu)(?:(?:__|--|-)[\w-]*)?(?![\w-])|\.(?:pop|sheet)(?![\w-])/;
+describe("no lab CSS on the bar", () => {
+  for (const file of ["app.css", "tokens.css"]) {
+    it(`${file} has no selector on the bar`, () => {
+      const css = readFileSync(path.join(process.cwd(), "src", file), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+      const selectors = [...css.matchAll(/([^{}]+)\{/g)].map((m) => m[1].trim()).filter((sel) => !sel.startsWith("@"));
+      expect(selectors.filter((sel) => CSS_28.test(sel))).toEqual([]);
+    });
+  }
 });

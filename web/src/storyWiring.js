@@ -172,7 +172,7 @@ function targetFor(doc, t, host, compact = false, win = window) {
 // ---- the live fact lines a bubble shows (what the video's take read from the page)
 function linesFor(doc, step) {
   switch (step.lines) {
-    case 'mode1': return () => ['mode: ' + (text(doc.querySelector('[data-testid=mode-badge]')) || 'Mock')];
+    case 'mode1': return () => ['mode: ' + (text(doc.querySelector('[data-testid=mode-seg] [aria-pressed=true]')) || 'Mock')];
     case 'scenario': return () => ['scenario: ' + ([...doc.querySelectorAll('[data-testid=step-pick] button')].find((b) => b.getAttribute('aria-pressed') === 'true')?.textContent.trim() || 'privilege-pingid')];
     case 'hold': return () => ['403 · -32600 · pending_approval'];
     case 'instructionId': return () => { const code = doc.querySelector('[data-testid=privilege-queue] td code') || doc.querySelector('[data-testid=real-approval]'); const v = code ? (code.value || code.textContent).trim() : ''; return v ? ['instruction id: ' + v] : []; };

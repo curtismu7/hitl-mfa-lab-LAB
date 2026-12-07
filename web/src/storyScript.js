@@ -14,7 +14,7 @@
 const REAL_STEP = 'privilege-pingid';   // the PRIVILEGE scenario chip, the one the video walks
 
 export const STEPS = [
-  { key: 'intro', type: 'bubble', trigger: 'load', target: '[data-testid=mode-badge]', prefer: 'below', lines: 'mode1', sampleKey: 'sample_intro' },
+  { key: 'intro', type: 'bubble', trigger: 'load', target: '[data-testid=mode-seg]', prefer: 'below', lines: 'mode1', sampleKey: 'sample_intro' },
 
   // The gate steps all live on the Transfer gate tab (the lab's default tab is Agent run): `tab` makes the engine open it (the host sets the hash), and StoryRoot opens
   // it before the first step. Every page action video/take.py makes between two bubbles is a prompt step here, so Next and Play for me never narrate a result the

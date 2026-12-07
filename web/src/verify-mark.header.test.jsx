@@ -25,34 +25,22 @@ function withShelf(payload) {
 }
 afterEach(() => { cleanup(); globalThis.fetch = real; });
 
-describe("verification mark in the header", () => {
-  it("shows this lab's own mark beside the Shelf link, and no other lab's", async () => {
-    withShelf({ shelfUrl: "http://shelf.example", demos: [{ id: "other-lab", verification: mark("in-progress", "In progress") }, { id: "hitl-mfa-lab", verification: mark("verified", "Verified", { note: "Every gate run on the mock" }) }] });
+// Criterion 28 (top menu standard Q5, owner 2026-12-06): the Verified / In progress mark belongs to the shelf, not to a customer-facing bar.
+// The vendored verify-mark files stay pinned (verify-mark.pin.test.js); the bar never renders the mark, whatever the shelf says.
+describe("no verification mark in the bar", () => {
+  it("the shelf's mark for this lab does not appear in the shared ShellBar; the Shelf link still does", async () => {
+    withShelf({ shelfUrl: "http://shelf.example", demos: [{ id: "hitl-mfa-lab", verification: mark("verified", "Verified", { note: "Every gate run on the mock" }) }] });
     render(<App />); toGate();
     await screen.findByRole("navigation", { name: "Lab sections" });
-    const bar = within(screen.getByTestId("top-menu"));
-    expect(await bar.findByText("Verified")).toBeInTheDocument();
     expect(await screen.findByTestId("shelf-link")).toBeInTheDocument();
-    expect(bar.queryByText("In progress")).toBeNull();
-    expect(document.querySelectorAll(".verify")).toHaveLength(1);
-    expect(bar.getByText("Verified").closest(".verify")).toHaveAttribute("title", expect.stringContaining("Every gate run on the mock"));
+    expect(within(screen.getByTestId("shell-bar")).queryByText("Verified")).toBeNull();
+    expect(document.querySelector(".verify")).toBeNull();
   });
 
-  it("shows nothing when the lab is opened on its own port (no demos), the shelf has no mark for it, or the mark is none", async () => {
-    for (const payload of [{ shelfUrl: "http://shelf.example" }, { shelfUrl: "http://shelf.example", demos: [{ id: "hitl-mfa-lab", verification: null }] }, { shelfUrl: "http://shelf.example", demos: [{ id: "hitl-mfa-lab", verification: mark("none", "None") }] }]) {
-      withShelf(payload);
-      const { unmount } = render(<App />); toGate();
-      await screen.findByRole("navigation", { name: "Lab sections" });
-      const bar = within(screen.getByTestId("top-menu"));
-      expect(await screen.findByTestId("shelf-link")).toBeInTheDocument(); // the shelf answered, and still no badge
-      expect(document.querySelector(".verify")).toBeNull();
-      unmount();
-    }
-  });
-
-  it("App.jsx renders exactly one VerifyMark for the shelf id inside TopMenu (removing the line fails this and the first test)", () => {
+  it("App.jsx renders the bar through ShellBar and never a VerifyMark", () => {
     const src = fs.readFileSync(path.join(process.cwd(), "src", "App.jsx"), "utf8");
-    expect(src.match(/<VerifyMark id="hitl-mfa-lab" className="shell-verify" \/>/g)).toHaveLength(1);
+    expect(src).toMatch(/<ShellBar\b/);
+    expect(src).not.toMatch(/<VerifyMark\b/);
     expect(JSON.parse(fs.readFileSync(path.join(process.cwd(), "..", "docs", "shelf-entry.json"), "utf8")).demos[0].id).toBe("hitl-mfa-lab");
   });
 });

@@ -385,3 +385,16 @@ describe("the verdict bubble reads the heading, not the run-together text (STORY
     host.dispose();
   });
 });
+
+// Criterion 28 (sweep): the shared ShellBar has no mode badge. The Story's first bubble and its "mode:" line point at the bar's Mock/Real
+// segmented control and read the pressed button (video/take.py reads the same).
+describe("the intro bubble points at the shared bar's Mode control", () => {
+  it("targets mode-seg and reads its pressed button", () => {
+    document.body.innerHTML = '<span data-testid="mode-seg"><button aria-pressed="false">Mock</button><button aria-pressed="true">Real</button></span>';
+    const host = createHost();
+    const intro = buildSteps({ captions: CAPTIONS, host }).find((s) => s.key === "intro");
+    expect(document.querySelector(intro.target)).toBe(document.querySelector("[data-testid=mode-seg]"));
+    expect(intro.lines()).toEqual(["mode: Real"]);
+    host.dispose();
+  });
+});

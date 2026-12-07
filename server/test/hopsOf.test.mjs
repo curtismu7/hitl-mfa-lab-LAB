@@ -78,3 +78,18 @@ test('criterion 22: every label trace.js can emit maps to a plain title', () => 
     assert.notEqual(h.title, h.kind, `${label} -> ${h.title}`);
   }
 });
+
+// Catalog text names the lab's own actors (sweep handoff step b4; shared/hop-detail README, Rules): hopsOf passes NAMES for every
+// lane it uses, so a catalog line with {from}/{to} reads "the refunds agent", never a lane label this lab does not have.
+import { NAMES } from '../src/hopsOf.js';
+import { enrichHop } from '../src/vendor/hopDetail.mjs';
+test('b4: NAMES covers every lane hopsOf emits, and fills {from}/{to} with the lab\'s own actors', () => {
+  const runs = decisions.map(([, args]) => ({ hops: buildHops(args), decision: args.decision }));
+  const lanes = new Set(runs.flatMap((run) => hopsOf(run, { mode: 'mock' }).flatMap((h) => [h.from, h.to])));
+  for (const lane of lanes) assert.ok(NAMES[lane], `lane ${lane} has no name`);
+  const filled = enrichHop({ n: 1, kind: 'prompt', label: 'x', from: 'agent', to: 'authorize', verdict: 'ok' }, catalog, {}, { names: NAMES });
+  const text = JSON.stringify([filled.title, filled.fact, filled.spec]);
+  assert.doesNotMatch(text, /\{(from|to|From|To)\}/);
+  assert.doesNotMatch(text, /the BFF|Mock IdP/);
+  for (const run of runs) for (const h of hopsOf(run, { mode: 'mock' })) assert.doesNotMatch(JSON.stringify([h.fact, h.spec]), /\{(from|to|From|To)\}/, `hop ${h.n}`);
+});

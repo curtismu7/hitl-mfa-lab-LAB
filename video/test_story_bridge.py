@@ -72,8 +72,11 @@ class Payload(unittest.TestCase):
 class TakeShell(unittest.TestCase):
     def test_the_take_sets_the_theme_through_the_final_ui_view_controls(self):
         source = (Path(__file__).resolve().parent / "take.py").read_text()
-        self.assertIn('page.locator(f"[data-testid=top-theme-{THEME}]")', source)
+        # The shared ShellBar's View popover (view-theme-<value>); the bar has no mode badge, the take reads the Mode control.
+        self.assertIn('page.click(f"[data-testid=view-theme-{THEME}]")', source)
         self.assertNotIn('#theme-select', source)
+        self.assertNotIn('mode-badge', source)
+        self.assertIn('agent-run:take', source)
 
 
 class Wording(unittest.TestCase):

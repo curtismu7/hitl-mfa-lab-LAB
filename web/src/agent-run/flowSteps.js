@@ -6,7 +6,7 @@ const KNOWN = ["browser", "page", "agent", "llm", "bff", "idp", "mcp-as", "gatew
 export const stepsOf = (hops = [], shown = hops.length) => hops.slice(0, Math.max(0, shown)).filter((h) => h.from !== h.to && h.verdict !== "skip");
 export const toneOf = (hop) => hop?.verdict === "ok" ? "ok" : ["deny", "error"].includes(hop?.verdict) ? "deny" : ["held", "obligation"].includes(hop?.verdict) ? "wait" : "info";
 
-export const actorLabel = (id) => actorOf(id).label;
+export const actorLabel = (id, real = false) => actorOf(id, real).label;
 
 // Stable known-cast order; unknown ids are explicit, never silently relabelled as a familiar actor.
 export function actorsForFlow(hops = []) {

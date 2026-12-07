@@ -1,4 +1,4 @@
-import { actorOf, isNote, verdictState, verdictWord } from "../evidence/lanes";
+import { actorOf, isNote, readsReal, verdictState, verdictWord } from "../evidence/lanes";
 import { callOf, callText, statusOf } from "../evidence/calls";
 import { Tag } from "../evidence/Tag";
 import { visible } from "../evidence/safeText";
@@ -17,7 +17,8 @@ export default function TurnSteps({ steps }) {
         const n = hop.n ?? index + 1;
         const call = callOf(hop, list);
         const status = statusOf(call);
-        const who = isNote(hop) ? actorOf(hop.from).label : `${actorOf(hop.from).label} to ${actorOf(hop.to).label}`;
+        const real = readsReal(hop, list);
+        const who = isNote(hop) ? actorOf(hop.from, real).label : `${actorOf(hop.from, real).label} to ${actorOf(hop.to, real).label}`;
         return (
           <li key={`${n}-${index}`} className="turn-steps__item" data-testid={`turn-step-${n}`}>
             <span className="turn-steps__n">{n}</span>

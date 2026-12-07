@@ -253,17 +253,13 @@ export function createStory({ steps, captions, overlay, host, store = null, pref
     clearHold();
     holdRemaining = holdMs(secs, st.speed, floorSecs); holdEndsAt = 0;
     const slide = s.type === 'slide';
-    const my = gen;
     holdAction = async () => {
       holdTimer = null;
       // Send only the first time the prompt is shown: after Back the viewer may have edited or already sent the question.
       const asked = passed.has(shown[st.pos]) || safe(() => !!(host.runStarted && host.runStarted(marker)), false);   // the viewer may already have pressed Send
       if (s.prompt && !asked) {
-        try { await host.send(s); } catch { if (my === gen) { stopPlay('Play stopped: the question could not be sent.'); emit(); } return; }
+        try { host.send(s); } catch { stopPlay('Play stopped: the question could not be sent.'); emit(); return; }
       }
-      // Manual navigation invalidates this hold. A settled send must not move the
-      // viewer off the step they selected, nor resume a stopped or paused Play.
-      if (my !== gen || !st.playing || st.paused) return;
       await next({ fromPlay: true });
     };
     holdSlide = slide;

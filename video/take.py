@@ -161,13 +161,18 @@ def wait_for_owner(page, selector, what, timeout_s=None, on_tick=None):
         time.sleep(1)
     raise RuntimeError(f"the owner did not act within {limit}s: {what} was never pressed")
 
+def take_on(page, on):
+    """Tell the shared agent column a take is running (criterion 24: it opens and shows each step); off again at the end."""
+    page.wait_for_selector("[data-testid=agent-column]", state="attached")  # mounted on every tab once the page has loaded
+    page.evaluate("on => window.dispatchEvent(new CustomEvent('agent-run:take', { detail: { on } }))", on)
+
 def switch_source(page, source):
     """The lab's Mock/Real switch. The page reloads itself on success, so wait for the fresh mode badge."""
     r = api("/api/mode", {"source": source})
     if r.get("source") != source:
         raise RuntimeError(f"could not switch the lab to {source}: {r}")
     page.wait_for_timeout(1500)
-    page.reload(); page.wait_for_selector("[data-testid=mode-badge]"); page.wait_for_timeout(1200)
+    page.reload(); page.wait_for_selector("[data-testid=mode-seg]"); take_on(page, True); page.wait_for_timeout(1200)
     log("lab switched to", source)
 
 def main():
@@ -189,10 +194,9 @@ def main():
         ctx.add_init_script("try { sessionStorage.setItem('hmlab-mode-seen-mock', '1'); sessionStorage.setItem('hmlab-mode-seen-real', '1'); } catch (e) {}")
         ctx.add_init_script(overlay_script())
         page = ctx.pages[0] if ctx.pages else ctx.new_page()
-        page.goto(APP + "/"); page.wait_for_selector("[data-testid=mode-badge]")
-        theme = page.locator(f"[data-testid=top-theme-{THEME}]")
-        if theme.count():
-            page.click("[data-testid=view-menu]"); theme.click()
+        page.goto(APP + "/"); page.wait_for_selector("[data-testid=mode-seg]"); take_on(page, True)
+        page.click("[data-testid=view-menu]")  # the shared ShellBar's View popover holds the theme (view-theme-<value>)
+        page.click(f"[data-testid=view-theme-{THEME}]"); page.keyboard.press("Escape")
         if not HEADLESS:
             subprocess.run(["osascript", "-e", 'tell application "System Events" to set frontmost of (first process whose name is "Google Chrome for Testing") to true'], capture_output=True)
         page.bring_to_front(); page.wait_for_timeout(1500)
@@ -214,7 +218,7 @@ def main():
         g["crop"] = {"w": round(g["innerW"] * dpr), "h": round(g["innerH"] * dpr),
                      "x": round((g["screenX"] - ORIGIN_X) * dpr), "y": round((g["screenY"] - ORIGIN_Y + (g["outerH"] - g["innerH"])) * dpr)}
         (WORK / "ready.json").write_text(json.dumps(g)); log("ready", g)
-        page.evaluate("o => window.__cm.cap(o)", dict(n=0, total=TOTAL, title="Test frame", text="This is the recording area. Nothing is being recorded yet.", target="[data-testid=mode-badge]"))
+        page.evaluate("o => window.__cm.cap(o)", dict(n=0, total=TOTAL, title="Test frame", text="This is the recording area. Nothing is being recorded yet.", target="[data-testid=mode-seg]"))
         if WAIT_GO:
             log("waiting for go.flag")
             while not (WORK / "go.flag").exists():
@@ -303,14 +307,14 @@ def main():
                 show_slide(SLIDES["sample_note"], extra=2.0, name="sample_note", cap=16.0)
             # No opening title card (owner, 2026-11-28): the film starts straight on the lab page.
             page.evaluate("() => window.__cm.clear()")
-            page.goto(APP + "/#gate"); page.wait_for_selector("[data-testid=mode-badge]"); page.wait_for_selector("[data-testid=step-pick]"); page.wait_for_timeout(1200)
-            badge = page.inner_text("[data-testid=mode-badge]").strip()
+            page.goto(APP + "/#gate"); page.wait_for_selector("[data-testid=mode-seg]"); take_on(page, True); page.wait_for_selector("[data-testid=step-pick]"); page.wait_for_timeout(1200)
+            badge = page.inner_text("[data-testid=mode-seg] [aria-pressed=true]").strip()  # the shared bar's pressed Mock/Real button
             log("mode badge:", badge)
             if not SAMPLE and not REHEARSE and badge.strip().lower() != "real":
                 raise RuntimeError(f"the real take needs the header badge to say Real (it says {badge!r})")
             # Scene 1: the lab and the mode pill
             bubble(1, STEPS["sample_intro" if SAMPLE else "intro"]["title"], STEPS["sample_intro" if SAMPLE else "intro"]["text"],
-                   "[data-testid=mode-badge]", prefer="below", lines=["mode: " + badge])
+                   "[data-testid=mode-seg]", prefer="below", lines=["mode: " + badge])
             page.evaluate("() => window.__cm.clear()")
             show_slide(SLIDES["real_vs_sim"], extra=2.0, name="slide-real-vs-sim", cap=44.0)
             page.evaluate("() => window.__cm.clear()")
@@ -541,6 +545,8 @@ def main():
             show_slide(closing, extra=3.0, name="closing", cap=48.0)
             result["ok"] = ok
         finally:
+            try: take_on(page, False)
+            except Exception: pass
             log("stopping recording")
             if ff is not None:
                 try: ff.send_signal(signal.SIGINT)

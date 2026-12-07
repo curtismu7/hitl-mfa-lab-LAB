@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { rawHttp, withServer } from './helpers.js';
+import { AIRLINE, findRetiredNames } from '../src/brand/airlineBrand.js';
 
 test('GET /api/health answers demo-health/1, ready and offline', async () => {
   await withServer(async (url) => {
@@ -88,7 +89,7 @@ test('GET /api/scenarios returns the filled story; customer.config.json is read 
     let j = await (await fetch(`${url}/api/scenarios`)).json();
     assert.equal(j.scenarios.length, 9);
     assert.deepEqual(j.verticals, ['airlines', 'retail', 'health', 'finance']);
-    assert.match(j.title, /AirGuard Airline/);
+    assert.equal(j.title, `HITL & MFA: ${AIRLINE.name} asks a person before issuing a refund`); // PingAir brand (spec 2026-12-05)
     assert.equal(j.scenarios.find((s) => s.id === 'permit-low-value').call.amount, 120);
     assert.equal(j.scenarios.find((s) => s.id === 'permit-low-value').expected, 'PERMIT');
     assert.ok(!/\{\{/.test(JSON.stringify(j)), 'no unfilled token');
@@ -96,10 +97,10 @@ test('GET /api/scenarios returns the filled story; customer.config.json is read 
     assert.ok(j.facts.some((f) => f.id === 'receipt-amount-bound' && f.status === 'measured'));
     assert.ok(j.tools.length >= 1, 'the tool list ships with the story');
     j = await (await fetch(`${url}/api/scenarios?vertical=finance`)).json();
-    assert.match(j.rule.appliesTo, /airguard/);
-    assert.equal(j.title, "HITL & MFA: AirGuard TravelPay asks a person before issuing a refund");
+    assert.match(j.rule.appliesTo, /fabrikam/);
+    assert.equal(j.title, "HITL & MFA: Fabrikam Bank asks a person before issuing a refund"); // owner 2026-12-05: the non-airline packs keep their own brands
     j = await (await fetch(`${url}/api/scenarios?vertical=__proto__`)).json();
-    assert.match(j.rule.appliesTo, /airguard/, 'unknown vertical keeps the AirGuard default');
+    assert.match(j.rule.appliesTo, new RegExp(AIRLINE.host), 'unknown vertical keeps the airline default');
     fs.writeFileSync(file, JSON.stringify({ cast: { host: 'customhost' } }));
     j = await (await fetch(`${url}/api/scenarios`)).json();
     assert.match(j.rule.appliesTo, /customhost/);
@@ -384,4 +385,26 @@ test('GET /api/shelf is reachable with no web build: returns the SHELF_URL (trai
     const p = await fetch(`${url}/api/shelf`, { method: 'POST', headers: { 'content-type': 'application/json', origin: url }, body: '{}' });
     assert.notEqual(p.status, 200);
   }, { env: { STANDALONE_ENV: '/nonexistent/settings.env', SHELF_URL: 'https://shelf.example:8443/' } });
+});
+
+// PingAir brand (handoff step d, spec 2026-12-05-pingair-brand.md): the airline pack reads AIRLINE; owner decision 2026-12-05: retail,
+// health and finance go back to their own brands, agents and hosts. No retired airline name in any pack's filled story.
+test('every business pack renders without a retired airline name; the airline pack is PingAir, the others their own brands', async () => {
+  await withServer(async (url) => {
+    const want = {
+      airlines: [AIRLINE.name, 'flight-recovery-agent', AIRLINE.host],
+      retail: ['Northwind Retail', 'orders-agent', 'northwind'],
+      health: ['Contoso Health', 'claims-agent', 'contoso'],
+      finance: ['Fabrikam Bank', 'payments-agent', 'fabrikam'],
+    };
+    for (const [vertical, [brand, agent, host]] of Object.entries(want)) {
+      const text = await (await fetch(`${url}/api/scenarios?vertical=${vertical}`)).text();
+      assert.deepEqual(findRetiredNames(text), [], `${vertical}: retired airline names`);
+      const j = JSON.parse(text);
+      assert.equal(j.title, `HITL & MFA: ${brand} asks a person before issuing a refund`, vertical);
+      assert.ok(text.includes(agent), `${vertical}: agent ${agent}`);
+      assert.match(j.rule.appliesTo, new RegExp(host), `${vertical}: host ${host}`);
+      if (vertical !== 'airlines') assert.ok(!/flight|passenger|PingAir/i.test(j.intro ?? ''), `${vertical}: no airline wording in the intro`);
+    }
+  });
 });
