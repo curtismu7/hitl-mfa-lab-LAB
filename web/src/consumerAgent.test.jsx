@@ -205,6 +205,26 @@ describe("B5 reload and Start over", () => {
     expect(screen.queryByTestId("approval")).toBeNull();
   });
 
+  it.each([
+    ["held", { status: "held", steps: [hop(1), hop(2, "held")] }],
+    ["declined", { status: "refused", outcome: "DENY", text: "The action was declined; nothing ran.", ucId: undefined }],
+    ["pending", { status: "pending" }],
+    ["failed", { status: "error", outcome: "ERROR", text: "The transfer failed and cannot be resumed." }],
+  ])("a %s turn stays text-only through two reloads", async (_name, savedTurn) => {
+    const { saveChat } = await import("./agent-run/chatResume.js");
+    saveChat("/hitl-mfa-lab/", [{ id: 9, you: promptOf(STORY.scenarios[1]), ucId: "consent-hitl", ...savedTurn }]);
+    for (let reload = 0; reload < 2; reload += 1) {
+      cleanup();
+      calls = [];
+      await start();
+      await within(screen.getByTestId("turns")).findByText(/The previous call had not finished|The action was declined/);
+      await waitFor(() => expect(screen.getByTestId("composer-input")).toBeEnabled());
+      await waitFor(() => expect(screen.queryByTestId("story-toggle-story")).not.toBeDisabled());
+      expect(calls.filter((c) => c.url === "/api/transfer")).toHaveLength(0);
+      expect(screen.queryByTestId("approval")).toBeNull();
+    }
+  });
+
   it("persists an approved retry in its own turn without reopening the hold after reload", async () => {
     const { loadChat } = await import("./agent-run/chatResume.js");
     await start();
@@ -257,6 +277,18 @@ describe("B5 reload and Start over", () => {
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
     expect(calls.filter((c) => c.url === "/api/transfer")).toHaveLength(1);
   });
+
+  it("a completed custom amount makes Story available after reload without another transfer", async () => {
+    const { saveChat } = await import("./agent-run/chatResume.js");
+    saveChat("/hitl-mfa-lab/", [{ id: 3, you: "refund $125", text: "Done: the transfer of $125 executed.", who: "Agent", status: "done", outcome: "PERMIT", ucId: "typed-125" }]);
+    window.history.replaceState(null, "", "/?story=1");
+    render(<App />);
+    await screen.findByTestId("agent-column");
+    await screen.findByText("Done: the transfer of $125 executed.");
+    await waitFor(() => expect(globalThis.__auto).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId("story-toggle-story")).toHaveAttribute("aria-pressed", "true"));
+    expect(calls.filter((c) => c.url === "/api/transfer")).toHaveLength(0);
+  }, 10000);
 
   it("a finished Mock restore has an outcome, and Real restores text without any POST", async () => {
     mock = false;

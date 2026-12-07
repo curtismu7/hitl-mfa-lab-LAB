@@ -369,7 +369,7 @@ export default function AgentRunTab({ story = null, mode = "mock", modeKnown = t
   };
   const turnsForColumn = useMemo(() => turns.map((t, i) => {
     const isLast = i === turns.length - 1;
-    const base = { id: t.id, you: t.you, steps: stepsOf(t), ucId: t.ucId, ...(t.status ? { status: t.status } : {}), ...(t.answeredHold ? { answeredHold: true } : {}) };
+    const base = { id: t.id, you: t.you, steps: stepsOf(t), ucId: t.ucId, ...(t.status ? { status: t.status } : {}), ...(t.interrupted ? { interrupted: true } : {}), ...(t.answeredHold ? { answeredHold: true } : {}) };
     if (t.restored) return { ...base, who: "Agent", text: t.text || "The previous call had not finished when this page was closed. It was not sent again.", local: true };
     if (!t.result || (isLast && !reached && !t.result.local)) return { ...base, working: true };
     return { ...base, ...t.result };
@@ -410,7 +410,7 @@ export default function AgentRunTab({ story = null, mode = "mock", modeKnown = t
   const restoredForStory = useRef(null);
   const restoredTurn = [...turns].reverse().find((t) => t.restored);
   if (restoredTurn && !restoredForStory.current) restoredForStory.current = restoredTurn;
-  const rebuilds = restoredForStory.current && mode === "mock" && restoredForStory.current.ucId && !restoredForStory.current.interrupted && !["note", "handoff", "refused", "nomatch"].includes(restoredForStory.current.status);
+  const rebuilds = restoredForStory.current && mode === "mock" && cases.some((c) => c.id === restoredForStory.current.ucId) && !restoredForStory.current.interrupted && !["note", "handoff", "refused", "nomatch"].includes(restoredForStory.current.status);
   useEffect(() => {
     const restoreSettled = turns.some((t) => !t.restored && t.result?.outcome);
     if (resumeKnown && (!rebuilds || restoreSettled)) setStoryReady(true);
