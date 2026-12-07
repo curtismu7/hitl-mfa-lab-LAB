@@ -4,6 +4,16 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import fs from "node:fs";
 import path from "node:path";
+import { useState } from "react";
+
+// These legacy cases exercise the details page. Production and consumer/Story suites use Site by default.
+vi.mock("./agent-run/useStartView.js", async (importOriginal) => {
+  const original = await importOriginal();
+  return { ...original, default: (labId) => {
+    const [view, setView] = useState(() => original.startViewOf(labId, "details"));
+    return [view, (next) => { if (original.VIEWS.includes(next)) { globalThis.sessionStorage.setItem(`agent-run.view:${labId}`, next); setView(next); } }];
+  } };
+});
 
 vi.mock("./api", () => ({
   getJson: vi.fn(async (url) => {

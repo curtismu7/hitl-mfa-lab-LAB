@@ -1,6 +1,7 @@
 // Site content only. Every customer action sends an existing Agent prompt verbatim; the shared kit hides anything else.
 export const SITE = {
   hero: { title: "PingAir flight recovery", blurb: "Ask the flight-recovery agent to refund a passenger. Its authorization and human-approval steps stay visible." },
+  story: { header: "HITL MFA: an agent's refund, approved by a person", lead: "Ask for a refund, answer a simulated human-approval hold, and inspect the same run's evidence." },
   section: "What would you like to do?",
   assistant: "PingAir flight recovery",
   nav: [

@@ -86,7 +86,10 @@ import ConsumerViews from "./agent-run/ConsumerViews.jsx";
 import useChatResume from "./agent-run/useChatResume.js";
 import { site } from "./site.js";
 
-useChatResume({ labId: LAB_ID, turns, setTurns, mode, modeKnown: infoLoaded, rebuild: (turn) => rerunInPlace(turn) }); // modeKnown once /api/info answered; Mock only; Real never re-runs
+useChatResume({ labId: LAB_ID, turns, setTurns, mode, modeKnown: infoLoaded, rebuild: (turn, { noHold }) => rerunInPlace(turn, { noHold }) }); // modeKnown once /api/info answered; Mock only; Real never re-runs
+// rebuild is never handed a turn that was on hold (any held, obligation or held-tool step with no ok hitl-receipt after it, even under a PERMIT outcome; a held receipt is a pending approval and answers nothing), pending, in error or still working. noHold is
+// true only for a turn whose hold was answered: rebuild it from its final result (its steps and reply after approval), never by running up to
+// the hold again. noHold false means the turn never held, so a plain re-run is right.
 const agentEl = <AgentColumn agent={...} turns={turns} live={live} composer={...} /* starter, picker, renderTurn as today */ />;
 return (
   <ConsumerViews labId={LAB_ID} site={site} user={userId} prompts={prompts} busy={busy} onAsk={(text) => say(text)}
@@ -96,11 +99,17 @@ return (
 );
 ```
 
+**Set `infoLoaded` and `mode` in the same update** (one `setState` of the `/api/info` answer, or both inside the same handler so React batches them). If `infoLoaded` turns true one render before `mode` becomes `'real'`, `useChatResume` (and auto Story's `modeKnown`) sees the stale `'mock'` for that render and rebuilds the remembered chat in Mock.
+
+**`infoLoaded` (Story's `modeKnown`) stays false until `/api/info` has answered, and stays false when it fails: never default `mode` to `'mock'` in a `catch`.** A Real lab whose `/api/info` failed would otherwise look like Mock, and Play for me would answer a hold for the presenter. The kit enforces the rest: auto Story's mode is `story.mode` only (ConsumerViews never falls back to the ShellBar's mode, whose state may still be its `'mock'` default), it starts only when `modeKnown` is true **and** `mode` is exactly `'mock'` or `'real'`, and its host treats anything but `'mock'` as Real.
+
+
 - `site.js`: `{ nav: [{ label, prompt }], hero: { title, blurb }, section, cards: [{ id, title, sub, price?, cta, prompt }], trips?: { title, blurb, cta, prompt }, fine, assistant? }`.
   Every `prompt` verbatim from the lab's What to type list (a missing one hides its button); at most two nav items and three cards; "made up for this lab" in `fine` wherever a price appears.
 - The agent is mounted once and portalled into the view on screen (`AgentSlot`), so a view switch never re-mounts it or re-runs anything. The view switch is the ShellBar's one `extra`: `ViewSwitch.jsx`, a plain neutral `tbtn` ("Show details" on the consumer views, "Consumer view" on details), allowlisted by criterion 28's check. ConsumerViews sets `extra` itself, so a `shellBar.extra` the lab passes is replaced.
 - `AgentColumn` gains `live` (the lab's `useRevealedHops` result: the newest turn works while it plays), `panel` (the P5 control-panel slot, above the chips and composer,
   never reset by Start over) and `renderTurn(t, { showSteps, thinking, stepsNode, mark })`. The avatar is the Ping mark everywhere. Start over also clears the stored chat.
+- **Auto Story (A4, spec `docs/specs/2026-12-07-auto-story.md`):** pass `story={{ runHops: () => run.hops, held, answerHold, mode, modeKnown: infoLoaded }}` and the Demo | Story control appears as top-menu T2; the walk (`shared/story/useAutoStory.js`) starts on the site, moves to details after the first answer and ends back on the site; Exit returns to the starting view and nothing is re-run. Story never starts before `modeKnown` is true and `mode` is `'mock'` or `'real'` (a mode it was never told is refused; see the `/api/info` note above); only `mode: 'mock'` is Mock (anything else, missing included, is Real, and Play never approves a hold in Real); a Mock/Real switch ends the Story. Prompts carry their Mock `outcome`; `site.story = { header, lead }`. This makes `agent-run` import `../story/useAutoStory.js`, statically, so **`agent-run` and `shared/story` are vendored together**: copy `shared/story` to `web/src/story/` whenever you copy this folder, or the lab's build fails. `scripts/check-agent-standard.mjs` (row `24.story`) fails a lab whose agent-run has this ConsumerViews unless every web file `shared/story/story.sha256` pins is in `web/src/story/`, byte for byte (an old hand-written story folder with only the new hook fails too).
 - The mode notice and other `overlays` render in every view, so the notice shows once on load, never over the first Show details.
 - Tests: set `test.env.VITE_START_VIEW = "details"` in the lab's vite config (its existing suites test the details page).
 

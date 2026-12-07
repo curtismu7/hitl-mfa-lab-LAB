@@ -80,6 +80,7 @@ describe("Run file tab", () => {
     expect(screen.getByTestId("import-notice")).toHaveTextContent("read-only"); // effects must not erase the successful import notice
     expect(screen.getByTestId("verdict-banner")).toHaveTextContent("ALLOWED"); // the rich export carries the actual HTTP answer
     expect(screen.getAllByTestId(/^evtab-/).map((t) => t.dataset.view)).toEqual(["sequence", "reel", "topology", "tokens", "flow"]);
+    expect(screen.getByTestId("evtab-sequence")).toHaveAttribute("aria-pressed", "true");
     const canonical = new File([JSON.stringify({ format: "agent-run/1", turns: [], hops: hops4 })], "canonical.json");
     fireEvent.change(screen.getByTestId("import-run"), { target: { files: [canonical] } });
     await waitFor(() => expect(screen.queryByTestId("verdict-banner")).toBeNull()); // no HTTP answer: no verdict is invented

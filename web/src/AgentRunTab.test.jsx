@@ -424,15 +424,15 @@ describe("Reset invalidates every async continuation", () => {
 });
 
 // Owner answer 2026-12-06 (sweep, hitl-mfa-lab-LAB): the evidence column is exactly the shared EvidenceColumn's five views; "Timeline" is
-// "Sequence"; Flow still opens first (standard owner decision 1). Raw event, Import / Back to live runner, the downloads, Decisions and the
+// "Sequence"; Sequence opens first (criterion 26 on current canonical main). Raw event, Import / Back to live runner, the downloads, Decisions and the
 // Mock API request shape moved to the Run file tab (RunFileTab.test.jsx), and the lab's own one-row reel aside is gone.
 describe("the shared evidence column, five views (criterion 26)", () => {
-  it("shows exactly the five shared views in order, Sequence (not Timeline), Flow first, Run record off", async () => {
+  it("shows exactly the five shared views in order, Sequence (not Timeline) first, Run record off", async () => {
     mount(SC.allow);
     const tabs = screen.getAllByTestId(/^evtab-/);
     expect(tabs.map((t) => t.dataset.view)).toEqual(["sequence", "reel", "topology", "tokens", "flow"]);
     expect(tabs.map((t) => t.textContent)).toEqual(["Sequence", "Movie reel", "Topology", "Tokens", "Flow"]);
-    expect(screen.getByTestId("evtab-flow")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("evtab-sequence")).toHaveAttribute("aria-pressed", "true");
     expect(screen.queryByText("Timeline")).toBeNull();
     expect(screen.queryByTestId("evtab-raw")).toBeNull();
     runTool.mockResolvedValue(permitted);

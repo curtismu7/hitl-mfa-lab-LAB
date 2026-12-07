@@ -1,19 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import App from "./App.jsx";
 import { promptOf } from "./AgentRunTab.jsx";
-
+import { buildAutoStory, toApi } from "./story/autoScript.js";
+import { parseOverrides } from "../../server/src/story/captions.js";
+import { readFileSync } from "node:fs";
 import { useState } from "react";
 
-// Legacy App tests open details through the build setting; each consumer test states its own starting view instead.
-vi.mock("./agent-run/useStartView.js", async (importOriginal) => {
+vi.mock("./story/autoHost.js", async (importOriginal) => {
   const original = await importOriginal();
-  return { ...original, default: (labId) => {
-    const [view, setView] = useState(() => original.startViewOf(labId, globalThis.__consumerStartView || "details"));
-    return [view, (next) => { if (original.VIEWS.includes(next)) { globalThis.sessionStorage.setItem(`agent-run.view:${labId}`, next); setView(next); } }];
-  } };
+  return { ...original, createAutoHost: (opts) => { const made = original.createAutoHost(opts); globalThis.__auto = made; return made; } };
 });
-
 const STORY = {
   title: "HITL", intro: "intro", hosted: false, verticals: ["airlines"],
   cast: { castBrand: "PingAir", castAgentId: "flight-recovery-agent", castWho: "passenger", castDesk: " in Flight Irregularity Operations" },
@@ -26,7 +23,7 @@ const STORY = {
     { id: "privilege-pingid", title: "Privilege $150", call: { tool: "create_transfer", amount: 150 }, declaredStepUp: "privilege", expected: "STEP_UP", lesson: "privilege" },
   ],
 };
-const hop = (n, verdict = "ok") => ({ n, kind: n === 3 ? "tool-held" : "tool-call", from: "agent", to: "policy", label: `hop ${n}`, title: `Step ${n}`, narrative: `Step ${n}`, fact: "fact", verdict, mock: true, request: { text: "mock request" }, response: { text: "mock response" }, spec: { refs: [] } });
+const hop = (n, verdict = "ok") => ({ n, kind: n === 3 ? "tool-held" : "tool-call", from: "agent", to: "policy", label: `hop ${n}`, title: `Step ${n}`, narrative: `Step ${n}`, toolName: "create_transfer", fact: "fact", verdict, mock: true, request: { text: "mock request" }, response: { text: "mock response" }, spec: { refs: [] } });
 const PERMIT = { decision: "PERMIT", amount: 120, demoHops: [hop(1), hop(2)] };
 const trace = (status, body) => ({ source: "real", request: { method: "POST", url: "https://gw.example/door/mcp", headers: { authorization: "Bearer <token, 42 characters, kept on the server>" }, body: { jsonrpc: "2.0", id: 1, method: "tools/call" } }, response: { status, headers: {}, body }, decisions: [], record: null });
 let calls;
@@ -34,20 +31,45 @@ let mock;
 let realOutcome = "executed";
 let realBodies = [];
 let mounts = 0;
+let mockApproved = false;
 let stores;
+let autoStory;
+let resolveStoryRead;
+let resolveTransfer;
+
+beforeEach(() => {
+  const prompts = STORY.scenarios.map((sc) => ({ id: sc.id, text: promptOf(sc), outcome: sc.expected === "PERMIT" ? "allowed" : sc.expected === "DENY" ? "refused" : "held" }));
+  const runs = [
+    PERMIT.demoHops,
+    [hop(1), hop(2, "held"), { ...hop(4), kind: "hitl-receipt" }, hop(5)],
+    [{ ...hop(1), verdict: "deny", kind: "policy-deny" }, { ...hop(2), verdict: "deny" }],
+  ];
+  const overrides = parseOverrides(readFileSync(`${process.cwd()}/../story/captions.md`, "utf8"));
+  autoStory = toApi(buildAutoStory({ site: { story: { header: "HITL MFA: an agent's refund, approved by a person" } }, prompts, runs, overrides }), overrides);
+});
+
 
 function fetchMock(url, opts = {}) {
   calls.push({ url, opts });
   const reply = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
-  if (url.startsWith("/api/scenarios")) return Promise.resolve(reply(STORY));
+  if (url.startsWith("/api/scenarios")) return resolveStoryRead ? new Promise((resolve) => { const settle = () => { resolveStoryRead = null; resolve(reply(STORY)); }; resolveStoryRead = settle; }) : Promise.resolve(reply(STORY));
   if (url === "/api/info") return Promise.resolve(reply({ mode: mock ? "mock" : "real", source: mock ? "mock" : "real", simulated: mock, hosted: false, realAvailable: !mock }));
   if (url === "/api/shelf") return Promise.resolve(reply({ shelfUrl: null }));
   if (url === "/api/diagram") return Promise.resolve(reply({ nodes: [], steps: [] }));
+  if (url === "/api/story" || url === "api/story") return Promise.resolve(reply(autoStory));
   if (url === "/api/transfer") {
     const body = JSON.parse(opts.body);
-    return Promise.resolve(reply(body.amount === 300 ? { decision: "HITL", amount: 300, error: "mcp_hitl_required", challengeId: "c1", demoHops: [hop(1), hop(2), hop(3, "held")] } : PERMIT, body.amount === 300 ? 428 : 200));
+    if (resolveTransfer) return new Promise((resolve) => { const settle = () => { resolveTransfer = null; resolve(reply(PERMIT)); }; resolveTransfer = settle; });
+    if (body.amount === 300 && !mockApproved) return Promise.resolve(reply({ decision: "HITL", amount: 300, error: "mcp_hitl_required", challengeId: "c1", demoHops: [hop(1), hop(2), hop(3, "held")] }, 428));
+    if (body.amount === 300) return Promise.resolve(reply({ decision: "PERMIT", amount: 300, receipt: "r1", demoHops: [hop(1), hop(2, "held"), { ...hop(4), kind: "hitl-receipt" }, hop(5)] }));
+    if (body.amount === 2500) return Promise.resolve(reply({ decision: "DENY", amount: 2500, reason: "amount 2500 exceeds the hard limit of 2000", demoHops: [{ ...hop(1), verdict: "deny", kind: "policy-deny" }, { ...hop(2), verdict: "deny" }] }, 403));
+    return Promise.resolve(reply(PERMIT));
   }
-  if (url === "/api/consent/respond") return Promise.resolve(reply({ challenge: { status: "denied" } }));
+  if (url === "/api/consent/respond") {
+    const approved = JSON.parse(opts.body).decision === "approved";
+    if (approved) mockApproved = true;
+    return Promise.resolve(reply({ challenge: { status: approved ? "approved" : "denied" } }));
+  }
   if (url === "/api/privilege/real/call") {
     const body = JSON.parse(opts.body); realBodies.push(body);
     if (realOutcome === "held") return Promise.resolve(reply({ real: true, decision: "STEP_UP", error: "pending_approval", amount: body.amount || 120, http: 403, approval: { instruction_id: "ins_1", status: "pending_approval" }, demoHops: [hop(1), { ...hop(2, "held"), mock: false, label: "HELD: the AI Gateway queues a human-approval request" }] }, 403));
@@ -58,9 +80,12 @@ function fetchMock(url, opts = {}) {
   return Promise.resolve(reply({}, 404));
 }
 
+const clientRects = Element.prototype.getClientRects;
 beforeEach(() => {
+  // autoHost's real visibility contract, as used by the canonical consumerStory suite.
+  Element.prototype.getClientRects = function getClientRects() { return this.closest("[hidden]") ? [] : [{ x: 0, y: 0, width: 10, height: 10 }]; };
   cleanup();
-  calls = []; mock = true; realOutcome = "executed"; realBodies = []; mounts = 0;
+  calls = []; mock = true; realOutcome = "executed"; realBodies = []; mounts = 0; mockApproved = false; resolveStoryRead = null; resolveTransfer = null;
   window.location.hash = ""; window.history.replaceState(null, "", "/");
   sessionStorage.clear(); localStorage.clear();
   sessionStorage.setItem("hmlab-mode-seen-mock", "1"); sessionStorage.setItem("hmlab-mode-seen-real", "1");
@@ -71,10 +96,14 @@ beforeEach(() => {
   }
   globalThis.fetch = vi.fn(fetchMock);
 });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); delete globalThis.__consumerStartView; });
+afterEach(() => {
+  cleanup(); vi.restoreAllMocks(); delete globalThis.__auto;
+  Element.prototype.getClientRects = clientRects;
+  document.getElementById("story-style")?.remove();
+  document.querySelectorAll(".story-hl,.story-bub,.story-slide,.story-rail,.story-proof").forEach((e) => e.remove());
+});
 
 const start = async (view = "details") => {
-  globalThis.__consumerStartView = view;
   window.history.replaceState(null, "", view === "details" ? "/?details=1" : view === "full" ? "/?full=1" : "/");
   mounts += 1;
   render(<App />);
@@ -102,6 +131,7 @@ describe("B3/B4 one consumer agent", () => {
     switchView();
     expect(document.querySelector('[data-ca-view="details"]')).toBeTruthy();
     expect(screen.getByTestId("evidence-column")).toBeTruthy();
+    expect(screen.getByTestId("evtab-sequence")).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByTestId("turns")).toHaveTextContent(promptOf(STORY.scenarios[1]));
     switchView();
     expect(document.querySelector('[data-ca-view="full"]')).toBeTruthy();
@@ -122,26 +152,110 @@ describe("B3/B4 one consumer agent", () => {
 });
 
 describe("B5 reload and Start over", () => {
-  it("restores only finished Mock text with the use-case id, rebuilds once, and never restores a hold as working", async () => {
+  it("an interrupted held turn restores as text only and never replays its Mock call", async () => {
     const { saveChat, loadChat } = await import("./agent-run/chatResume.js");
     await start();
     await askComposer(promptOf(STORY.scenarios[1]));
     await screen.findByTestId("approval");
     await waitFor(() => expect(loadChat("/hitl-mfa-lab/").length).toBe(1));
     const saved = loadChat("/hitl-mfa-lab/")[0];
-    expect(saved.status).toBe("done");
+    expect(saved.interrupted).toBe(true);
     expect(saved.outcome).toBeUndefined();
     expect(saved.ucId).toBe("consent-hitl");
-    expect(saved.you).toContain("300");
     expect(JSON.stringify(sessionStorage)).not.toMatch(/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/);
     cleanup();
     calls = [];
     await start();
-    await waitFor(() => expect(calls.filter((c) => c.url === "/api/transfer")).toHaveLength(1));
-    expect(screen.getByTestId("turns")).toHaveTextContent(promptOf(STORY.scenarios[1]));
-    await screen.findByTestId("approval"); // rebuilt evidence is held again: reload never approves or resumes it as working
+    await screen.findByText(/The previous call had not finished/);
+    expect(calls.filter((c) => c.url === "/api/transfer")).toHaveLength(0);
+    expect(screen.queryByTestId("approval")).toBeNull();
     expect(screen.queryByText("Working on it…")).toBeNull();
     expect(saveChat).toBeTypeOf("function");
+  });
+
+  it("an approved finished Mock hold rebuilds to its final answer without another hold", async () => {
+    const { saveChat } = await import("./agent-run/chatResume.js");
+    saveChat("/hitl-mfa-lab/", [{ id: 2, you: promptOf(STORY.scenarios[1]), text: "Done: the transfer of $300 executed after the human beat cleared it.", who: "Agent", status: "done", outcome: "PERMIT", ucId: "consent-hitl", steps: [hop(1), hop(2, "held"), { ...hop(4), kind: "hitl-receipt" }, hop(5)] }]);
+    await start();
+    await within(screen.getByTestId("turns")).findByText(/Done: the transfer of \$300 executed after the human beat cleared it/);
+    expect(screen.queryByTestId("approval")).toBeNull();
+    const transfers = calls.filter((c) => c.url === "/api/transfer");
+    expect(transfers).toHaveLength(2);
+    expect(transfers[0].opts.headers?.["X-Hmlab-Retry"]).toBeUndefined();
+    expect(transfers[1].opts.headers["X-Hmlab-Retry"]).toBe("1");
+    expect(calls.some((c) => c.url === "/api/consent/respond" && JSON.parse(c.opts.body).decision === "approved")).toBe(true);
+  });
+
+  it("a declined Mock hold stays text-only and never reruns after reload", async () => {
+    const { loadChat } = await import("./agent-run/chatResume.js");
+    await start();
+    await askComposer(promptOf(STORY.scenarios[1]));
+    await screen.findByTestId("approval");
+    fireEvent.click(screen.getByTestId("approval-decline"));
+    await within(screen.getByTestId("turns")).findByText("The action was declined; nothing ran.");
+    await waitFor(() => {
+      const saved = loadChat("/hitl-mfa-lab/").at(-1);
+      expect(saved).toMatchObject({ outcome: "DENY", status: "refused" });
+    });
+    cleanup();
+    calls = [];
+    await start();
+    await within(screen.getByTestId("turns")).findByText("The action was declined; nothing ran.");
+    expect(calls.filter((c) => c.url === "/api/transfer")).toHaveLength(0);
+    expect(screen.queryByTestId("approval")).toBeNull();
+  });
+
+  it("persists an approved retry in its own turn without reopening the hold after reload", async () => {
+    const { loadChat } = await import("./agent-run/chatResume.js");
+    await start();
+    await askComposer(promptOf(STORY.scenarios[1]));
+    await screen.findByTestId("approval");
+    fireEvent.click(screen.getByTestId("approval-approve"));
+    await within(screen.getByTestId("turns")).findByText(/Done: the transfer of \$300 executed after the human beat cleared it/);
+    await waitFor(() => expect(loadChat("/hitl-mfa-lab/")).toHaveLength(2));
+    expect(loadChat("/hitl-mfa-lab/").at(-1)).toMatchObject({ outcome: "PERMIT", answeredHold: true, ucId: "consent-hitl" });
+    cleanup();
+    calls = [];
+    mockApproved = false;
+    await start();
+    await waitFor(() => expect(calls.filter((c) => c.url === "/api/transfer")).toHaveLength(2));
+    expect(calls.filter((c) => c.url === "/api/transfer").at(-1).opts.headers["X-Hmlab-Retry"]).toBe("1");
+    await within(screen.getByTestId("turns")).findByText(/Done: the transfer of \$300 executed after the human beat cleared it/);
+    expect(screen.queryByTestId("approval")).toBeNull();
+  });
+
+  it("a remembered Story cannot consume the initial resume as its prompted run", async () => {
+    const { saveChat } = await import("./agent-run/chatResume.js");
+    saveChat("/hitl-mfa-lab/", [{ id: 7, you: promptOf(STORY.scenarios[0]), text: "Done: the transfer of $120 executed.", status: "done", outcome: "PERMIT", ucId: "permit-low-value" }]);
+    resolveTransfer = () => {};
+    window.history.replaceState(null, "", "/?story=1");
+    render(<App />);
+    await screen.findByTestId("agent-column");
+    await waitFor(() => expect(typeof resolveTransfer).toBe("function"));
+    await waitFor(() => expect(screen.queryByTestId("story-toggle-story")).toHaveAttribute("aria-pressed", "false"));
+    expect(globalThis.__auto).toBeUndefined();
+    await act(async () => { resolveTransfer(); });
+    await waitFor(() => expect(globalThis.__auto).toBeTruthy());
+    expect(calls.filter((c) => c.url === "/api/transfer")).toHaveLength(1);
+  });
+
+  it("a finished Mock turn waits for its scenario before rebuilding evidence once", async () => {
+    resolveStoryRead = () => {};
+    const { saveChat } = await import("./agent-run/chatResume.js");
+    saveChat("/hitl-mfa-lab/", [{ id: 3, you: promptOf(STORY.scenarios[0]), text: "Done: the transfer of $120 executed.", who: "Agent", status: "done", outcome: "PERMIT", ucId: "permit-low-value" }]);
+    window.history.replaceState(null, "", "/");
+    render(<App />);
+    await screen.findByText(/Done: the transfer of \$120 executed/);
+    await waitFor(() => expect(typeof resolveStoryRead).toBe("function"));
+    await waitFor(() => expect(calls.some((c) => c.url === "/api/info")).toBe(true));
+    expect(calls.some((c) => c.url === "/api/transfer")).toBe(false);
+    await act(async () => { resolveStoryRead(); });
+    switchView();
+    await screen.findByTestId("evidence-column");
+    await waitFor(() => expect(calls.filter((c) => c.url === "/api/transfer")).toHaveLength(1));
+    await waitFor(() => expect(document.querySelectorAll("[data-hop-index]").length).toBeGreaterThan(0));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    expect(calls.filter((c) => c.url === "/api/transfer")).toHaveLength(1);
   });
 
   it("a finished Mock restore has an outcome, and Real restores text without any POST", async () => {
@@ -153,6 +267,54 @@ describe("B5 reload and Start over", () => {
     expect(calls.some((c) => c.opts.method === "POST")).toBe(false);
     expect(screen.queryByText("Working on it…")).toBeNull();
   });
+
+  it("auto Story answers its Mock hold and resumes the same run with the receipt, not another prompt", async () => {
+    await start();
+    const storyToggle = await screen.findByTestId("story-toggle-story");
+    await act(async () => { fireEvent.click(storyToggle); });
+    await waitFor(() => expect(screen.getByTestId("story-bar")).toHaveAttribute("data-step-key", "simulated"));
+    const next = async (want) => {
+      await act(async () => { fireEvent.click(screen.getByTestId("story-next")); });
+      if (want) await waitFor(() => expect(screen.getByTestId("story-bar")).toHaveAttribute("data-step-key", want));
+      else await waitFor(() => expect(["waiting", "showing"]).toContain(screen.getByTestId("story-bar").dataset.status));
+    };
+    await act(async () => { fireEvent.click(screen.getByTestId("story-next")); });
+    await waitFor(() => expect(screen.getByTestId("story-bar")).toHaveAttribute("data-step-key", "opening"));
+    await act(async () => { fireEvent.click(screen.getByTestId("story-next")); });
+    await waitFor(() => expect(screen.getByTestId("story-bar")).toHaveAttribute("data-step-key", "assistant"));
+    await act(async () => { fireEvent.click(screen.getByTestId("story-next")); });
+    await waitFor(() => expect(screen.getByTestId("composer-input")).toHaveValue(promptOf(STORY.scenarios[0])));
+    await act(async () => { fireEvent.click(screen.getByTestId("story-next")); });
+    fireEvent.click(screen.getByTestId("composer-send"));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    await waitFor(() => expect(screen.getByTestId("story-bar")).toHaveAttribute("data-step-key", "answer-1"));
+    await waitFor(() => expect(screen.getByTestId("story-bar")).toHaveAttribute("data-status", "showing"));
+    await next("details-1");
+    await next("hop-tool-call-1"); await next("hop-tool-call-2");
+    await next("verdict-1");
+    await next("ask-2");
+    await act(async () => { fireEvent.click(screen.getByTestId("story-next")); fireEvent.click(screen.getByTestId("composer-send")); await new Promise((resolve) => setTimeout(resolve, 20)); });
+    await screen.findByTestId("approval-approve", {}, { timeout: 10000 });
+    const hold = globalThis.__auto.steps.find((s) => s.key === "hold-2");
+    await act(async () => { await globalThis.__auto.host.send(hold); await new Promise((resolve) => setTimeout(resolve, 30)); });
+    await waitFor(() => expect(calls.filter((c) => c.url === "/api/transfer")).toHaveLength(3));
+    const retry = calls.filter((c) => c.url === "/api/transfer").at(-1);
+    expect(retry.opts.headers["X-Hmlab-Retry"]).toBe("1");
+    expect(JSON.parse(retry.opts.body)).toMatchObject({ tool: "create_transfer", amount: 300 });
+    expect(calls.filter((c) => c.url === "/api/consent/respond" && JSON.parse(c.opts.body).decision === "approved")).toHaveLength(1);
+    await within(screen.getByTestId("turns")).findByText(/Done: the transfer of \$300 executed after the human beat cleared it/);
+    // Resuming the same walk sends the final prompt: no second hold decision, and the refusal is live.
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)); });
+    await waitFor(() => expect(screen.getByTestId("story-bar")).toHaveAttribute("data-step-key", "hold-2"));
+    await next("answer-2");
+    fireEvent.change(screen.getByTestId("story-speed"), { target: { value: "faster" } });
+    fireEvent.click(screen.getByTestId("story-play"));
+    await waitFor(() => expect(calls.filter((c) => c.url === "/api/transfer")).toHaveLength(4), { timeout: 25000 });
+    await within(screen.getByTestId("turns")).findByText(/refused|exceeds the limit|DENY/);
+    expect(screen.queryByTestId("approval-approve")).not.toBeInTheDocument();
+    expect(calls.filter((c) => c.url === "/api/consent/respond" && JSON.parse(c.opts.body).decision === "approved")).toHaveLength(1);
+    expect(screen.getByTestId("story-toggle-demo")).toBeEnabled();
+  }, 30000);
 
   it("Start over denies a held Mock call first and clears only after the deny succeeds", async () => {
     await start();
@@ -192,6 +354,29 @@ describe("B6 Real consumer wiring (stubbed)", () => {
     await askComposer(promptOf(STORY.scenarios[1]));
     await within(screen.getByTestId("turns")).findByText(/real AI Gateway refused the call \(HTTP 403\)/);
     expect(calls.some((c) => c.url === "/api/transfer")).toBe(false);
+  });
+
+  it("Story Play never approves a stubbed Real hold for the viewer", async () => {
+    realOutcome = "held";
+    await start("site");
+    await act(async () => { fireEvent.click(screen.getByTestId("story-toggle-story")); });
+    await waitFor(() => expect(globalThis.__auto).toBeTruthy());
+    const hold = globalThis.__auto.steps.find((s) => s.key === "hold-2");
+    expect(hold.prompt.hold).toBe(true);
+    let settled = false;
+    const sending = globalThis.__auto.host.send(hold).then(() => { settled = true; });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)); });
+    expect(settled).toBe(true); // no Real hold yet: this is a no-op, never an approval request
+    await askComposer(promptOf(STORY.scenarios[0]));
+    await screen.findByTestId("real-approval");
+    settled = false;
+    const waiting = globalThis.__auto.host.send(hold).then(() => { settled = true; });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)); });
+    expect(settled).toBe(false);
+    expect(calls.some((c) => c.url.includes("/privilege/hitl/") || c.url === "/api/consent/respond")).toBe(false);
+    expect(calls.filter((c) => c.url === "/api/privilege/real/call")).toHaveLength(1);
+    await act(async () => { fireEvent.click(screen.getByTestId("story-exit")); await new Promise((resolve) => setTimeout(resolve, 20)); });
+    expect(calls.some((c) => c.url.includes("/privilege/hitl/"))).toBe(false);
   });
 
   it("quiet held retries and Start over never approve a Real hold", async () => {

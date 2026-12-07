@@ -84,7 +84,7 @@ export default function RunFileTab({ record, onLeave }) {
       <p className="muted">Importing a local record never executes its request.</p>
     </header>
     {decisions && hops.length > 0 && <section id="run-decisions" className="panel run-decisions" data-testid="run-decisions"><h2>Decisions</h2><p className="muted">Every row is a recorded mock hop, not a new or inferred policy decision.</p><ol>{hops.map((hop) => <li key={hop.n}><strong>{visible(hop.kind)}</strong>: {visible(hop.verdict)} <span className="muted">Recorded mock hop · step {hop.n}</span></li>)}</ol></section>}
-    {imported && <div className="run-file__replay"><EvidenceColumn hops={hops} shown={hops} selected={selected} onSelect={setSelected} onCloseDetail={() => setSelected(null)} decision={decision} started defaultView="flow" JsonView={Json} labId="/hitl-mfa-lab/run-file/" hint="A read-only replay of the imported file." /></div>}
+    {imported && <div className="run-file__replay"><EvidenceColumn hops={hops} shown={hops} selected={selected} onSelect={setSelected} onCloseDetail={() => setSelected(null)} decision={decision} started defaultView="sequence" JsonView={Json} labId="/hitl-mfa-lab/run-file/" hint="A read-only replay of the imported file." /></div>}
     {hops.length > 0 && <RawEvent hops={hops} selected={selected} onSelect={setSelected} />}
     <RequestShape useCase={imported ? null : record?.useCase} />
   </section>;

@@ -8,6 +8,16 @@ import { scenarioFor, verticalFor, UC_SCENARIO } from "./handoffMap";
 import { returnLinkFor } from "./return-link/returnTargets.js";
 import { SCENARIOS } from "../../server/src/policyData.js";
 import { VERTICALS } from "../../server/src/cast.js";
+import { useState } from "react";
+
+// These legacy cases exercise the details page. Production and consumer/Story suites use Site by default.
+vi.mock("./agent-run/useStartView.js", async (importOriginal) => {
+  const original = await importOriginal();
+  return { ...original, default: (labId) => {
+    const [view, setView] = useState(() => original.startViewOf(labId, "details"));
+    return [view, (next) => { if (original.VIEWS.includes(next)) { globalThis.sessionStorage.setItem(`agent-run.view:${labId}`, next); setView(next); } }];
+  } };
+});
 
 const calls = [];
 vi.mock("./api", () => ({

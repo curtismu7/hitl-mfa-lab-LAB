@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { workspaceFetch } from "./workspace.js";
-import { createHost } from "./storyWiring.js";
+import { createAutoHost } from "./story/autoHost.js";
 
 afterEach(() => { vi.unstubAllGlobals(); });
 
@@ -17,15 +17,20 @@ describe("workspaceFetch announces the run at invocation, not fulfillment", () =
     } };
   };
 
-  it("a rejected write is a failed Story wait, not a silent success", async () => {
-    const host = createHost({ settleMs: 1 });
+  it("a rejected write and its run-end event settle the shared auto Story host instead of waiting past the run", async () => {
+    let busy = false;
+    const made = createAutoHost({ site: { story: { header: "test" } }, prompts: [], api: () => ({ view: "site", busy, held: false, mode: "mock" }) });
     vi.stubGlobal("fetch", vi.fn(() => Promise.reject(new Error("offline"))));
     const { events, close } = record();
-    const recorded = host.waitForRun(host.mark(), 100);
-    await expect(workspaceFetch("/api/transfer", { method: "POST", body: "{}" })).rejects.toThrow("offline");
-    await expect(recorded).resolves.toEqual({ ok: false, reason: "The run failed. Press Next to carry on, or Exit." });
+    busy = true; made.update(); // workspaceFetch announces hmlab:run-start at invocation
+    const recorded = made.host.waitForRun(made.host.mark(), 100);
+    const failed = workspaceFetch("/api/transfer", { method: "POST", body: "{}" }).catch(() => {
+      busy = false; made.update(); // the lab applies its failed run state, just as AgentRunTab does
+    });
+    await failed;
+    await expect(recorded).resolves.toEqual({ ok: true });
     expect(events).toEqual(["start", false]);
-    close(); host.dispose();
+    close();
   });
 
   it("an expected HTTP 403 hold is a completed successful request", async () => {

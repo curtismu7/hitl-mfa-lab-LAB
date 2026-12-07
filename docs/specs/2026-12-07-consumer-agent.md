@@ -1,6 +1,6 @@
 # Consumer-first agent and Real-path integration — Phase B spec
 
-**Status:** BLOCKED: kit — current shared main `d268374e` lacks the required safe chat-resume and auto-Story follow-ups; PR #1113 and the auto-Story follow-up branch must merge before re-vendor
+**Status:** Implementation and Mock/stub-only verification complete on draft PR #114; canonical source main `8f56a3dee38b4e0561bdddec22e99d83e023e2c0`. Independent exact-diff review is being refreshed before the final push. The pinned kits still trigger the root forbidden-string check for the canonical retired agent label (canonical kit fix required). Owner-only live Real verification remains pending; B7 recordings remain PARKED.
 **Tier:** 2  
 **Scope:** B1–B6 and B8 auto Story. The owner's newer handoff supersedes this spec's earlier B8 parking. B7 recordings remain explicitly PARKED despite `shared/recordings` having since reached the shared main, and no recording is implemented or captured. Auto Story replaces the hand-written Story without re-recording the published video.
 
@@ -8,7 +8,7 @@
 SEs and customers open a small PingAir site with the same refunds agent in a corner panel. They can expand it to a full-page chat or open the existing Agent + Evidence details page without remounting or rerunning it. Existing Transfer gate, Diagram, Run file, Talk track, Help, Reset and business selector remain available. B8 replaces the hand-written Story with the shared auto Story after its prerequisite reaches main. In Real mode the agent uses the lab's existing gateway call path with upstreams stubbed in tests; no live tenant call is made during implementation.
 
 ## Implementation
-- After the blocker clears, re-vendor `agent-run`, `top-menu`, `evidence`, `standalone-ui.css` and the old `run-observability` copy byte-for-byte from the then-current read-only AI-DEMO-Standalone main containing #1113 and the auto-Story follow-ups; verify all pins. No lab override survives in a vendored file. Vendor the `story` and `hop-detail` kits needed by auto Story from the same source. A dry-run against `d268374e` exposed the blocker and its partial writes were discarded; no unmerged branch bytes are accepted.
+- Re-vendored `agent-run`, `top-menu`, `evidence`, `run-observability`, `story` and `hop-detail` byte-for-byte from canonical main `8f56a3dee38b4e0561bdddec22e99d83e023e2c0` (including the follow-up #1130 run-observability CSS/pin update). The required copies match the canonical files and their pins; `shared/recordings` is deliberately excluded. No unmerged branch bytes were accepted.
 - Put `ConsumerViews` around the one `AgentRunLayout`/`AgentColumn`, with data-only `web/src/site.js`. The shared `ShellBar` provides the only header, theme control and consumer/details switch.
 - Keep run, reveal, turns and human-beat ownership in `AgentRunTab`. Export a stable run controller for App's view wiring without composing any consumer view in the lab.
 - Use `useChatResume`: text-only reload, Mock-only rebuild, no held/working restoration and no Real POST on reload. Start over denies an open hold through the product deny before clearing.
@@ -18,12 +18,12 @@ SEs and customers open a small PingAir site with the same refunds agent in a cor
 ## Views and preserved surfaces
 | Existing surface | Phase B location |
 |---|---|
-| Agent chat and five evidence views | Details view, same conversation/run as site panel and full chat |
+| Agent chat and five evidence views (Sequence by default) | Details view, same conversation/run as site panel and full chat |
 | Transfer gate scenarios and its Real controls | Header tab on details view, unchanged |
 | Diagram, Run file, Talk track, Help | Existing tab/dialog/control, unchanged |
 | Brand/cast/prompt data | AgentRunTab plus data-only `site.js`; every site prompt is verbatim |
 | Mode notice and other overlays | `ConsumerViews.overlays`, mounted once across views |
-| Hand-written Story | Retire `storyScript.js`, StoryRoot and hand-written route words; shared auto Story after the kit blocker clears |
+| Hand-written Story | Retired `storyScript.js`, `storyWiring.js`, `StoryRoot.jsx` and their tests; `ConsumerViews.story`/`useAutoStory` plus `/api/story` now generate the walk |
 
 ## Acceptance criteria
 1. Site opens with docked agent; site controls send only exact listed prompts.
