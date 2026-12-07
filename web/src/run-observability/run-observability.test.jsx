@@ -1,10 +1,10 @@
 // RunObservability tests (vitest + Testing Library + jsdom). Run where the folder is vendored
 // (web/src/run-observability/, next to web/src/components/JsonPane.jsx).
-import { render, screen, within, fireEvent } from "@testing-library/react";
+import { render, screen, within, fireEvent, act } from "@testing-library/react";
 import { beforeEach, describe, expect, test } from "vitest";
 import RunObservability from "./RunObservability";
 import { setJsonView } from "../components/JsonPane";
-import { mockRecord, realRecord, longRecord, emptyRecord, partialRecord, errorRecord, streams } from "./fixtures";
+import { mockRecord, realRecord, longRecord, emptyRecord, partialRecord, errorRecord, streams, chainRecord } from "./fixtures";
 
 beforeEach(() => setJsonView("raw"));
 
@@ -18,8 +18,9 @@ describe("RunObservability", () => {
     render(<RunObservability record={mockRecord} source="mock" />);
     const marks = [...document.querySelectorAll(".ro-marks")];
     expect(marks).toHaveLength(6);
-    marks.forEach((mark) => mark.children.length ? expect(mark).toHaveAccessibleName(`${mark.children.length} events`) : expect(mark).not.toHaveAttribute("aria-label"));
+    marks.forEach((mark) => expect(mark).not.toHaveAttribute("aria-label"));
     const count = Number(document.querySelector('[data-testid="ro-lane-person"] .ro-marks').children.length);
+    expect(screen.getByTestId("ro-lane-person").querySelector(".ro-marks").children).toHaveLength(count);
     const glyphs = within(screen.getByTestId("ro-lane-person")).getAllByRole("img");
     expect(glyphs).toHaveLength(count);
     glyphs.forEach((glyph) => expect(glyph).toHaveAccessibleName(/^(allowed|refused|blocked|info) at /));
@@ -177,18 +178,6 @@ describe("RunObservability", () => {
     expect(screen.getAllByTestId(/^ro-row-.*-line$/)).toHaveLength(6);
   });
 
-  test("empty lanes have no prohibited generic aria-label; populated lanes group their event glyphs with a count", () => {
-    const { unmount } = render(<RunObservability record={emptyRecord} source="real" />);
-    expect(screen.queryByRole("group", { name: "0 events" })).not.toBeInTheDocument();
-    for (const lane of document.querySelectorAll(".ro-lane")) expect(lane.querySelector(".ro-marks")).toBeEmptyDOMElement();
-    unmount();
-    render(<RunObservability record={mockRecord} source="mock" />);
-    const groups = screen.getAllByRole("group", { name: /^\d+ events$/ });
-    expect(groups.length).toBeGreaterThan(0);
-    for (const group of groups) expect(group.querySelectorAll(".ro-mark")).toHaveLength(Number(group.getAttribute("aria-label").split(" ")[0]));
-    expect(screen.getAllByRole("group", { name: "1 events" })[0].querySelector(".ro-mark")).toHaveAttribute("role", "img");
-  });
-
   test("aria-controls only points at a row that exists (none while collapsed)", () => {
     render(<RunObservability record={realRecord} source="real" />);
     const btn = within(screen.getByTestId("ro-row-r1-line")).getByRole("button");
@@ -207,6 +196,7 @@ describe("RunObservability", () => {
     window.matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} });
     try {
       render(<RunObservability record={realRecord} source="real" />);
+      expect(screen.getByTestId("run-observability")).toHaveAttribute("data-narrow", "true");
       const table = screen.getByTestId("ro-table");
       expect(table).toHaveAttribute("role", "table");
       expect(table.querySelectorAll('[role="rowgroup"]')).toHaveLength(2);
@@ -214,6 +204,62 @@ describe("RunObservability", () => {
       expect(table.querySelectorAll('tr:not([role="row"])')).toHaveLength(0);
       expect(table.querySelectorAll('td:not([role="cell"])')).toHaveLength(0);
     } finally { window.matchMedia = original; }
+  });
+
+  test("a narrow panel on a wide screen stacks and gets table roles: narrow follows the panel's own width (at most 900px), not only the screen", () => {
+    const original = globalThis.ResizeObserver;
+    let width = 538;
+    globalThis.ResizeObserver = class { constructor(cb) { this.cb = cb; } observe(el) { this.cb([{ target: el, contentRect: { width } }]); } disconnect() {} };
+    try {
+      for (const [w, narrow] of [[538, true], [794, true], [900, true], [901, false], [1200, false]]) {
+        width = w;
+        const { unmount } = render(<RunObservability record={realRecord} source="real" />);
+        expect(screen.getByTestId("run-observability")).toHaveAttribute("data-narrow", String(narrow));
+        const table = screen.getByTestId("ro-table");
+        if (narrow) {
+          expect(table).toHaveAttribute("role", "table");
+          expect(table.querySelectorAll('td:not([role="cell"])')).toHaveLength(0);
+        } else {
+          expect(table).not.toHaveAttribute("role");
+          expect(table.querySelectorAll("[role]")).toHaveLength(0);
+        }
+        unmount();
+      }
+    } finally { globalThis.ResizeObserver = original; }
+  });
+
+  test("the panel measures itself before the first paint: a side column starts stacked even with no ResizeObserver", () => {
+    const originalRO = globalThis.ResizeObserver;
+    const originalRect = HTMLElement.prototype.getBoundingClientRect;
+    delete globalThis.ResizeObserver;
+    HTMLElement.prototype.getBoundingClientRect = function () { return this.dataset?.testid === "run-observability" ? { width: 538, height: 400 } : originalRect.call(this); };
+    try {
+      render(<RunObservability record={realRecord} source="real" />);
+      expect(screen.getByTestId("run-observability")).toHaveAttribute("data-narrow", "true");
+      expect(screen.getByTestId("ro-table")).toHaveAttribute("role", "table");
+    } finally { HTMLElement.prototype.getBoundingClientRect = originalRect; globalThis.ResizeObserver = originalRO; }
+  });
+
+  test("the panel follows a resize after mount and stops observing when it unmounts", () => {
+    const original = globalThis.ResizeObserver;
+    const made = [];
+    globalThis.ResizeObserver = class { constructor(cb) { this.cb = cb; this.off = false; made.push(this); } observe() {} disconnect() { this.off = true; } };
+    try {
+      const { unmount } = render(<RunObservability record={realRecord} source="real" />);
+      const panel = screen.getByTestId("run-observability");
+      expect(panel).toHaveAttribute("data-narrow", "false");
+      const ro = made[made.length - 1];
+      act(() => ro.cb([{ contentRect: { width: 538 } }]));
+      expect(panel).toHaveAttribute("data-narrow", "true");
+      expect(screen.getByTestId("ro-table")).toHaveAttribute("role", "table");
+      act(() => ro.cb([{ contentRect: { width: 1200 } }]));
+      expect(panel).toHaveAttribute("data-narrow", "false");
+      expect(screen.getByTestId("ro-table")).not.toHaveAttribute("role");
+      act(() => ro.cb());
+      expect(panel).toHaveAttribute("data-narrow", "false");
+      unmount();
+      expect(made.every((r) => r.off)).toBe(true);
+    } finally { globalThis.ResizeObserver = original; }
   });
 
   test("the panel is keyed by the run id: a new run resets, the same run keeps its open rows; a repeated row id cannot collide", () => {
@@ -266,5 +312,66 @@ describe("RunObservability", () => {
       expect(container.textContent).not.toMatch(/Bearer\s+[A-Za-z0-9._-]{8,}|eyJ[\w-]{8,}\.|client_secret|\b\d{1,3}(\.\d{1,3}){3}\b/);
       unmount();
     }
+  });
+});
+
+// ---- The chain section (SPEC-chain-view-2026-11-24) ----
+describe("RunObservability chain", () => {
+  test("the chain section sits above the layer lanes and names User, Agent, Scopes and Policies", () => {
+    render(<RunObservability record={chainRecord} source="mock" />);
+    const chain = screen.getByTestId("ro-chain");
+    const lanes = screen.getByTestId("ro-lanes");
+    expect(chain.compareDocumentPosition(lanes) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const run = screen.getByTestId("ro-chain-run-0");
+    expect(within(run).getByTestId("ro-chain-step-0-user")).toHaveTextContent("user-7");
+    expect(within(run).getByTestId("ro-chain-step-0-agent")).toHaveTextContent("agent-client-42");
+    expect(within(run).getByTestId("ro-chain-step-0-scopes")).toHaveTextContent("pay.read");
+    expect(within(run).getByTestId("ro-chain-policy-0-0")).toHaveTextContent("Privilege");
+    expect(within(run).getByTestId("ro-chain-policy-0-1")).toHaveTextContent("P1AZ");
+  });
+
+  test("a linked step says so on the same identifier; a step with no shared identifier says not correlated in this run", () => {
+    render(<RunObservability record={chainRecord} source="mock" />);
+    expect(screen.getByTestId("ro-chain-link-0-agentScopes")).toHaveAttribute("data-linked", "true");
+    expect(screen.getByTestId("ro-chain-link-0-agentScopes")).toHaveTextContent(/linked on the same agent id/);
+    expect(screen.getByTestId("ro-chain-link-1-agentScopes")).toHaveAttribute("data-linked", "false");
+    expect(screen.getByTestId("ro-chain-link-1-agentScopes")).toHaveTextContent("not correlated in this run");
+  });
+
+  test("a token with no scope claim says so; a P1AZ decision with no id says the id is missing", () => {
+    render(<RunObservability record={chainRecord} source="mock" />);
+    expect(screen.getByTestId("ro-chain-step-1-scopes")).toHaveTextContent("no scope claim in this run");
+    expect(screen.getByTestId("ro-chain-policy-0-1")).toHaveTextContent("policy id not logged");
+  });
+
+  test("a step with no rows says not logged and gives the lane reason", () => {
+    const rec = { ...chainRecord, chain: { chains: [{ ...chainRecord.chain.chains[1], user: null }] } };
+    render(<RunObservability record={rec} source="mock" />);
+    expect(screen.getByTestId("ro-chain-step-0-user")).toHaveTextContent("not logged");
+  });
+
+  test("a simulated value is labelled simulated in the chain too", () => {
+    render(<RunObservability record={chainRecord} source="mock" />);
+    expect(screen.getByTestId("ro-chain-step-0-agent")).toHaveTextContent("simulated");
+  });
+
+  test("a run with no chain shows the section with the no-chain line and nothing else", () => {
+    render(<RunObservability record={mockRecord} source="mock" />);
+    expect(screen.getByTestId("ro-chain")).toHaveTextContent("This lab does not record the chain for this run");
+    expect(screen.queryByTestId("ro-chain-run-0")).toBeNull();
+  });
+
+  test("an identifier the masker changed is shown masked, with no link drawn", () => {
+    const rec = structuredClone(chainRecord);
+    rec.chain.chains[0].agent = { value: "<email>", linkable: false, origin: "simulated", at: rec.chain.chains[0].agent.at };
+    rec.chain.chains[0].links = { userAgent: false, agentScopes: false, scopesPolicy: false };
+    const { container } = render(<RunObservability record={rec} source="mock" />);
+    expect(screen.getByTestId("ro-chain-link-0-agentScopes")).toHaveAttribute("data-linked", "false");
+    expect(container.textContent).not.toMatch(/ops\.agent@corp-example\.com/);
+  });
+
+  test("the outcome summary is unchanged by the chain section", () => {
+    render(<RunObservability record={chainRecord} source="mock" />);
+    expect(screen.getByTestId("ro-summary")).toHaveTextContent("6 allowed, 0 refused, 0 blocked, 0 for information");
   });
 });

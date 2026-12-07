@@ -6,5 +6,5 @@ d9f644988896d4827792cc7191ef2a748354832b52d3efedb2439936f0b65347  server/src/sto
 6253bfaf91364f84e4c1a73d7185ccd8d23395bfd4d6e04df22e39386ece0708  web/src/story/engine.js
 6a67e0af6f269eeb56c707f8f8c8202bf44115b9f4cb2cbd4b9d7c594194494a  web/src/story/StoryToggle.jsx
 5e9145ceb34825cf17165392070414ce6f852f4df8ff08e440cef3defad53515  web/src/story/StoryBar.jsx
-6caf38bb424809561344ddc0dfb22d46f963d3ef46773d5f13366959caa16ce8  web/src/story/story.css
+a6f98b243970b753ab6ec9361ba939f8d5e4d4c1b1fa4b24a505ce17b98c64d6  web/src/story/story.css
 6390839c04eabd9f042a027672c429da47f823b0ca73b08694d015eb3deef379  web/src/story/story.test.jsx
