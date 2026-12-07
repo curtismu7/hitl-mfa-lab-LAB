@@ -1,0 +1,51 @@
+# Consumer-first agent and Real-path integration — Phase B spec
+
+**Status:** in progress, tests first  
+**Tier:** 2  
+**Scope:** B1–B6 only. B7 recordings and B8 auto Story are parked; the existing hand-written Story remains.
+
+## What and for whom
+SEs and customers open a small PingAir site with the same refunds agent in a corner panel. They can expand it to a full-page chat or open the existing Agent + Evidence details page without remounting or rerunning it. Existing Transfer gate, Diagram, Run file, Talk track, Help, Reset, business selector and hand-written Story remain available. In Real mode the agent uses the lab's existing gateway call path with upstreams stubbed in tests; no live tenant call is made during implementation.
+
+## Implementation
+- Re-vendor `agent-run`, `top-menu`, `evidence`, `standalone-ui.css` and the old `run-observability` copy byte-for-byte from AI-DEMO-Standalone `977378ca`; verify all pins. No lab override survives in a vendored file.
+- Put `ConsumerViews` around the one `AgentRunLayout`/`AgentColumn`, with data-only `web/src/site.js`. The shared `ShellBar` provides the only header, theme control and consumer/details switch.
+- Keep run, reveal, turns and human-beat ownership in `AgentRunTab`. Export a stable run controller for App's view wiring without composing any consumer view in the lab.
+- Use `useChatResume`: text-only reload, Mock-only rebuild, no held/working restoration and no Real POST on reload. Start over denies an open hold through the product deny before clearing.
+- Route Real sends through `POST /api/privilege/real/call`; map the returned real gateway trace into `demo-hop/1`, preserving redaction and honest executed/refused/held/unknown outcomes. A Real hold requires approval in the owner's Privilege/PingID product; the lab never approves it locally. Start over stops waiting and clears local state without inventing a gateway approval or denial API.
+- Tests set `VITE_START_VIEW=details` so legacy details suites keep their intent. Add consumer-view, resume, shell and stubbed-Real regressions before implementation.
+
+## Views and preserved surfaces
+| Existing surface | Phase B location |
+|---|---|
+| Agent chat and five evidence views | Details view, same conversation/run as site panel and full chat |
+| Transfer gate scenarios and its Real controls | Header tab on details view, unchanged |
+| Diagram, Run file, Talk track, Help | Existing tab/dialog/control, unchanged |
+| Brand/cast/prompt data | AgentRunTab plus data-only `site.js`; every site prompt is verbatim |
+| Mode notice and other overlays | `ConsumerViews.overlays`, mounted once across views |
+| Hand-written Story | Existing StoryRoot/story wiring, unchanged until B8 |
+
+## Acceptance criteria
+1. Site opens with docked agent; site controls send only exact listed prompts.
+2. Expand/back and Show details/Consumer view preserve one agent and make no run POST.
+3. Consumer finished turns have no steps, outcome tag or Now line unless Show each step is enabled; Ping mark works only while running.
+4. Exactly one shared ShellBar and one theme control in every view; no lab rules for kit-owned selectors.
+5. Text-only reload has no JWT-shaped data; Mock rebuilds once, Real posts nothing, and held/working turns never return as holds/work.
+6. Allowed, refused and held Real calls produce Real hops, redacted tokens, no unexpected upstream hosts, and render in site/full/details with `/api/info` stubbed Real. Tests fail if Real routing is removed.
+7. Start over calls the existing product deny before clearing a simulated hold. Real holds expose no local approve control; Story never approves any hold in Real.
+8. Full tests, e2e/checks and desktop/mobile light/dark browser checks pass; all edited copies are re-vendored and pins pass.
+9. Independent reviewer sees the exact diff; PR contains test output, screenshots and five Self-check items including Real-branch red-proof and the owner's pending live check.
+
+## Unhappy paths
+- Unclear text asks a question and sends nothing.
+- Network/policy failures stay visible; unknown Real answers never claim execution.
+- Start-over deny failure leaves the conversation intact with the shared retry message.
+- Missing/throwing session storage leaves a usable in-memory chat.
+- Real unconfigured returns the existing 409 and does not call an upstream.
+- A reload during a Real or held turn cannot repeat the call or reopen an approval.
+
+## Out of scope
+Live Real/tenant calls, tenant objects or credentials, recordings, auto Story, video re-recording, deployment, merge, submodule pin and Privilege-object changes. Polaris reply generation is out of scope.
+
+## Recorded conflict
+The older lab `CLAUDE.md` says the Agent run tab is always Mock. The 2026-12-07 consumer-agent handoff explicitly wins and requires the same agent in Mock and Real. The existing real gateway endpoint, netguard, trace redaction and Transfer gate remain intact.
