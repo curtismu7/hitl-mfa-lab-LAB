@@ -2,13 +2,13 @@
 
 **Status:** in progress, tests first  
 **Tier:** 2  
-**Scope:** B1–B6 only. B7 recordings and B8 auto Story are parked; the existing hand-written Story remains.
+**Scope:** B1–B6 and B8 auto Story. The owner's newer handoff supersedes this spec's earlier B8 parking. B7 recordings remain explicitly PARKED despite `shared/recordings` having since reached the shared main, and no recording is implemented or captured. Auto Story replaces the hand-written Story without re-recording the published video.
 
 ## What and for whom
 SEs and customers open a small PingAir site with the same refunds agent in a corner panel. They can expand it to a full-page chat or open the existing Agent + Evidence details page without remounting or rerunning it. Existing Transfer gate, Diagram, Run file, Talk track, Help, Reset, business selector and hand-written Story remain available. In Real mode the agent uses the lab's existing gateway call path with upstreams stubbed in tests; no live tenant call is made during implementation.
 
 ## Implementation
-- Re-vendor `agent-run`, `top-menu`, `evidence`, `standalone-ui.css` and the old `run-observability` copy byte-for-byte from AI-DEMO-Standalone `977378ca`; verify all pins. No lab override survives in a vendored file.
+- Re-vendor `agent-run`, `top-menu`, `evidence`, `standalone-ui.css` and the old `run-observability` copy byte-for-byte from current read-only AI-DEMO-Standalone `d268374e`; verify all pins. No lab override survives in a vendored file. Vendor the `story` and `hop-detail` kits needed by auto Story from the same source.
 - Put `ConsumerViews` around the one `AgentRunLayout`/`AgentColumn`, with data-only `web/src/site.js`. The shared `ShellBar` provides the only header, theme control and consumer/details switch.
 - Keep run, reveal, turns and human-beat ownership in `AgentRunTab`. Export a stable run controller for App's view wiring without composing any consumer view in the lab.
 - Use `useChatResume`: text-only reload, Mock-only rebuild, no held/working restoration and no Real POST on reload. Start over denies an open hold through the product deny before clearing.
