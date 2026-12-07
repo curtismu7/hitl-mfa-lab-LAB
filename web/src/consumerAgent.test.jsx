@@ -379,6 +379,58 @@ describe("B5 reload and Start over", () => {
     expect(calls.filter((c) => c.url === "/api/transfer").at(-1).opts.body).toContain("120");
   });
 
+  it("Start over rejects an automatic restored approval until it settles", async () => {
+    const { saveChat } = await import("./agent-run/chatResume.js");
+    resolveConsent = () => {};
+    saveChat("/hitl-mfa-lab/", [{ id: 2, you: promptOf(STORY.scenarios[1]), text: "Done: the transfer of $300 executed after the human beat cleared it.", who: "Agent", status: "done", outcome: "PERMIT", ucId: "consent-hitl", steps: [hop(1), hop(2, "held"), { ...hop(4), kind: "hitl-receipt" }, hop(5)] }]);
+    await start();
+    await waitFor(() => expect(resolveConsent).toBeTypeOf("function"));
+    fireEvent.click(screen.getByTestId("start-over"));
+    expect(await screen.findByTestId("start-over-note")).toHaveTextContent(/still on its way/);
+    expect(calls.filter((c) => c.url === "/api/consent/respond")).toHaveLength(1);
+    expect(screen.getByTestId("turns")).toHaveTextContent(/Done: the transfer of \$300 executed/);
+    await act(async () => { resolveConsent(); });
+    await waitFor(() => expect(calls.filter((c) => c.url === "/api/transfer")).toHaveLength(2));
+    await waitFor(() => expect(screen.getByTestId("story-toggle-story")).not.toBeDisabled());
+    fireEvent.click(screen.getByTestId("start-over"));
+    await waitFor(() => expect(screen.queryByTestId("turns")).toBeNull());
+    expect(calls.filter((c) => c.url === "/api/consent/respond")).toHaveLength(1);
+  });
+
+  it("Start over while a restored ordinary transfer is in flight releases Story restore state", async () => {
+    const { saveChat } = await import("./agent-run/chatResume.js");
+    saveChat("/hitl-mfa-lab/", [{ id: 3, you: promptOf(STORY.scenarios[0]), text: "Done: the transfer of $120 executed.", who: "Agent", status: "done", outcome: "PERMIT", ucId: "permit-low-value" }]);
+    resolveTransfer = () => {};
+    await start();
+    await waitFor(() => expect(resolveTransfer).toBeTypeOf("function"));
+    fireEvent.click(screen.getByTestId("start-over"));
+    expect(screen.queryByTestId("turns")).toBeNull();
+    await act(async () => { resolveTransfer(); });
+    await waitFor(() => expect(screen.getByTestId("story-toggle-story")).not.toBeDisabled());
+  });
+
+  it("a completed policy denial restores its reply without another transfer or Story deadlock", async () => {
+    const { loadChat } = await import("./agent-run/chatResume.js");
+    const saved = [];
+    const setItem = sessionStorage.setItem;
+    vi.spyOn(sessionStorage, "setItem").mockImplementation((key, value) => {
+      setItem(key, value);
+      if (key === "agent-run.chat:/hitl-mfa-lab/") saved.push(JSON.parse(value).turns.at(-1));
+    });
+    await start();
+    await askComposer(promptOf(STORY.scenarios[3]));
+    await within(screen.getByTestId("turns")).findByText(/exceeds the hard limit/);
+    await waitFor(() => expect(saved.some((turn) => turn.status === "refused" && turn.outcome === "DENY" && !turn.interrupted)).toBe(true));
+    await waitFor(() => expect(loadChat("/hitl-mfa-lab/").at(-1).outcome).toBe("DENY"));
+    cleanup();
+    calls = [];
+    window.history.replaceState(null, "", "/?details=1&story=1");
+    render(<App />);
+    await within(await screen.findByTestId("turns")).findByText(/exceeds the hard limit/);
+    await waitFor(() => expect(globalThis.__auto).toBeTruthy());
+    expect(calls.filter((c) => c.url === "/api/transfer")).toHaveLength(0);
+  });
+
   it("a finished Mock turn waits for its scenario before rebuilding evidence once", async () => {
     resolveStoryRead = () => {};
     const { saveChat } = await import("./agent-run/chatResume.js");

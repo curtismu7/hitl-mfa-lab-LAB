@@ -36,7 +36,8 @@ export const replyOf = (body = {}, status = null) => {
   if (held) return { who: "Transfer gate", outcome: "HOLD", text: `I paused: ${body.reason || "this action needs a human beat first."}` };
   if (status === 0) return { who: "Lab server", outcome: "ERROR", text: "The lab did not answer, so nothing ran." };
   if (status === 429 || (status !== null && status >= 500)) return { who: "Lab server", outcome: "ERROR", text: `The lab answered HTTP ${status}, so nothing is claimed about the call.` };
-  if (body.real && (body.decision === "REFUSED" || body.decision === "UNKNOWN")) return { who: "AI Gateway", outcome: "ERROR", text: body.outcome === "refused" ? `The real AI Gateway refused the call (HTTP ${body.http || status || "unknown"}). Nothing reached the tool.` : body.reason || "The real AI Gateway did not say whether the call ran; nothing is claimed." };
+  if (body.real && body.decision === "REFUSED") return { who: "AI Gateway", outcome: "REFUSED", text: `The real AI Gateway refused the call (HTTP ${body.http || status || "unknown"}). Nothing reached the tool.` };
+  if (body.real && body.decision === "UNKNOWN") return { who: "AI Gateway", outcome: "UNKNOWN", text: body.reason || "The real AI Gateway did not say whether the call ran; nothing is claimed." };
   if ((status !== null && status >= 400) || body.error) return { who: "Transfer gate", outcome: "DENY", text: `I could not complete that. The transfer gate answered ${status !== null ? `HTTP ${status}` : "with an error"}${body.error ? ` (${String(body.error).slice(0, 60)})` : ""}. Nothing reached the tool.` };
   if (body.decision !== "PERMIT") return { who: "Lab server", outcome: "ERROR", text: "The lab returned no decision, so nothing is claimed." };
   if (body.real) return { who: "AI Gateway", outcome: "PERMIT", text: `Done: the real AI Gateway returned HTTP ${body.http || "200"} and the call completed${body.approval ? " after its approval was presented" : ""}.` };
@@ -178,8 +179,10 @@ export default function AgentRunTab({ story = null, mode = "mock", modeKnown = t
   // A completed restore keeps its saved reply while its evidence is rebuilt. An intermediate HOLD or a failed
   // continuation must not overwrite the completed state persisted for the next reload; Story waits for the flag to clear.
   const [restoringId, setRestoringId] = useState(null);
+  const [restoredApproval, setRestoredApproval] = useState(false);
   const [restoreSaved, setRestoreSaved] = useState(null);
   const previousSavedReply = useRef(null);
+  const answering = useRef(false);
   const [ran, setRan] = useState(cases[0]); // frozen when a request is sent (guide §15)
   const [run, setRun] = useState({ hops: [], key: 0 });
   const [turns, setTurns] = useState([]);
@@ -197,13 +200,15 @@ export default function AgentRunTab({ story = null, mode = "mock", modeKnown = t
   useEffect(() => () => { generation.current += 1; }, []);
   const live = useRevealedHops({ hops: run.hops, runKey: run.key });
   useEffect(() => { if (live.last) setSelected(live.last.n); }, [live.revealed, run.key]); // eslint-disable-line react-hooks/exhaustive-deps
-  const clear = () => { generation.current += 1; previousSavedReply.current = null; setRun((r) => ({ hops: [], key: r.key + 1 })); setTurns([]); setSelected(null); setPending(null); setReplayDue(false); setRan(cases[0]); };
+  useEffect(() => { if (restoredApproval && live.done) setRestoredApproval(false); }, [restoredApproval, live.done]);
+  const clear = () => { generation.current += 1; previousSavedReply.current = null; setRestoringId(null); setRestoredApproval(false); setRestoreSaved(null); setStoryReady(false); setRun((r) => ({ hops: [], key: r.key + 1 })); setTurns([]); setSelected(null); setPending(null); setReplayDue(false); setRan(cases[0]); };
   const lastReset = useRef(resetSignal);
   useEffect(() => { if (lastReset.current === resetSignal) return; lastReset.current = resetSignal; clear(); }, [resetSignal]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The reveal reaches a hold or the end: only then does the turn read its answer and the approval card appear.
   const reached = live.held || live.done;
   const reply = reached && run.body ? (run.declined ? { who: "Agent", outcome: "DENY", text: "The action was declined; nothing ran." } : replyOf(run.body, run.status)) : null;
+  const policyDenied = run.body?.decision === "DENY" && !run.body?.real;
 
   // A turn keeps the run it belongs to (key), where its own steps start in that run's hops (start), and the hops its answer brought (hops),
   // so the agent's reply lists only the steps it took: a retry after an approval lists the steps after the hold.
@@ -229,6 +234,7 @@ export default function AgentRunTab({ story = null, mode = "mock", modeKnown = t
     const saved = resume ? { result: resume.result || { who: resume.who, text: resume.text, outcome: resume.outcome }, steps: resume.steps } : null;
     setRestoreSaved(saved ? { id, ...saved } : null);
     setRestoringId(resume ? id : null);
+    setRestoredApproval(Boolean(noHold));
     setTurns((t) => resume ? t.map((x) => x.id === id ? { ...x, id, you, mine: true, ucId: useCase.id, restored: false, key: undefined, start: undefined, hops: undefined, rebuilding: true } : x) : [...t, { id, you, mine: true, ucId: useCase.id }]); // mine: the visitor's own prompt (history and Try next; the approver's and replay lines are not)
     setSelected(null);
     setPending(null);
@@ -245,7 +251,9 @@ export default function AgentRunTab({ story = null, mode = "mock", modeKnown = t
     // human-beat and retry endpoints, with no extra visitor turn and no second approval prompt. A failure stays an error, not a hold.
     if (noHold && resume && pendingOf(body) && !pendingOf(body).real) {
       setPending(null); // the saved turn already carried the final approval; never show an intermediate HOLD while its retry is rebuilt
+      answering.current = true;
       const beat = await answerBeat(body, true);
+      answering.current = false;
       if (!currentRun(token)) return;
       if (!beat.ok) {
         const error = { error: "restore_failed", reason: "The saved approval could not be rebuilt. Start over before trying this call again." };
@@ -276,8 +284,7 @@ export default function AgentRunTab({ story = null, mode = "mock", modeKnown = t
   };
 
   // The hold answers inside the turn: the human-beat endpoints clear it, then the retry joins the same run (same key): the hops already drawn stay, the new ones draw.
-  // An answer on its way (Approve or Decline until its retry settles): Start over waits instead of sending the opposite answer (BUSY).
-  const answering = useRef(false);
+  // An answer on its way (Approve or Decline until its retry settles, including a restored automatic approval): Start over waits (BUSY).
   const decide = async (approved) => {
     answering.current = true;
     try { await answerAndRetry(approved); } finally { answering.current = false; }
@@ -404,9 +411,13 @@ export default function AgentRunTab({ story = null, mode = "mock", modeKnown = t
     // the final restore result. Only the final retry replaces this non-persisted saved view.
     const save = restoredReplyOf(restoreSaved?.id === t.id ? restoreSaved : previousSavedReply.current, base);
     const waitingForRestore = save && (!t.result || t.result.outcome === "HOLD");
-    if (waitingForRestore || !t.result || (isLast && !reached && !t.result.local)) return { ...base, working: true, ...(save ? { workingNode: <div className="turn__answer"><p className="turn__who kicker">{save.who}</p><p>{save.text}</p></div>, resumeSave: save.resumeSave } : {}) };
-    return { ...base, ...t.result };
-  }), [turns, reached, pending, live.held, live.shown, run.key, restoreSaved]); // eslint-disable-line react-hooks/exhaustive-deps
+    const revealing = isLast && !reached && !t.result?.local;
+    // A policy denial is final even while its evidence reveal plays. Keep that animation in the column, but persist
+    // the refusal rather than turning a page closed during the reveal into an interrupted turn that can never settle.
+    if (policyDenied && t.result?.outcome === "DENY") return { ...base, ...t.result, status: "refused", ...(revealing ? { working: true, resumeSave: { ...base, ...t.result, status: "refused" } } : {}) };
+    if (waitingForRestore || !t.result || revealing) return { ...base, working: true, ...(save ? { workingNode: <div className="turn__answer"><p className="turn__who kicker">{save.who}</p><p>{save.text}</p></div>, resumeSave: save.resumeSave } : {}) };
+    return { ...base, ...t.result, ...(isLast && reply?.outcome === "DENY" ? { status: "refused" } : {}) };
+  }), [turns, reached, pending, live.held, live.shown, run.key, restoreSaved, reply?.outcome]); // eslint-disable-line react-hooks/exhaustive-deps
   // /api/info can answer before /api/scenarios. Wait for the use-case list before allowing the one Mock rebuild;
   // the shared first-known-mode guard still prevents a later mode switch, Real, or an interrupted turn from running again.
   const resumeKnown = modeKnown && story !== null;
@@ -419,7 +430,9 @@ export default function AgentRunTab({ story = null, mode = "mock", modeKnown = t
       if (useCase) runCase(useCase, t.you || t.said, t, { noHold });
     },
   });
-  const status = live.playing ? "running" : run.declined ? "refused" : live.held ? "held" : reply ? (reply.outcome === "DENY" || reply.outcome === "ERROR" ? "refused" : "done") : "ready";
+  // Even when the restore preview hides its intermediate approval card, a real Mock hold still needs Start over to deny or wait for it.
+  const held = !run.declined && (live.held || (restoredApproval && Boolean(pendingOf(run.body) && !run.body?.real)));
+  const status = run.declined ? "refused" : held ? "held" : live.playing ? "running" : reply ? (reply.outcome === "DENY" || reply.outcome === "ERROR" ? "refused" : "done") : "ready";
   // Each run, as the Run file tab reads it: the use case, the visitor's turn(s) of this run, its hops and the HTTP answer.
   const runTurns = turns.filter((t) => t.key === run.key && !t.result?.local);
   const recordRef = useRef(onRecord);
@@ -427,7 +440,7 @@ export default function AgentRunTab({ story = null, mode = "mock", modeKnown = t
   useEffect(() => {
     if (!run.hops.length) return;
     recordRef.current?.({
-      title: ran?.title || "Agent run", useCase: ran,
+      title: ran?.title || "Agent run", useCase: ran, source: mode,
       turns: runTurns.map((t) => ({ you: t.you, who: t.result?.who || null, text: t.result?.text || null, outcome: t.result?.outcome || null })),
       hops: run.hops,
       response: Number.isInteger(run.status) && run.body ? { status: run.status, body: run.body } : null,

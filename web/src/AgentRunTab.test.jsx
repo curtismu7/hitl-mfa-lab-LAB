@@ -57,6 +57,10 @@ describe("replyOf derives the reply from the run", () => {
     expect(replyOf({ decision: "DENY", reason: "over the ceiling" })).toMatchObject({ outcome: "DENY" });
     expect(replyOf({ decision: "DENY" }).text).toMatch(/could not complete/i);
   });
+  it("REFUSED and UNKNOWN preserve the Real gateway's decisions", () => {
+    expect(replyOf({ real: true, decision: "REFUSED", outcome: "refused", http: 403, reason: "declined by policy" }, 403)).toMatchObject({ who: "AI Gateway", outcome: "REFUSED" });
+    expect(replyOf({ real: true, decision: "UNKNOWN", outcome: "unknown", reason: "the response is incomplete" }, 403)).toMatchObject({ who: "AI Gateway", outcome: "UNKNOWN", text: "the response is incomplete" });
+  });
   it("HOLD (pending_approval) names the product, and lab errors do not pretend there is a separate gateway", () => {
     expect(replyOf({ error: "pending_approval", decision: null })).toMatchObject({ outcome: "HOLD", who: "AI Gateway" });
     expect(replyOf({ error: "pending_approval", decision: null }).text).toMatch(/AI Gateway.*held/);
@@ -84,6 +88,21 @@ describe("replyOf derives the reply from the run", () => {
 });
 
 describe("AgentRunTab", () => {
+  it("persists a final policy DENY during the remaining reveal without replacing the working view", async () => {
+    const { loadChat } = await import("./agent-run/chatResume.js");
+    let settle;
+    runTool.mockImplementation(() => new Promise((resolve) => { settle = resolve; }));
+    mount(SC.deny);
+    say("Refund $2500");
+    await waitFor(() => expect(runTool).toHaveBeenCalledOnce());
+    force.live = { shown: [], done: false, held: false, playing: true };
+    await act(async () => settle({ ok: false, status: 403, body: { decision: "DENY", amount: 2500, reason: "over the ceiling", demoHops: [hop(1, "policy-deny", "deny"), hop(2, "policy-check", "deny")] } }));
+    await waitFor(() => expect(loadChat("/hitl-mfa-lab/").at(-1)?.outcome).toBe("DENY"));
+    expect(loadChat("/hitl-mfa-lab/").at(-1)).toMatchObject({ status: "refused", outcome: "DENY" });
+    expect(loadChat("/hitl-mfa-lab/").at(-1).interrupted).not.toBe(true);
+    expect(within(screen.getByTestId("turns")).queryByText(/could not complete/)).toBeNull();
+  });
+
   it("renders the chat (prompt list and composer) and the evidence column", async () => {
     mount(SC.consent, SC.deny);
     expect(screen.getByTestId("agent-column")).toBeTruthy();

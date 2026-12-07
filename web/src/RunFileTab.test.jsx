@@ -47,6 +47,26 @@ describe("Run file tab", () => {
     expect(screen.getByTestId("run-decisions")).toHaveTextContent("Recorded mock hop");
   });
 
+  it("labels a live Real run and its recorded hops as Real evidence", () => {
+    const real = { ...record, source: "real", hops: hops4.map((h) => ({ ...h, mock: false })), response: { status: 403, body: { real: true, decision: "REFUSED" } } };
+    render(<RunFileTab record={real} onLeave={() => {}} />);
+    expect(screen.getByTestId("run-file-source")).toHaveTextContent("REAL gateway");
+    expect(screen.getByTestId("run-file-source")).not.toHaveTextContent("MOCK engine");
+    fireEvent.click(screen.getByTestId("decisions-toggle"));
+    expect(screen.getByTestId("run-decisions")).toHaveTextContent("Recorded real hop");
+    expect(screen.getByTestId("run-decisions")).not.toHaveTextContent("recorded mock hop");
+  });
+
+  it("retains imported Real provenance in its download", async () => {
+    stubDownloads();
+    render(<RunFileTab record={record} onLeave={() => {}} />);
+    const text = JSON.stringify({ format: "agent-run/1", source: "real", title: "Real refusal", turns: [], hops: hops4, response: { status: 403, body: { real: true, decision: "UNKNOWN" } } });
+    fireEvent.change(screen.getByTestId("import-run"), { target: { files: [new File([text], "real.json")] } });
+    expect(await screen.findByTestId("import-notice")).toHaveTextContent("read-only");
+    fireEvent.click(screen.getByTestId("download-markdown"));
+    expect(await readBlob(URL.createObjectURL.mock.calls[0][0])).toContain("Real AI Gateway");
+  });
+
   it("the Mock API request shape is documentation only: example, no executable action, unknown operation sends nothing", () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(() => { throw new Error("no network"); });
     render(<RunFileTab record={record} onLeave={() => {}} />);
