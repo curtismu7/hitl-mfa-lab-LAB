@@ -185,7 +185,7 @@ describe("shell", () => {
     expect(within(bar).queryByRole("link", { name: "Talk track" })).toBeNull();
     expect(screen.getByTestId("nav-agent")).toHaveAttribute("aria-current", "page");
     const order = [...bar.querySelectorAll("[data-cat]")].map((el) => el.dataset.cat).filter((c, i, all) => all.indexOf(c) === i);
-    expect(order).toEqual(["T1", "T2", "T3", "T4", "T5", "T7", "T8", "T12", "T13"]); // T13 is the Menu button
+    expect(order).toEqual(["T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8", "T12", "T13"]); // T13 is the Menu button
     expect(screen.queryByTestId("mode-badge")).toBeNull();
     expect(bar.querySelector(".verify, .shell-brand__tag, select")).toBeNull();
     expect(screen.getByTestId("mode-mock")).toHaveAttribute("aria-pressed", "true");

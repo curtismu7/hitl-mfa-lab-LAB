@@ -67,7 +67,7 @@ function verdictFor(h, run) {
 }
 
 // Raw request/response text -> { text } objects for enrichHop's redactor.
-const asBody = (text) => ({ text: String(text ?? '') });
+const asBody = (value) => (value && typeof value === 'object' ? value : { text: String(value ?? '') });
 
 export function hopsOf(run, { mode = 'mock' } = {}) {
   return run.hops.map((h) => ({ ...enrichHop(

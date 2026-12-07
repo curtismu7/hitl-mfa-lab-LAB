@@ -3,7 +3,9 @@ import { cookieLabMismatch, fixCookie } from "./labCookie";
 import PolicyGate from "./components/PolicyGate";
 import DiagramTab from "./components/DiagramTab";
 import TalkTrackDialog from "./talk-track/TalkTrackDialog.jsx";
-import AgentRunTab from "./AgentRunTab";
+import AgentRunTab, { promptOf } from "./AgentRunTab";
+import ConsumerViews from "./agent-run/ConsumerViews.jsx";
+import { SITE } from "./site.js";
 import RunFileTab from "./RunFileTab.jsx";
 import HelpDialog from "./help-dialog/HelpDialog";
 import { HELP_SECTIONS } from "./helpContent";
@@ -17,6 +19,26 @@ import { StoryBoundary } from "./StoryBoundary.jsx";
 import { readReturnContext, returnLinkFor } from "./return-link/returnTargets.js";
 import { scenarioFor, verticalFor } from "./handoffMap";
 import { getJson, resetWorkspace, setMode } from "./api";
+
+// Keep the lab's established details entry point unless the URL or this tab's kit memory chooses a view.
+try { if (!/[?&](?:details|full)(?:=|&|$)/.test(window.location.search) && !globalThis.sessionStorage.getItem("agent-run.view:/hitl-mfa-lab/")) import.meta.env.VITE_START_VIEW = "details"; } catch { /* no stored view */ }
+
+const shellBarFor = ({ info, switchMode, storyView, chooseStory, presenter, setPresenter, talkOpen, setTalkOpen, reset, setHelpOpen, theme, fontSize, setShellPrefs, vertical, setVertical, verticals, tab, select, back, shelf }) => ({
+  brand: { mark: "HITL", name: "HITL MFA Lab", href: "#agent" },
+  nav: { items: TABS, current: tab, onSelect: select },
+  mode: { value: info?.mode === "real" ? "real" : "mock", onChange: switchMode, realAvailable: info?.realAvailable ?? null, realHint: REAL_HINT },
+  demoStory: { value: storyView, onChange: chooseStory },
+  present: { active: presenter, onToggle: () => setPresenter((v) => !v) },
+  talkTrack: { active: talkOpen, onToggle: () => setTalkOpen((v) => !v) },
+  onReset: reset,
+  help: { onClick: () => setHelpOpen(true), title: "What this lab is, and what is simulated" },
+  version: info?.version || null,
+  theme: { value: theme, onChange: (value) => setShellPrefs((old) => ({ ...old, theme: value })) },
+  fontSize: { value: fontSize, onChange: (value) => setShellPrefs((old) => ({ ...old, fontSize: value })) },
+  vertical: { value: vertical, onChange: setVertical, options: verticals.map((v) => ({ id: v, label: BUSINESS_LABELS[v] || v })) },
+  returnTo: back ? { href: back.href, label: back.label } : undefined,
+  shelfUrl: shelf?.shelfUrl || null,
+});
 
 // Story mode is loaded only when the viewer switches it on, so the page in Demo mode does not pay for it.
 const StoryRoot = lazy(() => import("./StoryRoot.jsx"));
@@ -86,7 +108,7 @@ export default function App() {
   const closeSheet = useCallback(() => {
     document.querySelector('[data-testid="menu-button"][aria-expanded="true"]')?.click();
   }, []);
-  const select = (id) => { setTab(id); /* the shared sheet closes itself when a nav item is chosen */ setRequested(null); try { window.history.replaceState(null, "", `#${id}`); } catch { /* ignore */ } };
+  const select = (id) => { setTab(id); /* the shared sheet closes itself when a nav item is chosen */ setRequested(null); try { window.history.replaceState(null, "", `${window.location.search}#${id}`); } catch { /* ignore */ } };
   useEffect(() => {
     const on = (event) => { if (event.detail?.on) closeSheet(); };
     window.addEventListener("story:view", on);
@@ -94,7 +116,8 @@ export default function App() {
   }, [closeSheet]);
   // Story on at load (remembered, or ?story=1): say so once the page (and so the agent column, which listens) has loaded, as choosing it does.
   const loaded = Boolean(story) && info !== undefined;
-  useEffect(() => { if (loaded && storyOn) window.dispatchEvent(new CustomEvent("story:view", { detail: { on: true } })); }, [loaded]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Story actions and the legacy #talk link belong on the details Agent run page; keep the view choice in the query intact.
+  useEffect(() => { if (loaded && (storyOn || talkOpen)) select("agent"); }, [loaded]); // eslint-disable-line react-hooks/exhaustive-deps
   const pickScenario = (sid) => { try { window.history.replaceState(null, "", `#scenario-${sid}`); } catch { /* ignore */ } };
 
   useEffect(() => {
@@ -133,25 +156,18 @@ export default function App() {
   const back = returnLinkFor("hitl-mfa-lab");
   const verticals = story ? story.verticals : ["airlines"];
   const talk = story ? [...story.talkTrack, ...story.scenarios.map((sc) => ({ id: `scenario-${sc.id}`, title: sc.title, say: sc.lesson }))] : [];
-  return (
-    <div className={`app${presenter ? " app--presenter" : ""}`}>
-      <ShellBar
-        brand={{ mark: "HITL", name: "HITL MFA Lab", href: "#agent" }}
-        nav={{ items: TABS, current: tab, onSelect: select }}
-        mode={{ value: info?.mode === "real" ? "real" : "mock", onChange: switchMode, realAvailable: info?.realAvailable ?? null, realHint: REAL_HINT }}
-        demoStory={{ value: storyView, onChange: chooseStory }}
-        present={{ active: presenter, onToggle: () => setPresenter((v) => !v) }}
-        talkTrack={{ active: talkOpen, onToggle: () => setTalkOpen((v) => !v) }}
-        onReset={reset}
-        help={{ onClick: () => setHelpOpen(true), title: "What this lab is, and what is simulated" }}
-        version={info?.version || null}
-        theme={{ value: theme, onChange: (value) => setShellPrefs((old) => ({ ...old, theme: value })) }}
-        fontSize={{ value: fontSize, onChange: (value) => setShellPrefs((old) => ({ ...old, fontSize: value })) }}
-        vertical={{ value: vertical, onChange: setVertical, options: verticals.map((v) => ({ id: v, label: BUSINESS_LABELS[v] || v })) }}
-        returnTo={back ? { href: back.href, label: back.label } : undefined}
-        shelfUrl={shelf?.shelfUrl || null}
-      />
-      <main className="page">
+  const shellBar = shellBarFor({ info, switchMode, storyView, chooseStory, presenter, setPresenter, talkOpen, setTalkOpen, reset, setHelpOpen, theme, fontSize, setShellPrefs, vertical, setVertical, verticals, tab, select, back, shelf });
+  const [agentReady, setAgentReady] = useState(false);
+  // The existing details entry point stays the default; the shared kit owns the three views and their memory.
+  useEffect(() => { setAgentReady(loaded); }, [loaded]);
+  useEffect(() => { if (agentReady && storyOn) window.dispatchEvent(new CustomEvent("story:view", { detail: { on: true } })); }, [agentReady]); // eslint-disable-line react-hooks/exhaustive-deps
+  const overlays = <>
+    <TalkTrackDialog isOpen={talkOpen && agentReady} onClose={() => setTalkOpen(false)} talk={talk} storageKey="hmlab-talk-track" />
+    <ModeModal mode={info ? (info.mode === "real" ? "real" : "mock") : null} lines={modeLines} suppress={storyOn} storageKey="hmlab-mode" />
+    <HelpDialog isOpen={helpOpen} onClose={() => setHelpOpen(false)} sections={HELP_SECTIONS} docsUrl="https://github.com/curtismu7/hitl-mfa-lab-LAB#readme" />
+    {storyOn && !presenter && agentReady ? <StoryBoundary onExit={leaveStory}><Suspense fallback={null}><StoryRoot mode={info?.mode === "real" ? "real" : "mock"} onExit={leaveStory} prefix={STORY_PREFIX} /></Suspense></StoryBoundary> : null}
+  </>;
+  const details = (slot) => <main className="page">
         <ReturnLink app="hitl-mfa-lab" />
         <h1 className="sr-only">HITL MFA Lab</h1>
         {error && <p className="app-error" role="alert">Could not load the lab ({error}). Is the server running?</p>}
@@ -166,24 +182,19 @@ export default function App() {
                 </aside>
               )}
               {/* Kept mounted on every tab: going to Run file and back keeps the conversation, the evidence and a held approval. */}
-              <div hidden={tab !== "agent"}><AgentRunTab story={story} mode={info?.mode === "real" ? "real" : "mock"} resetSignal={resetSignal} onRecord={setLastRun} onEndStory={leaveStory} active={tab === "agent"} /></div>
+              <div hidden={!story || info === undefined || tab !== "agent"}>{slot}</div>
               {tab === "gate" && <PolicyGate key={vertical} vertical={vertical} mode={info?.mode === "real" ? "real" : "mock"} story={story} resetSignal={resetSignal} requestedId={requested} onSelect={pickScenario} />}
               {tab === "diagram" && <DiagramTab vertical={vertical} resetSignal={resetSignal} />}
               {tab === "runfile" && <RunFileTab record={lastRun} onLeave={() => select("agent")} />}
             </>
           )}
         </div>
-      </main>
-      <TalkTrackDialog isOpen={talkOpen} onClose={() => setTalkOpen(false)} talk={talk} storageKey="hmlab-talk-track" />
-      <ModeModal mode={info ? (info.mode === "real" ? "real" : "mock") : null} lines={modeLines} suppress={storyOn} storageKey="hmlab-mode" />
-      <HelpDialog isOpen={helpOpen} onClose={() => setHelpOpen(false)} sections={HELP_SECTIONS} docsUrl="https://github.com/curtismu7/hitl-mfa-lab-LAB#readme" />
-      {storyOn && !presenter ? (
-        <StoryBoundary onExit={leaveStory}>
-          <Suspense fallback={null}>
-            <StoryRoot mode={info?.mode === "real" ? "real" : "mock"} onExit={leaveStory} prefix={STORY_PREFIX} />
-          </Suspense>
-        </StoryBoundary>
-      ) : null}
+      </main>;
+  return (
+    <div className={`app${presenter ? " app--presenter" : ""}`}>
+      <AgentRunTab story={story} mode={info?.mode === "real" ? "real" : "mock"} modeKnown={info != null} resetSignal={resetSignal} onRecord={setLastRun} onEndStory={leaveStory} active={loaded && tab === "agent"}>
+        {({ agent, layoutProps, ask, busy }) => <ConsumerViews labId="/hitl-mfa-lab/" site={SITE} user={story?.cast?.castWho || "passenger"} prompts={(story?.scenarios || []).map((sc) => ({ id: sc.id, text: promptOf(sc) }))} busy={!loaded || busy} onAsk={ask} shellBar={shellBar} agent={agent} layoutProps={layoutProps} details={details} overlays={overlays} />}
+      </AgentRunTab>
     </div>
   );
 }

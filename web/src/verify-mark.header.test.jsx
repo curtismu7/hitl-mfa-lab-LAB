@@ -37,9 +37,9 @@ describe("no verification mark in the bar", () => {
     expect(document.querySelector(".verify")).toBeNull();
   });
 
-  it("App.jsx renders the bar through ShellBar and never a VerifyMark", () => {
+  it("App.jsx wires ShellBar into ConsumerViews and never a VerifyMark", () => {
     const src = fs.readFileSync(path.join(process.cwd(), "src", "App.jsx"), "utf8");
-    expect(src).toMatch(/<ShellBar\b/);
+    expect(src).toMatch(/ShellBar[\s\S]*shellBar[\s\S]*ConsumerViews/);
     expect(src).not.toMatch(/<VerifyMark\b/);
     expect(JSON.parse(fs.readFileSync(path.join(process.cwd(), "..", "docs", "shelf-entry.json"), "utf8")).demos[0].id).toBe("hitl-mfa-lab");
   });

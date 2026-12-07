@@ -1,6 +1,6 @@
 // Agent run tab adoption (guide §11): default tab, old tabs and hashes, reply derived from the run, plus the fixes of 2026-11-30:
 // the verdict comes from the HTTP status, Approve really clears each beat, a retry joins the same run, the box shows at the held hop,
-// the header counts "n of N hops", the tab is honestly the mock engine, and REPLAY / BOUND remain available with their own calls.
+// the header counts "n of N hops", Mock and Real take their declared paths, and REPLAY / BOUND remain available with their own calls.
 import { AIRLINE, findRetiredNames } from "./brand/airlineBrand.js";
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, act, within } from "@testing-library/react";
@@ -17,9 +17,9 @@ vi.mock("./agent-run/runFile.js", async (orig) => ({ ...(await orig()), saveRun:
 import { saveRun } from "./agent-run/runFile.js";
 vi.mock("./api", () => ({
   runTool: vi.fn(), respondConsent: vi.fn(), startMfa: vi.fn(), verifyMfa: vi.fn(), startPush: vi.fn(), respondPush: vi.fn(), pollPush: vi.fn(),
-  bcAuthorize: vi.fn(), respondCiba: vi.fn(), decidePrivilege: vi.fn(),
+  bcAuthorize: vi.fn(), respondCiba: vi.fn(), decidePrivilege: vi.fn(), callRealPrivilege: vi.fn(),
 }));
-import { runTool, respondConsent, startMfa, verifyMfa, startPush, respondPush, pollPush, bcAuthorize, respondCiba, decidePrivilege } from "./api";
+import { runTool, respondConsent, startMfa, verifyMfa, startPush, respondPush, pollPush, bcAuthorize, respondCiba, decidePrivilege, callRealPrivilege } from "./api";
 
 const scenario = (id, title, call, declaredStepUp = null) => ({ id, title, call, declaredStepUp, expected: "PERMIT", lesson: "l", bands: "{}" });
 const SC = {
@@ -123,7 +123,8 @@ describe("AgentRunTab", () => {
     expect(screen.getByTestId("approval").textContent).toMatch(/Waiting for you/i);
   });
 
-  it("the header counts n of N while the run is drawn, and says MOCK engine in both switch states (SEQ-9, SEQ-7)", async () => {
+  it("the header counts n of N while the run is drawn, and the note names both engine paths (SEQ-9)", async () => {
+    callRealPrivilege.mockResolvedValue(blocked("mcp_hitl_required", { challengeId: "c1", demoHops: held3 }));
     runTool.mockResolvedValue(blocked("mcp_hitl_required", { challengeId: "c1" }));
     for (const mode of ["mock", "real"]) {
       current = SC.consent;
@@ -132,7 +133,7 @@ describe("AgentRunTab", () => {
       run();
       await waitFor(() => expect(screen.getByTestId("evidence-count").textContent).toMatch(/1 of 3 hops/));
       expect(screen.getByTestId("evidence-count").textContent).not.toMatch(/REAL/);
-      expect(screen.getByTestId("agent-run-engine-note").textContent).toMatch(/mock engine/);
+      expect(screen.getByTestId("agent-run-engine-note").textContent).toMatch(/Mock mode.*Real mode.*owner-run AI Gateway/);
       unmount();
       force.live = null;
     }
@@ -541,12 +542,12 @@ describe("the agent column follows the business pack", () => {
   });
 });
 
-describe("the tab is the mock engine and says so (SEQ-7)", () => {
-  it("states plainly that Real runs live on the Transfer gate tab", () => {
+describe("the agent states both engine paths", () => {
+  it("states plainly that Real uses the owner-run AI Gateway", () => {
     render(<AgentRunTab story={storyOf(SC.consent)} mode="real" resetSignal={0} />);
-    expect(document.body.textContent).toMatch(/mock engine/i);
-    expect(document.body.textContent).toMatch(/Transfer gate/);
-    expect(document.body.textContent).not.toMatch(/REAL gateway/);
+    expect(document.body.textContent).toMatch(/Mock mode/);
+    expect(document.body.textContent).toMatch(/owner-run AI Gateway/);
+    expect(document.body.textContent).not.toMatch(/always runs the lab's mock engine/);
   });
 });
 

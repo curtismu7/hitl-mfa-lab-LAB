@@ -4,8 +4,8 @@
 // column is on the right: exactly the shared EvidenceColumn's five views, Flow first (owner go 2026-11-30). The lab's run-file tools (Raw event,
 // Import / Back to live runner, the downloads, Decisions, the request shape) are on the Run file tab, fed by onRecord (owner answer 2026-12-06). A hold pauses the reveal inside the turn and the lab's own human-beat
 // endpoints answer it — nothing is rebuilt. The reply is derived from the call's HTTP status and the run's hops (guide rule: nothing invented).
-// This tab always runs the lab's MOCK engine (POST /api/transfer), whatever the Mock | Real switch says (owner 2026-11-30): its hops are mock:true and
-// say so. The one real AI Gateway call lives on the Transfer gate tab.
+// Mock sends to the lab's own engine (POST /api/transfer); the consumer-agent handoff makes Real send the same amount to the existing
+// owner-run AI Gateway route. A Real approval belongs to the owner in Privilege/PingID, never to this page's mock HITL endpoints.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import AgentColumn from "./agent-run/AgentColumn.jsx";
 import EvidenceColumn from "./agent-run/EvidenceColumn.jsx";
@@ -17,12 +17,13 @@ import { governanceOf } from "./agent-run/governance.js";
 import { Json } from "./components/JsonPane.jsx";
 import { AIRLINE } from "./brand/airlineBrand.js";
 import { BUSY } from "./agent-run/beatHost";
-import { runTool, respondConsent, startMfa, verifyMfa, startPush, respondPush, pollPush, bcAuthorize, respondCiba, decidePrivilege } from "./api";
+import { runTool, respondConsent, startMfa, verifyMfa, startPush, respondPush, pollPush, bcAuthorize, respondCiba, decidePrivilege, callRealPrivilege } from "./api";
+import useChatResume from "./agent-run/useChatResume.js";
 
 const DEMO_OTP = "123123"; // the labelled demo OTP the MFA beat shows (docs/talk-track.md)
 const HOLD_ERRORS = new Set(["pending_approval", "mcp_hitl_required", "mcp_step_up_required", "ciba_required"]);
 const heldKindOf = (body) => (body && HOLD_ERRORS.has(body.error) ? body.error : null);
-const pendingOf = (body) => (heldKindOf(body) ? { kind: heldKindOf(body), method: body.step_up_method || null } : null);
+const pendingOf = (body) => (heldKindOf(body) ? { kind: heldKindOf(body), method: body.step_up_method || null, real: body.real === true } : null);
 
 // The reply comes from the evidence: the call's HTTP status, the run's decision and its error. Nothing the engine did not produce.
 // A 4xx answer is never PERMIT; a hold says it is a hold.
@@ -34,16 +35,18 @@ export const replyOf = (body = {}, status = null) => {
   if (held) return { who: "Transfer gate", outcome: "HOLD", text: `I paused: ${body.reason || "this action needs a human beat first."}` };
   if (status === 0) return { who: "Lab server", outcome: "ERROR", text: "The lab did not answer, so nothing ran." };
   if (status === 429 || (status !== null && status >= 500)) return { who: "Lab server", outcome: "ERROR", text: `The lab answered HTTP ${status}, so nothing is claimed about the call.` };
+  if (body.real && (body.decision === "REFUSED" || body.decision === "UNKNOWN")) return { who: "AI Gateway", outcome: "ERROR", text: body.outcome === "refused" ? `The real AI Gateway refused the call (HTTP ${body.http || status || "unknown"}). Nothing reached the tool.` : body.reason || "The real AI Gateway did not say whether the call ran; nothing is claimed." };
   if ((status !== null && status >= 400) || body.error) return { who: "Transfer gate", outcome: "DENY", text: `I could not complete that. The transfer gate answered ${status !== null ? `HTTP ${status}` : "with an error"}${body.error ? ` (${String(body.error).slice(0, 60)})` : ""}. Nothing reached the tool.` };
   if (body.decision !== "PERMIT") return { who: "Lab server", outcome: "ERROR", text: "The lab returned no decision, so nothing is claimed." };
+  if (body.real) return { who: "AI Gateway", outcome: "PERMIT", text: `Done: the real AI Gateway returned HTTP ${body.http || "200"} and the call completed${body.approval ? " after its approval was presented" : ""}.` };
   if (body.receipt || body.approval) return { who: "Agent", outcome: "PERMIT", text: `Done: the transfer of $${body.amount} executed after the human beat cleared it.` };
   return { who: "Agent", outcome: "PERMIT", text: `Done: the transfer of $${body.amount} executed.` };
 };
 
 // What the tab sends: exactly what the Transfer gate sends for the same use case (tool, amount, the declared step-up).
 const callOf = (useCase) => ({ tool: useCase.call?.tool, amount: useCase.call?.amount, ...(useCase.declaredStepUp ? { step_up_method: useCase.declaredStepUp } : {}) });
-
 const usd = (n) => `$${Number(n).toLocaleString("en-US")}`;
+
 const plain = (sc) => !sc.declaredStepUp && !sc.call?.replay && !sc.call?.reuseReceiptFor;
 // What a visitor would say for a use case, read from its own call (nothing invented). The chips, the prompt list and the tests use these words.
 export function promptOf(sc) {
@@ -168,10 +171,11 @@ const STARTER_CAST = ["agent", "authorize", "hitl", "idp", "mcp"];
 
 const AIRLINE_CAST = { castBrand: AIRLINE.name, castAgentId: "flight-recovery-agent", castWho: "passenger", castDesk: " in Flight Irregularity Operations" };
 
-export default function AgentRunTab({ story, resetSignal, onRecord, onEndStory, active = true }) {
+export default function AgentRunTab({ story = null, mode = "mock", modeKnown = true, resetSignal, onRecord, onEndStory, active = true, children }) {
   // Every scenario is opt-in and sends its own call. BOUND deliberately uses no receipt here: its $600 request must take
   // its own MFA step-up. The Transfer gate additionally demonstrates that the smaller receipt cannot discharge it.
-  const cases = useMemo(() => story.scenarios, [story]);
+  // Keep the controller mounted while the page loads so the text-only restore cannot be cleared by a second mount.
+  const cases = useMemo(() => story?.scenarios || [], [story]);
   const [ran, setRan] = useState(cases[0]); // frozen when a request is sent (guide §15)
   const [run, setRun] = useState({ hops: [], key: 0 });
   const [turns, setTurns] = useState([]);
@@ -189,7 +193,8 @@ export default function AgentRunTab({ story, resetSignal, onRecord, onEndStory, 
   const live = useRevealedHops({ hops: run.hops, runKey: run.key });
   useEffect(() => { if (live.last) setSelected(live.last.n); }, [live.revealed, run.key]); // eslint-disable-line react-hooks/exhaustive-deps
   const clear = () => { generation.current += 1; setRun((r) => ({ hops: [], key: r.key + 1 })); setTurns([]); setSelected(null); setPending(null); setReplayDue(false); setRan(cases[0]); };
-  useEffect(() => { setRun({ hops: [], key: 0 }); setTurns([]); setPending(null); setReplayDue(false); setRan(cases[0]); generation.current += 1; }, [resetSignal]); // eslint-disable-line react-hooks/exhaustive-deps
+  const lastReset = useRef(resetSignal);
+  useEffect(() => { if (lastReset.current === resetSignal) return; lastReset.current = resetSignal; clear(); }, [resetSignal]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The reveal reaches a hold or the end: only then does the turn read its answer and the approval card appear.
   const reached = live.held || live.done;
@@ -201,18 +206,20 @@ export default function AgentRunTab({ story, resetSignal, onRecord, onEndStory, 
   keyRef.current = run.key;
   const finishTurn = (id, you, body, status, extra = {}, steps = {}) => setTurns((t) => t.map((x) => (x.id === id ? { ...x, id, you, ...steps, result: { ...replyOf(body, status), governance: governanceOf(body.demoHops || []), ...extra } } : x)));
 
-  const runCase = async (useCase, said) => {
+  const runCase = async (useCase, said, resume = null) => {
     if (!useCase) return;
     const token = beginRun();
     setRan(useCase);
     replayed.current = false;
     setReplayDue(false);
-    const id = Date.now();
+    const id = resume?.id || Date.now();
     const you = said || promptOf(useCase);
-    setTurns((t) => [...t, { id, you, mine: true }]); // mine: the visitor's own prompt (history and Try next; the approver's and replay lines are not)
+    setTurns((t) => resume ? t.map((x) => x.id === id ? { ...x, id, you, mine: true, ucId: useCase.id, restored: false, key: undefined, start: undefined, hops: undefined, result: null } : x) : [...t, { id, you, mine: true, ucId: useCase.id }]); // mine: the visitor's own prompt (history and Try next; the approver's and replay lines are not)
     setSelected(null);
     setPending(null);
-    const res = await runTool(callOf(useCase)).catch(() => ({ ok: false, status: 0, body: {} }));
+    const res = mode === "real"
+      ? await callRealPrivilege(null, callOf(useCase)).catch(() => ({ ok: false, status: 0, body: {} }))
+      : await runTool(callOf(useCase)).catch(() => ({ ok: false, status: 0, body: {} }));
     if (!currentRun(token)) return;
     const body = res.body || {};
     const key = keyRef.current + 1;
@@ -237,6 +244,24 @@ export default function AgentRunTab({ story, resetSignal, onRecord, onEndStory, 
     answering.current = true;
     try { await answerAndRetry(approved); } finally { answering.current = false; }
   };
+  const retryReal = async () => {
+    const approvalId = run.body?.approval?.instruction_id;
+    if (mode !== "real" || !approvalId) return;
+    const token = beginRun();
+    setPending(null);
+    const id = Date.now();
+    const you = "Check approval and retry";
+    const key = run.key;
+    const start = live.shown.length;
+    setTurns((t) => [...t, { id, you, key, start }]);
+    const res = await callRealPrivilege(approvalId, { quiet: true }).catch(() => ({ ok: false, status: 0, body: {} }));
+    if (!currentRun(token)) return;
+    const body = res.body || {};
+    setRun((r) => ({ hops: body.demoHops?.length ? body.demoHops : r.hops, key: r.key, body, status: res.status }));
+    finishTurn(id, you, body, res.status, {}, { key, start, hops: body.demoHops?.length ? body.demoHops : run.hops });
+    setPending(pendingOf(body));
+  };
+
   const answerAndRetry = async (approved) => {
     const token = beginRun();
     setPending(null);
@@ -290,7 +315,15 @@ export default function AgentRunTab({ story, resetSignal, onRecord, onEndStory, 
     })();
   }, [replayDue, live.done]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const approval = pending && live.held ? (
+  const approval = pending && live.held ? (pending.real ? (
+    <div data-testid="real-approval">
+      <Beat title="Approval happens in Privilege" generation={`${soGen}:${run.key}:${pending.kind}`} actions={(
+        <div className="approval__actions"><button type="button" className="primary" data-testid="real-retry" onClick={retryReal}>Check approval and retry</button></div>
+      )}>
+        <p><strong>Waiting for the owner.</strong> Approve the held request in Privilege with PingID. This page cannot approve or decline a Real hold.</p>
+      </Beat>
+    </div>
+  ) : (
     <div data-testid="approval">
       <Beat title="Your approval is needed" generation={`${soGen}:${run.key}:${pending.kind}`} actions={(
         <div className="approval__actions">
@@ -301,7 +334,7 @@ export default function AgentRunTab({ story, resetSignal, onRecord, onEndStory, 
         <p><strong>Waiting for you.</strong> {pending.kind === "mcp_step_up_required" ? (pending.method === "pingid-push" ? "Approve here to answer the PingID push on the mock phone and retry." : "Approve here to complete the mock device MFA (demo code) and retry.") : pending.kind === "pending_approval" ? "The gateway held the call. Approve as the approver in HITL Requests (mock) and the call is retried." : pending.kind === "ciba_required" ? "The policy asked for approval on your phone. Approve here to answer it out-of-band and retry." : "The policy needs a human beat before the call runs."}</p>
       </Beat>
     </div>
-  ) : null;
+  )) : null;
 
   const last = turns[turns.length - 1];
   // The agent's steps inside its reply (shared TurnSteps): a turn of the run on screen lists what has been drawn so far, up to where the next
@@ -324,10 +357,19 @@ export default function AgentRunTab({ story, resetSignal, onRecord, onEndStory, 
   };
   const turnsForColumn = useMemo(() => turns.map((t, i) => {
     const isLast = i === turns.length - 1;
-    const base = { id: t.id, you: t.you, steps: stepsOf(t) };
+    const base = { id: t.id, you: t.you, steps: stepsOf(t), ucId: t.ucId };
+    if (t.restored) return { ...base, who: "Agent", text: t.text || "The previous call had not finished when this page was closed. It was not sent again.", local: true };
     if (!t.result || (isLast && !reached && !t.result.local)) return { ...base, working: true };
     return { ...base, ...t.result };
   }), [turns, reached, pending, live.held, live.shown, run.key]); // eslint-disable-line react-hooks/exhaustive-deps
+  useChatResume({
+    labId: LAB_ID, turns: turnsForColumn, setTurns, mode, modeKnown, textOf: (t) => t.text,
+    rebuild: (t) => {
+      if (t.outcome) { setTurns((list) => list.map((x) => x.id === t.id ? { ...x, result: { who: "Agent", text: t.text, outcome: t.outcome, local: true } } : x)); return; }
+      const useCase = cases.find((c) => c.id === t.ucId);
+      if (useCase) runCase(useCase, t.you || t.said, t);
+    },
+  });
   const status = live.playing ? "running" : run.declined ? "refused" : live.held ? "held" : reply ? (reply.outcome === "DENY" || reply.outcome === "ERROR" ? "refused" : "done") : "ready";
   // Each run, as the Run file tab reads it: the use case, the visitor's turn(s) of this run, its hops and the HTTP answer.
   const runTurns = turns.filter((t) => t.key === run.key && !t.result?.local);
@@ -352,7 +394,7 @@ export default function AgentRunTab({ story, resetSignal, onRecord, onEndStory, 
   const denyHeld = useCallback(async () => {
     if (answering.current) return BUSY;
     const body = runRef.current.body || {};
-    if (!heldKindOf(body)) return true;
+    if (!heldKindOf(body) || body.real) return true;
     const beat = await answerBeat(body, false);
     return Boolean(beat.ok);
   }, []);
@@ -363,10 +405,7 @@ export default function AgentRunTab({ story, resetSignal, onRecord, onEndStory, 
     if (storyOn && onEndStory) onEndStory();
   }, [onEndStory]); // eslint-disable-line react-hooks/exhaustive-deps -- clear only sets state
 
-  return (
-    <>
-      <AgentRunLayout labId={LAB_ID} onStartOver={startOver} denyHeld={denyHeld} heldAt="the transfer gate"
-        agent={<AgentColumn
+  const column = <AgentColumn
           agent={{ initials: "AI", name: `${cast.castBrand} ${cast.castAgentId.replace(/-agent$/, "")} agent`, actingFor: `a ${cast.castWho}${cast.castDesk ? ` · ${cast.castDesk.replace(/^ in /, "")}` : ""}` }}
           now={nowOf(live)}
           status={status}
@@ -376,12 +415,17 @@ export default function AgentRunTab({ story, resetSignal, onRecord, onEndStory, 
           chips={{ label: "Try one", items: cases.filter(plain).map((c) => ({ id: c.id, text: promptOf(c), onPick: () => runCase(c) })) }}
           picker={{ heading: "All prompts", label: "All prompts", groups: GROUPS.map((label) => ({ label, items: cases.filter((c) => groupOf(c) === label).map((c) => ({ id: c.id, text: promptOf(c), title: c.title, testId: `prompt-${c.id}`, onPick: () => runCase(c) })) })).filter((g) => g.items.length) }}
           beat={approval}
-          composer={{ kind: "chat", placeholder: "Try: refund $300", maxLength: 200, running: live.playing, onSubmit: ask, history: turns.filter((t) => t.mine).map((t) => t.you) }} />}
-        evidence={<EvidenceColumn hops={run.hops} shown={live.shown} selected={selected} onSelect={setSelected} onCloseDetail={() => setSelected(null)}
-          decision={reply ? { outcome: reply.outcome, text: reply.text } : null} started={run.hops.length > 0} runKey={run.key}
-          working={live.playing || Boolean(pending)} JsonView={Json} onReplay={live.replay} onSkip={live.playing ? live.skip : undefined}
-          saveTurns={runTurns} active={active} defaultView="flow" starterCast={STARTER_CAST} hint="Pick a step to see the actual request and response." />} />
-      <p className="muted agent-run-note" data-testid="agent-run-engine-note">This tab always runs the lab's mock engine, whatever the Mock | Real switch says, and its hops are labelled MOCK. Real runs and their full PingOne device authentication are on the <a href="#gate">Transfer gate</a> tab. The run file (raw events, downloads, import) is on the <a href="#runfile">Run file</a> tab.</p>
+          composer={{ kind: "chat", placeholder: "Try: refund $300", maxLength: 200, running: live.playing, onSubmit: ask, history: turns.filter((t) => t.mine).map((t) => t.you) }} />;
+  const layoutProps = { labId: LAB_ID, onStartOver: startOver, denyHeld, heldAt: mode === "real" ? "the real AI Gateway" : "the transfer gate",
+    evidence: <EvidenceColumn hops={run.hops} shown={live.shown} selected={selected} onSelect={setSelected} onCloseDetail={() => setSelected(null)}
+      decision={reply ? { outcome: reply.outcome, text: reply.text } : null} started={run.hops.length > 0} runKey={run.key}
+      working={live.playing || Boolean(pending)} JsonView={Json} onReplay={live.replay} onSkip={live.playing ? live.skip : undefined}
+      saveTurns={runTurns} active={active} defaultView="flow" starterCast={STARTER_CAST} hint="Pick a step to see the actual request and response." /> };
+  if (children) return children({ agent: column, layoutProps, ask, busy: live.playing || turnsForColumn.some((t) => t.working) });
+  return (
+    <>
+      <AgentRunLayout {...layoutProps} agent={column} />
+      <p className="muted agent-run-note" data-testid="agent-run-engine-note">In Mock mode this agent uses the lab's simulated transfer gate; in Real mode it uses the owner-run AI Gateway. The run file (raw events, downloads, import) is on the <a href="#runfile">Run file</a> tab.</p>
     </>
   );
 }
