@@ -184,11 +184,31 @@ describe("every page action take.py makes between two bubbles is a prompt step (
   it("the push bubble waits for the phone to appear", () => {
     expect(step("push").trigger).toBe("frame");
   });
-  it("Real keeps no press the page cannot make: the approval there is in the real console", () => {
+  it("Real prompts only the gate's own call before its hold; its approval stays in the real console", () => {
     const real = buildSteps({ captions: CAPTIONS, host: { ...createHost(), mode: () => "real" } });
+    const prompts = real.filter((s) => s.prompt).map((s) => s.prompt.press.selector);
+    expect(prompts).toEqual(["[data-testid=real-call]"]);
+    expect(step("pick").prompt.press.selector).toBe("[data-testid=step-pick] [data-scenario=privilege-pingid]");
+    expect(real.find((s) => s.key === "pick").prompt.press.prepare).toEqual([{ press: "[data-testid=step-pick] [data-scenario=privilege-pingid]" }]);
     for (const k of ["instruction", "approve", "executed"]) expect(real.find((s) => s.key === k).prompt, k).toBeUndefined();
     const mock = buildSteps({ captions: CAPTIONS, host: createHost() });
+    expect(mock.filter((s) => s.prompt).some((s) => s.prompt.press.selector === "[data-testid=real-call]")).toBe(false);
+    expect(mock.find((s) => s.key === "pick").prompt.press.selector).toBe("[data-testid=step-pick] [data-scenario=privilege-pingid]");
     for (const k of ["instruction", "approve", "executed"]) expect(mock.find((s) => s.key === k).prompt, k).toBeTruthy();
+  });
+
+  it("Play selects the Real chip before pressing the gate's call", async () => {
+    document.body.innerHTML = '<div data-testid="step-pick"><button data-scenario="privilege-pingid"></button></div><button data-testid="real-call"></button>';
+    const selected = vi.fn(); const called = vi.fn();
+    document.querySelector("[data-scenario=privilege-pingid]").addEventListener("click", selected);
+    document.querySelector("[data-testid=real-call]").addEventListener("click", called);
+    const host = createHost({ mode: () => "real" });
+    const pick = buildSteps({ captions: CAPTIONS, host }).find((s) => s.key === "pick");
+    await host.send(pick);
+    expect(selected).toHaveBeenCalledOnce();
+    expect(called).toHaveBeenCalledOnce();
+    expect(selected.mock.invocationCallOrder[0]).toBeLessThan(called.mock.invocationCallOrder[0]);
+    host.dispose();
   });
 
   it("the boundary press opens the panel, enters 600, declares the Privilege step-up and presses Call", async () => {

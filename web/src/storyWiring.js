@@ -120,6 +120,7 @@ export function createHost({ win = window, doc = document, mode = () => 'mock', 
       // What take.py does by hand before the press (open the panel, enter a value, pick an option), with the events a viewer's own input fires.
       for (const a of (typeof press === 'object' && press.prepare) || []) {
         if (a.open) { const d = await find(a.open); d.open = true; }
+        else if (a.press) (await find(a.press)).click();
         else if (a.fill) setValue(await find(a.fill), a.value, 'input', win.HTMLInputElement);
         else if (a.select) setValue(await find(a.select), a.value, 'change', win.HTMLSelectElement);
       }
@@ -148,6 +149,7 @@ export function createHost({ win = window, doc = document, mode = () => 'mock', 
 
 // ---- finding what a bubble points at
 // A step's target is mode-dependent: the mock beat shows the Privilege modal / phone; the real path shows the gateway trace / waiting panel.
+// A press's own highlighted target may differ (Real pick highlights the enabled call, not its read-only scenario chip).
 function targetFor(doc, t, host, compact = false, win = window) {
   if (!t) return null;
   if (typeof t === 'string') return t;
@@ -194,7 +196,8 @@ export function buildSteps({ captions, host, doc = document, win = window, scrip
   return all.filter((s) => !notYet.includes(s.key)).map((s) => {
     const step = { key: s.key, tab: s.tab, type: s.type, trigger: s.trigger, modes: s.modes, sampleKey: s.sampleKey, prefer: s.prefer, place: s.place, fixedSecs: s.fixedSecs, frameTimeoutMs: s.frameTimeoutMs, spot: s.spot, scene: s.scene };
     if (s.key === 'boundary' && host.mode() === 'mock' && win.innerWidth < 600 && typeof host.closeHeldSheet === 'function') step.before = host.closeHeldSheet;
-    if (s.prompt && (!s.prompt.modes || s.prompt.modes.includes(host.mode()))) step.prompt = s.prompt;
+    const prompt = host.mode() === 'real' && s.realPrompt ? s.realPrompt : s.prompt;
+    if (prompt && (!prompt.modes || prompt.modes.includes(host.mode()))) step.prompt = prompt;
     if (s.type === 'bubble') {
       step.target = targetFor(doc, s.target, host, true, win);
       const lines = linesFor(doc, s);

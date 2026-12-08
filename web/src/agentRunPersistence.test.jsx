@@ -33,6 +33,7 @@ let resolveConsent;
 let delayFirstScenario;
 let holdTransfer;
 let delayTransfer;
+let gateRealReplies;
 let holdRetry;
 let failRestoredApproval;
 let denyRestoredRetry;
@@ -73,8 +74,18 @@ function fetchMock(url, opts = {}) {
     if (approved) mockApproved = true;
     return Promise.resolve(reply({ challenge: { status: approved ? "approved" : "denied" } }));
   }
+  if (url === "/api/privilege/real") return Promise.resolve(reply({ ok: true, host: "gateway.example.invalid", tool: "create_transfer" }));
   if (url === "/api/privilege/real/call") {
     const body = JSON.parse(opts.body); realBodies.push(body);
+    if (gateRealReplies) {
+      const isHeld = gateRealReplies === "held";
+      return Promise.resolve(reply({
+        outcome: isHeld ? "held" : "executed", basis: "observed", http: isHeld ? 403 : 200,
+        tool: body.tool, held: isHeld ? { instruction_id: "ins_1", expires_at: "2026-12-08T13:00:00Z" } : undefined,
+        trace: trace(isHeld ? 403 : 200, { decision: isHeld ? "STEP_UP" : "PERMIT" }),
+        runObservability: { began: true, recorded: true },
+      }));
+    }
     if (realOutcome === "held") return Promise.resolve(reply({ real: true, decision: "STEP_UP", error: "pending_approval", amount: body.amount || 120, http: 403, approval: { instruction_id: "ins_1", status: "pending_approval" }, trace: trace(403, { decision: "STEP_UP" }), demoHops: [{ ...hop(1), mock: false }, { ...hop(2, "held"), mock: false, label: "HELD: the AI Gateway queues a human-approval request" }] }, 403));
     if (realOutcome === "refused") return Promise.resolve(reply({ real: true, outcome: "refused", decision: "REFUSED", error: "real_refused", amount: body.amount || 120, http: 403, reason: "The real gateway refused this call.", demoHops: [{ ...hop(1), mock: false, verdict: "deny" }] }, 403));
     if (realOutcome === "unknown") return Promise.resolve(reply({ real: true, outcome: "unknown", decision: "UNKNOWN", error: "upstream_unreachable", amount: body.amount || 120, http: 502, reason: "upstream_unreachable", demoHops: [{ ...hop(1), mock: false, verdict: "unknown" }] }, 502));
@@ -88,7 +99,7 @@ const clientRects = Element.prototype.getClientRects;
 beforeEach(() => {
   Element.prototype.getClientRects = function getClientRects() { return this.closest("[hidden]") ? [] : [{ x: 0, y: 0, width: 10, height: 10 }]; };
   cleanup();
-  calls = []; mock = true; realOutcome = "executed"; realBodies = []; mockApproved = false; resolveStoryRead = null; resolveTransfer = null; resolveConsent = null; delayFirstScenario = false; holdTransfer = null; delayTransfer = false; holdRetry = null; failRestoredApproval = false; denyRestoredRetry = false;
+  calls = []; mock = true; realOutcome = "executed"; realBodies = []; gateRealReplies = null; mockApproved = false; resolveStoryRead = null; resolveTransfer = null; resolveConsent = null; delayFirstScenario = false; holdTransfer = null; delayTransfer = false; holdRetry = null; failRestoredApproval = false; denyRestoredRetry = false;
   window.location.hash = ""; window.history.replaceState(null, "", "/");
   sessionStorage.clear(); localStorage.clear();
   sessionStorage.setItem("hmlab-mode-seen-mock", "1"); sessionStorage.setItem("hmlab-mode-seen-real", "1");
@@ -116,6 +127,11 @@ const askComposer = async (text) => {
   fireEvent.click(screen.getByTestId("composer-send"));
   await waitFor(() => expect(screen.getByTestId("turns")).toHaveTextContent(text));
 };
+const readBlob = (blob) => (blob.text ? blob.text() : new Promise((resolve) => {
+  const reader = new FileReader();
+  reader.onload = () => resolve(reader.result);
+  reader.readAsText(blob);
+}));
 
 describe("Details reload and Start over", () => {
   it("opens the existing Details page with one agent column and evidence; no consumer view", async () => {
@@ -462,7 +478,7 @@ describe("Real gateway routing and evidence (fully stubbed)", () => {
     { outcome: "refused", status: 403, decision: "REFUSED", verdict: "deny", amount: 300 },
     { outcome: "unknown", status: 502, decision: "UNKNOWN", verdict: "unknown", amount: 120 },
     { outcome: "held", status: 403, decision: "STEP_UP", verdict: "held", amount: 600 },
-  ])("the $outcome gateway answer reaches Evidence, Decisions and Run file as Real ($decision)", async ({ outcome, decision, verdict, amount }) => {
+  ])("the $outcome gateway answer reaches Evidence, Decisions and Run file as Real ($decision)", async ({ outcome, status, decision, verdict, amount }) => {
     realOutcome = outcome;
     await start();
     await askComposer(`refund $${amount}`);
@@ -485,10 +501,27 @@ describe("Real gateway routing and evidence (fully stubbed)", () => {
     fireEvent.click(screen.getByTestId("raw-selected-json-raw"));
     expect(screen.getByTestId("raw-selected-json")).toHaveTextContent(`"verdict": "${verdict}"`);
     expect(screen.getByTestId("raw-selected-json")).toHaveTextContent(`"mock": false`);
+    const createObjectURL = URL.createObjectURL;
+    const revokeObjectURL = URL.revokeObjectURL;
+    Object.defineProperty(URL, "createObjectURL", { configurable: true, value: vi.fn(() => "blob:real-run") });
+    Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: vi.fn() });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    try {
+      fireEvent.click(screen.getByTestId("download-json"));
+      expect(URL.createObjectURL).toHaveBeenCalledOnce();
+      const exported = URL.createObjectURL.mock.calls[0][0];
+      expect(JSON.parse(await readBlob(exported)).response).toEqual({ status, body: expect.objectContaining({ decision }) });
+    } finally {
+      click.mockRestore();
+      if (createObjectURL) Object.defineProperty(URL, "createObjectURL", { configurable: true, value: createObjectURL });
+      else delete URL.createObjectURL;
+      if (revokeObjectURL) Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: revokeObjectURL });
+      else delete URL.revokeObjectURL;
+    }
     expect(calls.filter((c) => c.opts.method === "POST")).toHaveLength(writesBeforeInspection);
   });
 
-  it("Story retains Real mode and read-only run inspection starts no request", async () => {
+  it("Story drives its scripted Real prompt and imported decisions stay read-only across all Evidence views", async () => {
     autoStory = { ...autoStory, steps: Object.fromEntries(Object.keys(autoStory.steps).map((key) => [key, { title: key, text: "Story text." }])) };
     const { rawStory } = await import("../../server/src/story.js");
     const scenarios = rawStory();
@@ -498,10 +531,34 @@ describe("Real gateway routing and evidence (fully stubbed)", () => {
     expect(await screen.findByTestId("story-bar")).toBeInTheDocument();
     expect(screen.queryByTestId("story-simulated")).toBeNull();
     expect(screen.getByTestId("story-toggle-story")).toHaveAttribute("aria-pressed", "true");
+    await waitFor(() => expect(screen.getByTestId("story-next")).toBeEnabled());
+    if (document.querySelector(".story-slide")) fireEvent.click(screen.getByTestId("story-next")); // optional opening slide -> the mode bubble
+    await waitFor(() => expect(document.querySelector(".story-bub")).toHaveTextContent("intro"));
+    fireEvent.click(screen.getByTestId("story-next")); // navigation is read-only
+    await waitFor(() => expect(screen.getByTestId("story-msg")).toHaveTextContent("Your turn: press the highlighted button"));
+    expect(screen.queryByTestId("step-pick")).not.toBeNull();
+    expect(calls.some((c) => c.url === "/api/privilege/real/call")).toBe(false);
+
+    gateRealReplies = "held";
+    await act(async () => { document.querySelector("[data-testid=step-pick] [data-scenario=privilege-pingid]").click(); });
+    await waitFor(() => expect(screen.getByTestId("real-call")).toHaveTextContent("create_transfer, $150"));
+    await waitFor(() => expect(screen.getByTestId("real-panel")).toHaveTextContent("Door gateway.example.invalid, tool create_transfer."));
+    expect(realBodies).toEqual([]); // selecting the Real scenario is read-only
+    expect(document.querySelector(".story-bub")).toHaveTextContent("pick"); // same single bubble before the Real call
+    await act(async () => { fireEvent.click(screen.getByTestId("real-call")); });
+    await waitFor(() => expect(realBodies).toEqual([{ tool: "create_transfer", amount: 150 }]));
+    await waitFor(() => expect(screen.getByTestId("verdict")).toHaveTextContent("PAUSED — the policy requires a human beat"));
+    expect(await screen.findByTestId("real-approval")).toHaveValue("ins_1");
+    expect(screen.getByTestId("gateway-trace")).toHaveTextContent("403");
+    expect(calls.some((c) => c.url === "/api/transfer" || c.url.includes("/privilege/hitl/"))).toBe(false);
+    await act(async () => { fireEvent.click(screen.getByTestId("story-next")); });
+    await waitFor(() => expect(document.querySelector(".story-bub")).toHaveTextContent("hold"));
+    expect(screen.getByTestId("gateway-trace")).toHaveTextContent("403");
     fireEvent.click(screen.getByTestId("story-toggle-demo"));
     expect(within(screen.getByTestId("shell-bar")).getByTestId("mode-real")).toHaveAttribute("aria-pressed", "true");
     expect(calls.some((c) => c.url === "/api/mode")).toBe(false);
-    expect(calls.some((c) => c.url === "/api/privilege/real/call")).toBe(false);
+    expect(realBodies).toHaveLength(1);
+    gateRealReplies = null;
     await askComposer(promptOf(STORY.scenarios[0]));
     await within(screen.getByTestId("turns")).findByText(/real AI Gateway returned HTTP 200/);
     const writesBeforeInspection = calls.filter((c) => c.opts.method === "POST").length;
@@ -519,10 +576,47 @@ describe("Real gateway routing and evidence (fully stubbed)", () => {
     try {
       fireEvent.click(screen.getByTestId("download-markdown"));
       expect(URL.createObjectURL).toHaveBeenCalledOnce();
-      const imported = new File([JSON.stringify({ format: "agent-run/1", source: "real", title: "Real unknown", turns: [], hops: [{ ...hop(1), mock: false }], response: { status: 502, body: { real: true, decision: "UNKNOWN", reason: "upstream_unreachable" } } })], "real-unknown.json", { type: "application/json" });
+      const importedHops = [
+        { ...hop(1), mock: false, kind: "tool-call", narrative: "The agent asks the gateway.", request: { method: "POST", url: "https://gw.example.invalid/door/mcp", body: { access_token: "eyJhbGciOiJSUzI1NiJ9…<masked>" } }, response: { status: 403, body: { decision: "STEP_UP" } } },
+        { ...hop(2, "held"), mock: false, kind: "tool-held", narrative: "The gateway records a human-approval hold.", request: { text: "approval request" }, response: { status: 403, body: { decision: "STEP_UP" } } },
+      ];
+      const imported = new File([JSON.stringify({ format: "agent-run/1", source: "real", title: "Real unknown", turns: [], hops: importedHops, response: { status: 502, body: { real: true, decision: "UNKNOWN", reason: "upstream_unreachable" } } })], "real-unknown.json", { type: "application/json" });
       fireEvent.change(screen.getByTestId("import-run"), { target: { files: [imported] } });
       expect(await screen.findByTestId("import-notice")).toHaveTextContent("read-only");
-      expect(within(screen.getByTestId("run-file")).getByTestId("verdict-banner")).toHaveTextContent("UNKNOWN");
+      const replay = within(screen.getByTestId("run-file"));
+      expect(replay.getByTestId("verdict-banner")).toHaveTextContent("UNKNOWN");
+      expect(replay.getByTestId("run-file-source")).toHaveTextContent("Imported · read-only · Real unknown");
+      const inspectHop = async (n) => {
+        await waitFor(() => expect(replay.getByTestId("step-detail")).toHaveAttribute("aria-label", `Step ${n} detail`));
+        expect(replay.getByTestId("sdp-narrative")).toHaveTextContent(importedHops[n - 1].narrative);
+        expect(replay.getByTestId("sdp-status")).toHaveTextContent(importedHops[n - 1].verdict === "held" ? "held" : "done");
+        expect(replay.getByTestId("step-detail")).toHaveTextContent("403");
+        expect(replay.getByTestId("raw-event")).toHaveTextContent(importedHops[n - 1].kind);
+        fireEvent.click(replay.getByTestId(`raw-event-step-${n}`));
+        fireEvent.click(replay.getByTestId("raw-selected-json-raw"));
+        expect(replay.getByTestId("raw-selected-json")).toHaveTextContent(`"n": ${n}`);
+        expect(replay.getByTestId("raw-selected-json")).toHaveTextContent('"mock": false');
+      };
+      for (const view of ["sequence", "reel", "topology", "tokens", "flow"]) {
+        fireEvent.click(replay.getByTestId(`evtab-${view}`));
+        expect(replay.getByTestId("evpanel")).toHaveAttribute("data-view", view);
+        for (const n of [1, 2]) {
+          if (view === "topology") {
+            await waitFor(() => expect(replay.getByTestId(`dk-label-h${n}`)).toBeInTheDocument());
+            fireEvent.click(replay.getByTestId(`dk-label-h${n}`));
+          } else {
+            fireEvent.click(replay.getByTestId(view === "sequence" ? `row-${n}` : `frame-${n}`));
+          }
+          await inspectHop(n);
+        }
+        expect(replay.getByRole("button", { name: "Back to live runner" })).toBeInTheDocument();
+      }
+      fireEvent.click(replay.getByTestId("evtab-tokens"));
+      await waitFor(() => expect(replay.getByTestId("token-card-1")).toHaveAttribute("data-kind", "masked"));
+      expect(replay.getByTestId("token-card-1")).toHaveTextContent("Masked by the lab: not decoded on this page");
+      expect(replay.getByTestId("tokens-view")).not.toHaveTextContent("eyJhbGciOiJSUzI1NiJ9");
+      fireEvent.click(replay.getByTestId("decisions-toggle"));
+      for (const n of [1, 2]) expect(replay.getByTestId("run-decisions")).toHaveTextContent(`Recorded real hop · step ${n}`);
     } finally {
       click.mockRestore();
       if (createObjectURL) Object.defineProperty(URL, "createObjectURL", { configurable: true, value: createObjectURL });
@@ -531,7 +625,7 @@ describe("Real gateway routing and evidence (fully stubbed)", () => {
       else delete URL.revokeObjectURL;
     }
     expect(calls.filter((c) => c.opts.method === "POST")).toHaveLength(writesBeforeInspection);
-    expect(realBodies).toEqual([{ tool: "create_transfer", amount: 120 }]);
+    expect(realBodies).toEqual([{ tool: "create_transfer", amount: 150 }, { tool: "create_transfer", amount: 120 }]);
     expect(JSON.stringify(sessionStorage)).not.toMatch(/Bearer |kept on the server|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/);
   });
 
