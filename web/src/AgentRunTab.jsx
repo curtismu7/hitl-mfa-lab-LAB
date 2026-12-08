@@ -202,6 +202,10 @@ export default function AgentRunTab({ story = null, mode = "mock", modeKnown = t
   const [promptText, setPromptText] = useState("");
   const presetDraft = useRef(null); // clear only the preset text after acknowledgement, never an edited in-flight draft
   const [soGen, setSoGen] = useState(0); // Start over's generation, passed to the Beat (criterion 25)
+  const focusComposer = () => {
+    const doc = document.activeElement?.ownerDocument || document; // the agent can be in its own window
+    queueMicrotask(() => doc.querySelector("[data-testid='composer-input']")?.focus({ preventScroll: true })); // the kit's Start-over handler focuses after its lab callback
+  };
   const [selected, setSelected] = useState(null);
   const [pending, setPending] = useState(null); // { kind } while a human beat is open
   const [replayDue, setReplayDue] = useState(false);
@@ -217,7 +221,7 @@ export default function AgentRunTab({ story = null, mode = "mock", modeKnown = t
   useEffect(() => { if (restoredApproval && live.done) { setRestoredApproval(false); } }, [restoredApproval, live.done]);
   const clear = () => { generation.current += 1; previousSavedReply.current = null; approvedRestore.current = null; localRestores.current.clear(); setRestoredApproval(false); setRestoreSaved(null); setRun((r) => ({ hops: [], key: r.key + 1 })); setTurns([]); setSelected(null); setPending(null); setReplayDue(false); setRan(cases[0]); setPromptText(""); presetDraft.current = null; };
   const lastReset = useRef(resetSignal);
-  useEffect(() => { if (lastReset.current === resetSignal) return; lastReset.current = resetSignal; clear(); }, [resetSignal]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (lastReset.current === resetSignal) return; lastReset.current = resetSignal; clear(); setSoGen((gen) => gen + 1); focusComposer(); }, [resetSignal]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The reveal reaches a hold or the end: only then does the turn read its answer and the approval card appear.
   const reached = live.held || live.done;
@@ -517,10 +521,12 @@ export default function AgentRunTab({ story = null, mode = "mock", modeKnown = t
     clear();
     recordRef.current?.(null); // the Run file tab no longer shows the cleared run
     setSoGen(gen || 0);
+    focusComposer();
     if (storyOn && onEndStory) onEndStory();
   }, [onEndStory]); // eslint-disable-line react-hooks/exhaustive-deps -- clear only sets state
 
-  const column = <AgentColumn
+  // Reset the composer's private history-navigation draft too: it belongs to the conversation, not to a later run.
+  const column = <AgentColumn key={`agent-${soGen}`}
           agent={{ initials: "AI", name: `${cast.castBrand} ${cast.castAgentId.replace(/-agent$/, "")} agent`, actingFor: `a ${cast.castWho}${cast.castDesk ? ` · ${cast.castDesk.replace(/^ in /, "")}` : ""}` }}
           now={nowOf(live)}
           status={status}

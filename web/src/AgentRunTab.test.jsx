@@ -497,9 +497,31 @@ describe("Start over (criterion 25)", () => {
     startOver();
     await waitFor(() => expect(screen.getByTestId("evidence-count")).toHaveTextContent("nothing run yet"));
     expect(screen.getByTestId("agent-column").textContent).not.toMatch(/Done: the transfer/);
-    expect(document.activeElement).toBe(screen.getByTestId("composer-input"));
+    await waitFor(() => expect(screen.getByTestId("composer-input")).toHaveFocus());
     fireEvent.keyDown(screen.getByTestId("composer-input"), { key: "ArrowUp" });
     expect(screen.getByTestId("composer-input").value).toBe(""); // composer.history cleared
+  });
+
+  it("clears the composer's private navigation draft as well as its visible value and history", async () => {
+    runTool.mockResolvedValue(permitted);
+    mount(SC.allow);
+    run();
+    await waitFor(() => expect(screen.getByTestId("evidence-count")).toHaveTextContent("4 of 4 hops"));
+    const firstInput = screen.getByTestId("composer-input");
+    fireEvent.change(firstInput, { target: { value: "private pre-reset draft" } });
+    fireEvent.keyDown(firstInput, { key: "ArrowUp" });
+    await waitFor(() => expect(firstInput).toHaveValue(promptOf(SC.allow)));
+    startOver();
+    await waitFor(() => expect(screen.getByTestId("evidence-count")).toHaveTextContent("nothing run yet"));
+    expect(screen.getByTestId("composer-input")).toHaveValue("");
+    fireEvent.change(screen.getByTestId("wtt-select"), { target: { value: SC.allow.id } });
+    await waitFor(() => expect(screen.getByTestId("evidence-count")).toHaveTextContent("4 of 4 hops"));
+    await waitFor(() => expect(screen.getByTestId("composer-input")).toHaveValue(""));
+    fireEvent.keyDown(screen.getByTestId("composer-input"), { key: "ArrowUp" });
+    await waitFor(() => expect(screen.getByTestId("composer-input")).toHaveValue(promptOf(SC.allow)));
+    fireEvent.keyDown(screen.getByTestId("composer-input"), { key: "ArrowDown" });
+    await waitFor(() => expect(screen.getByTestId("composer-input")).toHaveValue(""));
+    expect(screen.getByTestId("composer-input")).not.toHaveValue("private pre-reset draft");
   });
 
   it("denies a held call first (the consent is answered denied), never approves it, and sends no retry", async () => {
