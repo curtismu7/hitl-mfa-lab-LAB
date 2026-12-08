@@ -1,6 +1,6 @@
 # Console-view preparation spec
 
-**Status:** Part B prepared locally, pending exact-committed-diff review; Console wiring blocked by the unpublished kit  **Owner:** curtismu7  **Tier:** 2
+**Status:** Part B first-review findings repaired; second exact-committed-diff review pending; Console wiring blocked by the unpublished kit  **Owner:** curtismu7  **Tier:** 2
 
 ## Goal
 Remove the unmerged consumer-view experiment from draft PR #114 while retaining its non-consumer reload and Real-path fixes. Prepare pure lab-owned data for the eventual shared `ConsoleViews`; no lab-owned Console JSX or CSS.
@@ -32,8 +32,8 @@ Failing-first adapter and default-Details tests, focused and full suites, produc
 
 ### Verification — 2026-12-08
 
-- Focused suite: 59/59; Real API boundary suite: 5/5. Mutating client-side Real routing killed four tests; restoring it returned the focused suite to green. Removing `buildRealResponse` killed two API tests; restoring it returned the API suite to 5/5.
-- Final isolated full suite: 208 server, 1,319 web in 68 files, and 37 script checks, zero failures. Production build: 736 modules. Doctor: 14 checks.
+- Focused suite: 59/59 initially, then **170/170 across five files** after the first exact-diff review. Its three P2 findings (malformed containers, duplicate replay/receipt categories and tokenless message) were reproduced **2 failures/4 passes** and repaired; valid evidence arrays retain their exact references. Real API boundary suite: 5/5. Mutating client-side Real routing killed four tests; restoring it returned the focused suite to green. Removing `buildRealResponse` killed two API tests; restoring it returned the API suite to 5/5.
+- Full suite after the first review fixes: **208 server, 1,321 web in 68 files, and 37 script checks**, zero failures. Build after the repair: **736 modules**. Doctor (before this pure-data repair): 14 checks.
 - Story and run-observability pins, canonical stylesheet, attribution and 260-commit gitleaks scans passed. Production audit: 0 vulnerabilities. Agent criteria 24–28 pass; criterion 29 remains report-only.
 - An isolated OrbStack image booted with no env file in Mock: `/api/info` reported Mock, canonical Story responded, and a $2,500 call returned 403 DENY with three hops. The owned container was stopped.
 - The Details-only Chromium proof passed 23 checks: default/empty Details, a long permit, reload, Story continuity, terminal refusal/reload, Start over, 1600px and 375px in light and dark, with no page errors. Screenshots: `/private/var/folders/mr/z8wwjmr13c30csw2p9btb1q00000gp/T/opencode/hitl-console-browser/`.

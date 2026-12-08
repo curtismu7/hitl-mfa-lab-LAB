@@ -28,7 +28,19 @@ describe("Console data preparation", () => {
     expect(result.flatMap((group) => group.items).map((item) => item.id)).toEqual(scenarios.map((scenario) => scenario.id));
   });
 
-  it("preserves the exact run record, trace and token evidence without making a request", () => {
+  it("assigns each shipped replay and receipt-bound scenario exactly once", () => {
+    const shipped = [
+      ...scenarios.slice(0, 5),
+      { id: "receipt-replay", title: "Replay", call: { tool: "create_transfer", amount: 300, replay: true }, expected: "HITL" },
+      { id: "receipt-amount-bound", title: "Amount bound", call: { tool: "create_transfer", amount: 600, reuseReceiptFor: 300 }, expected: "STEP_UP" },
+    ];
+    const result = consolePrompts(shipped);
+    expect(result.flatMap((group) => group.items).map((item) => item.id)).toEqual(shipped.map((scenario) => scenario.id));
+    expect(result.find((group) => group.label === "Refused, or asked again").items.map((item) => item.id)).toEqual(["deny", "receipt-replay", "receipt-amount-bound"]);
+    expect(result.find((group) => group.label === "A person decides").items.map((item) => item.id)).not.toContain("receipt-replay");
+  });
+
+  it("keeps the exact run record, trace and token evidence without making a request", () => {
     globalThis.fetch = vi.fn();
     const record = { title: "Mock transfer", source: "mock", turns: [{ you: "Refund $120", outcome: "PERMIT" }], hops, response: { status: 200, body: { decision: "PERMIT" } } };
     const result = consoleRunData(record, scenarios);
@@ -46,6 +58,15 @@ describe("Console data preparation", () => {
     expect(consoleRunData(null, scenarios)).toMatchObject({ hops: [], turns: [], response: null, traceIds: [], tokens: [], hasRun: false, tokenMessage: "No run yet, so there are no tokens to show." });
     expect(consolePrompts([])).toEqual([]);
     expect(consolePrompts(null)).toEqual([]);
+  });
+
+  it("keeps malformed containers inert and says when a completed run has no tokens", () => {
+    for (const record of [{ hops: [null] }, { hops: [[]] }, { turns: [null] }, { turns: [[]] }, { response: [] }, { response: null }]) {
+      expect(() => consoleRunData(record, scenarios)).not.toThrow();
+      expect(consoleRunData(record, scenarios)).toMatchObject({ hasRun: false, hops: [], turns: [], response: null, tokens: [], tokenMessage: "No run yet, so there are no tokens to show." });
+    }
+    expect(consoleRunData({ hops: [{ n: 1, request: {}, response: {} }] }, scenarios)).toMatchObject({ hasRun: true, tokens: [], tokenMessage: "This run disclosed no tokens." });
+    expect(consoleRunData({ response: { status: 200 } }, scenarios)).toMatchObject({ hasRun: true, tokens: [], tokenMessage: "This run disclosed no tokens." });
   });
 
   it("preserves Real refusal, hold and UNKNOWN rather than rewriting them to success", () => {
