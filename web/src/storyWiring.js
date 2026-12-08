@@ -2,8 +2,9 @@
 // engine steps and gives the engine a `host` that reads and drives the page: the run events, the press prompts, the live fact lines. It never edits the
 // page's own markup; it clicks the page's own buttons with script-made events (isTrusted is false, so Play for me is not mistaken for the viewer's input).
 //
-// The page announces runs with hmlab:run-start and hmlab:run-end ({ ok }) — workspace.js fires them around every write (a scenario run, an agent call,
-// a human beat, a real call). ok is false only when the request itself failed; a DENY or a hold (428/403) completes as data, so it is a run that ended ok.
+// The page announces runs with hmlab:run-start and hmlab:run-end ({ ok }) — workspace.js fires them around every announced write (a scenario run,
+// an agent call, a human beat, a viewer's real call). Quiet real retries are not new runs. ok is false only when the request itself failed; a DENY
+// or a hold (428/403) completes as data, so it is a run that ended ok.
 
 import { STEPS, SAMPLE_NOTE } from './storyScript.js';
 import { WAIT_TIMEOUT_MS } from './story/engine.js';
@@ -105,6 +106,7 @@ export function createHost({ win = window, doc = document, mode = () => 'mock', 
     },
     prefill() { /* no free-text question in this lab: a prompt step points at the page's own button */ },
     async send(step) {
+      const started = host.mark();
       const press = step.prompt?.press ?? step.press;
       if (!press) throw new Error('the step has no button to press');
       const sel = typeof press === 'string' ? press : press.selector;
@@ -120,14 +122,19 @@ export function createHost({ win = window, doc = document, mode = () => 'mock', 
       // What take.py does by hand before the press (open the panel, enter a value, pick an option), with the events a viewer's own input fires.
       for (const a of (typeof press === 'object' && press.prepare) || []) {
         if (a.open) { const d = await find(a.open); d.open = true; }
+        else if (a.press) (await find(a.press)).click();
         else if (a.fill) setValue(await find(a.fill), a.value, 'input', win.HTMLInputElement);
         else if (a.select) setValue(await find(a.select), a.value, 'change', win.HTMLSelectElement);
       }
       const button = await find(sel);
+      if (step.key === 'pick' && mode() === 'real') {
+        button.click();
+        // The shared engine does not await a press. Real Play must not advance to run-done before the request starts.
+        return host.waitForRun(started, WAIT_TIMEOUT_MS);
+      }
       if (step.key !== 'executed' || mode() !== 'mock') { button.click(); return; }
       // Play may advance immediately after this action. Keep the promise until
       // the boundary call has drawn its held sheet; boundary.before dismisses it.
-      const started = host.mark();
       button.click();
       return host.waitForRun(started, WAIT_TIMEOUT_MS);
     },
@@ -148,6 +155,7 @@ export function createHost({ win = window, doc = document, mode = () => 'mock', 
 
 // ---- finding what a bubble points at
 // A step's target is mode-dependent: the mock beat shows the Privilege modal / phone; the real path shows the gateway trace / waiting panel.
+// A press's own highlighted target may differ (Real pick highlights the enabled call, not its read-only scenario chip).
 function targetFor(doc, t, host, compact = false, win = window) {
   if (!t) return null;
   if (typeof t === 'string') return t;
@@ -194,7 +202,8 @@ export function buildSteps({ captions, host, doc = document, win = window, scrip
   return all.filter((s) => !notYet.includes(s.key)).map((s) => {
     const step = { key: s.key, tab: s.tab, type: s.type, trigger: s.trigger, modes: s.modes, sampleKey: s.sampleKey, prefer: s.prefer, place: s.place, fixedSecs: s.fixedSecs, frameTimeoutMs: s.frameTimeoutMs, spot: s.spot, scene: s.scene };
     if (s.key === 'boundary' && host.mode() === 'mock' && win.innerWidth < 600 && typeof host.closeHeldSheet === 'function') step.before = host.closeHeldSheet;
-    if (s.prompt && (!s.prompt.modes || s.prompt.modes.includes(host.mode()))) step.prompt = s.prompt;
+    const prompt = host.mode() === 'real' && s.realPrompt ? s.realPrompt : s.prompt;
+    if (prompt && (!prompt.modes || prompt.modes.includes(host.mode()))) step.prompt = prompt;
     if (s.type === 'bubble') {
       step.target = targetFor(doc, s.target, host, true, win);
       const lines = linesFor(doc, s);

@@ -38,21 +38,46 @@ describe("a poll that first finds a lapse tells the panel once", () => {
 });
 
 describe("the real call asks for a re-read only when the server says it added to the record", () => {
-  it("recorded false (the same hold again): nothing; recorded true: once; a failure that recorded (no reply): once; no field: nothing", async () => {
+  it("a non-quiet Real call announces Story's run lifecycle; quiet retries announce neither lifecycle nor observability", async () => {
+    const events = [];
+    const onStart = () => events.push("start");
+    const onEnd = () => events.push("end");
+    window.addEventListener("hmlab:run-start", onStart);
+    window.addEventListener("hmlab:run-end", onEnd);
+    try {
+      answer({ outcome: "held", runObservability: { began: true, recorded: false, afterReset: false } });
+      await callRealPrivilege(null, { tool: "create_transfer", amount: 150 });
+      await settle();
+      expect(events).toEqual(["start", "end"]);
+      expect(seen).toHaveBeenCalledTimes(1); // every announced write also refreshes observability
+
+      await callRealPrivilege("ins_1", { quiet: true });
+      await settle();
+      await callRealPrivilege("ins_1", { quiet: true });
+      await settle();
+      expect(events).toEqual(["start", "end"]);
+      expect(seen).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener("hmlab:run-start", onStart);
+      window.removeEventListener("hmlab:run-end", onEnd);
+    }
+  });
+
+  it("quiet: recorded false (the same hold again): nothing; recorded true: once; a failure that recorded (no reply): once; no field: nothing", async () => {
     answer({ outcome: "held", runObservability: { began: true, recorded: false, afterReset: false } });
-    await callRealPrivilege("ins_1");
+    await callRealPrivilege("ins_1", { quiet: true });
     await settle();
     expect(seen).not.toHaveBeenCalled();
     answer({ outcome: "executed", runObservability: { began: true, recorded: true, afterReset: false } });
-    await callRealPrivilege("ins_1");
+    await callRealPrivilege("ins_1", { quiet: true });
     await settle();
     expect(seen).toHaveBeenCalledTimes(1);
     answer({ error: "upstream_unreachable", runObservability: { began: true, recorded: true, afterReset: false } }, 502);
-    await callRealPrivilege("ins_1");
+    await callRealPrivilege("ins_1", { quiet: true });
     await settle();
     expect(seen).toHaveBeenCalledTimes(2);
     answer({ error: "busy" }, 429);
-    await callRealPrivilege();
+    await callRealPrivilege(null, { quiet: true });
     await settle();
     expect(seen).toHaveBeenCalledTimes(2);
   });

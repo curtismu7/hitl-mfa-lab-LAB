@@ -4,7 +4,8 @@
 //
 //   target   a CSS selector | { selector } an element | { selector, desktop, real } small narrated text on a phone, larger region on desktop
 //            A bubble whose target is not there is skipped.
-//   press    the page's own button the viewer (or Play) presses: { selector, prepare? } (prepare: [{ open } | { fill, value } | { select, value }] done first)
+//   press    the page's own button the viewer (or Play) presses: { selector, prepare? } (prepare: [{ open } | { fill, value } | { select, value } | { press }] done first)
+//   realPrompt  the different prompt the same bubble uses in Real (one bubble and one caption in both modes)
 //   tab      the page's tab the step lives on: the host opens it
 //   prompt.modes  the modes the press applies to (default both)
 //   modes    ['mock'] / ['real']: shown only in that mode. sampleKey: the Mock wording key.
@@ -25,7 +26,10 @@ export const STEPS = [
   { key: 'consent_video', tab: 'gate', type: 'bubble', trigger: 'load', target: '[data-testid=consent-modal]', prefer: 'left', modes: ['real'] },
   { key: 'mfa_video', tab: 'gate', type: 'bubble', trigger: 'load', target: '[data-testid=mfa-modal]', prefer: 'left', modes: ['real'] },
   { key: 'pick', tab: 'gate', type: 'bubble', trigger: 'frame', target: '[data-testid=step-pick]', prefer: 'below', lines: 'scenario', sampleKey: 'sample_pick',
-    prompt: { press: { selector: `[data-testid=step-pick] [data-scenario=${REAL_STEP}]` } }, fixedSecs: null },
+    prompt: { press: { selector: `[data-testid=step-pick] [data-scenario=${REAL_STEP}]` } },
+    // Selecting the Real chip is read-only. The gate's own call button supplies the run that hold waits for.
+    // Real presses that button after selecting the chip; Mock keeps its chip-only prompt and neither adds a video bubble.
+    realPrompt: { press: { selector: '[data-testid=real-call]', prepare: [{ press: `[data-testid=step-pick] [data-scenario=${REAL_STEP}]` }] } }, fixedSecs: null },
   { key: 'hold', tab: 'gate', type: 'bubble', trigger: 'run-done', target: { selector: '[data-testid=privilege-queue]', desktop: '[data-testid=privilege-modal]', real: '[data-testid=gateway-trace] details.gw-ex' }, prefer: 'left', lines: 'hold', sampleKey: 'sample_hold' },
   // take.py: after the instruction bubble it presses Approve in HITL Requests, which opens the PingID phone
   { key: 'instruction', tab: 'gate', type: 'bubble', trigger: 'run-done', target: { selector: '[data-testid=privilege-queue]', real: '[data-testid=real-approval]' }, prefer: 'left', lines: 'instructionId', sampleKey: 'sample_instruction',

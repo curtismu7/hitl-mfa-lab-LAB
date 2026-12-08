@@ -696,7 +696,7 @@ export default function PolicyGate({ story, vertical = "retail", mode = "mock", 
   // quiet = an automatic retry while the hold is pending: a still-held answer only counts the try (no new trace row, no message).
   const realCall = async (approvalId = null, { quiet = false, tool, amount } = {}) => {
     if (!quiet) { setRealBusy(true); setRealMsg(null); }
-    const r = await callRealPrivilege(approvalId, { tool, amount }).catch(() => ({ ok: false, status: 0, body: {} }));
+    const r = await callRealPrivilege(approvalId, { tool, amount, quiet }).catch(() => ({ ok: false, status: 0, body: {} }));
     if (!quiet) setRealBusy(false);
     const title = approvalId ? `tools/call retried with ${approvalId}` : "tools/call";
     if (quiet && r.ok && r.body.outcome === "held") { setRealWait((w) => ({ ...(w || {}), tries: ((w && w.tries) || 0) + 1 })); if (r.body.trace) setRealEx((e) => { const next = [...e]; if (next.length) next[next.length - 1] = { ...next[next.length - 1], tries: (((next[next.length - 1] || {}).tries) || 0) + 1 }; return next; }); return; }

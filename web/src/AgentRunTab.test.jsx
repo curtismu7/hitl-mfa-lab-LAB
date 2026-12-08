@@ -149,8 +149,8 @@ describe("AgentRunTab", () => {
     for (const mode of ["mock", "real"]) {
       current = SC.consent;
       const { unmount } = render(<AgentRunTab story={storyOf(SC.consent)} mode={mode} resetSignal={0} />);
-      force.live = { revealed: 1, held: false, playing: true, done: false, shown: held3.slice(0, 1), last: held3[0] };
       run();
+      force.live = { revealed: 1, held: false, playing: true, done: false, shown: held3.slice(0, 1), last: held3[0] };
       await waitFor(() => expect(screen.getByTestId("evidence-count").textContent).toMatch(/1 of 3 hops/));
       expect(screen.getByTestId("evidence-count").textContent).not.toMatch(/REAL/);
       expect(screen.getByTestId("agent-run-engine-note").textContent).toMatch(/Mock mode.*Real mode.*owner-run AI Gateway/);
@@ -163,8 +163,8 @@ describe("AgentRunTab", () => {
     runTool.mockResolvedValue(blocked("mcp_hitl_required", { challengeId: "c1" }));
     const story = storyOf(SC.consent);
     const { rerender } = render(<AgentRunTab story={story} mode="mock" resetSignal={0} />);
-    force.live = { revealed: 1, held: false, playing: true, done: false, shown: held3.slice(0, 1), last: held3[0] };
     run();
+    force.live = { revealed: 1, held: false, playing: true, done: false, shown: held3.slice(0, 1), last: held3[0] };
     await waitFor(() => expect(runTool).toHaveBeenCalledTimes(1));
     await act(async () => { await Promise.resolve(); });
     expect(screen.queryByTestId("approval")).toBeNull();
@@ -497,9 +497,47 @@ describe("Start over (criterion 25)", () => {
     startOver();
     await waitFor(() => expect(screen.getByTestId("evidence-count")).toHaveTextContent("nothing run yet"));
     expect(screen.getByTestId("agent-column").textContent).not.toMatch(/Done: the transfer/);
-    expect(document.activeElement).toBe(screen.getByTestId("composer-input"));
+    await waitFor(() => expect(screen.getByTestId("composer-input")).toHaveFocus());
     fireEvent.keyDown(screen.getByTestId("composer-input"), { key: "ArrowUp" });
     expect(screen.getByTestId("composer-input").value).toBe(""); // composer.history cleared
+  });
+
+  it("clears the composer's private navigation draft on every Start over as well as its visible value and history", async () => {
+    runTool.mockResolvedValue(permitted);
+    mount(SC.allow);
+    run();
+    await waitFor(() => expect(screen.getByTestId("evidence-count")).toHaveTextContent("4 of 4 hops"));
+    const firstInput = screen.getByTestId("composer-input");
+    fireEvent.change(firstInput, { target: { value: "private pre-reset draft" } });
+    fireEvent.keyDown(firstInput, { key: "ArrowUp" });
+    await waitFor(() => expect(firstInput).toHaveValue(promptOf(SC.allow)));
+    startOver();
+    await waitFor(() => expect(screen.getByTestId("evidence-count")).toHaveTextContent("nothing run yet"));
+    expect(screen.getByTestId("composer-input")).toHaveValue("");
+    fireEvent.change(screen.getByTestId("wtt-select"), { target: { value: SC.allow.id } });
+    await waitFor(() => expect(screen.getByTestId("evidence-count")).toHaveTextContent("4 of 4 hops"));
+    await waitFor(() => expect(screen.getByTestId("composer-input")).toHaveValue(""));
+    fireEvent.keyDown(screen.getByTestId("composer-input"), { key: "ArrowUp" });
+    await waitFor(() => expect(screen.getByTestId("composer-input")).toHaveValue(promptOf(SC.allow)));
+    fireEvent.keyDown(screen.getByTestId("composer-input"), { key: "ArrowDown" });
+    await waitFor(() => expect(screen.getByTestId("composer-input")).toHaveValue(""));
+    expect(screen.getByTestId("composer-input")).not.toHaveValue("private pre-reset draft");
+
+    // The kit's private generation restarts at zero after a remount; a second Start over must still replace the column.
+    fireEvent.change(screen.getByTestId("composer-input"), { target: { value: "second private pre-reset draft" } });
+    fireEvent.keyDown(screen.getByTestId("composer-input"), { key: "ArrowUp" });
+    await waitFor(() => expect(screen.getByTestId("composer-input")).toHaveValue(promptOf(SC.allow)));
+    startOver();
+    await waitFor(() => expect(screen.getByTestId("evidence-count")).toHaveTextContent("nothing run yet"));
+    expect(screen.getByTestId("composer-input")).toHaveValue("");
+    fireEvent.change(screen.getByTestId("wtt-select"), { target: { value: SC.allow.id } });
+    await waitFor(() => expect(screen.getByTestId("evidence-count")).toHaveTextContent("4 of 4 hops"));
+    await waitFor(() => expect(screen.getByTestId("composer-input")).toHaveValue(""));
+    fireEvent.keyDown(screen.getByTestId("composer-input"), { key: "ArrowUp" });
+    await waitFor(() => expect(screen.getByTestId("composer-input")).toHaveValue(promptOf(SC.allow)));
+    fireEvent.keyDown(screen.getByTestId("composer-input"), { key: "ArrowDown" });
+    await waitFor(() => expect(screen.getByTestId("composer-input")).toHaveValue(""));
+    expect(screen.getByTestId("composer-input")).not.toHaveValue("second private pre-reset draft");
   });
 
   it("denies a held call first (the consent is answered denied), never approves it, and sends no retry", async () => {
@@ -582,12 +620,25 @@ describe("the agent is a chat (CHAT-1..7)", () => {
     expect(screen.queryByTestId("composer-run")).toBeNull();
   });
 
-  it("CHAT-2 a typed amount is sent as it is, and the turn shows the visitor's own words", async () => {
+  it("CHAT-2 a typed amount is sent as it is, the turn shows the visitor's own words, and acknowledgement clears its unchanged draft even with surrounding whitespace", async () => {
     runTool.mockResolvedValue({ ok: true, status: 200, body: { decision: "PERMIT", amount: 90, demoHops: [hop(1, "tool-call"), hop(2, "verdict")] } });
     mount(SC.allow, SC.consent, SC.deny);
-    say("Please refund $90 to Dana");
+    say("  Please refund $90 to Dana  ");
     await waitFor(() => expect(runTool).toHaveBeenCalledWith({ tool: "create_transfer", amount: 90 }));
     expect(within(screen.getByTestId("turns")).getByText("Please refund $90 to Dana")).toBeTruthy();
+    await waitFor(() => expect(screen.getByTestId("composer-input")).toHaveValue(""));
+  });
+
+  it("CHAT-2 acknowledgement does not overwrite a typed draft edited while its request is in flight", async () => {
+    let release;
+    runTool.mockImplementation(() => new Promise((resolve) => { release = () => resolve(permitted); }));
+    mount(SC.allow);
+    say("Please refund $90 to Dana");
+    await waitFor(() => expect(runTool).toHaveBeenCalledTimes(1));
+    fireEvent.change(screen.getByTestId("composer-input"), { target: { value: "Refund $75, still reviewing" } });
+    release();
+    await waitFor(() => expect(screen.getByTestId("evidence-count")).toHaveTextContent("4 of 4 hops"));
+    expect(screen.getByTestId("composer-input")).toHaveValue("Refund $75, still reviewing");
   });
 
   it("CHAT-3 a typed amount that matches a use case runs that use case", async () => {
@@ -613,12 +664,28 @@ describe("the agent is a chat (CHAT-1..7)", () => {
     expect(screen.queryByText("Working on it…")).toBeNull();
   });
 
-  it("CHAT-6 a prompt picked from All prompts is sent at once, in the prompt's words", async () => {
-    runTool.mockResolvedValue(blocked("mcp_step_up_required", { step_up_method: "p1mfa" }, 428));
-    mount(SC.allow, SC.consent, SC.bound);
-    fireEvent.change(screen.getByTestId("wtt-select"), { target: { value: SC.bound.id } });
-    await waitFor(() => expect(runTool).toHaveBeenCalledWith({ tool: "create_transfer", amount: 600 }));
+  it("CHAT-6 a preset fills the prompt and sends once; the used preset stays marked and editing no longer sends it", async () => {
+    let release;
+    runTool.mockImplementation(() => new Promise((resolve) => { release = () => resolve(blocked("mcp_step_up_required", { step_up_method: "p1mfa" }, 428)); }));
+    const view = mount(SC.allow, SC.consent, SC.bound);
+    const select = screen.getByTestId("wtt-select");
+    expect(within(select).getByTestId(`prompt-${SC.bound.id}`)).toHaveTextContent(promptOf(SC.bound));
+    fireEvent.change(select, { target: { value: SC.bound.id } });
+    expect(screen.getByTestId("composer-input")).toHaveValue(promptOf(SC.bound));
+    await waitFor(() => expect(runTool).toHaveBeenCalledTimes(1));
+    expect(runTool).toHaveBeenCalledWith({ tool: "create_transfer", amount: 600 });
     expect(within(screen.getByTestId("turns")).getByText(promptOf(SC.bound))).toBeTruthy();
+    expect(within(select).getByTestId(`prompt-${SC.bound.id}`)).toHaveTextContent(`${promptOf(SC.bound)} · tried`);
+    fireEvent.change(screen.getByTestId("composer-input"), { target: { value: "Refund $75, I am reviewing" } });
+    release();
+    await waitFor(() => expect(screen.getByTestId("approval")).toBeTruthy());
+    expect(screen.getByTestId("composer-input")).toHaveValue("Refund $75, I am reviewing");
+    expect(runTool).toHaveBeenCalledTimes(1);
+    respondConsent.mockResolvedValue({ ok: true, status: 200, body: {} });
+    fireEvent.click(screen.getByTestId("start-over"));
+    await waitFor(() => expect(screen.getByTestId("composer-input")).toHaveValue(""));
+    expect(within(screen.getByTestId("wtt-select")).getByTestId(`prompt-${SC.bound.id}`)).not.toHaveTextContent("· tried");
+    view.unmount();
   });
 
   it("CHAT-7 promptOf reads each use case's own call; caseFor reads typed text back to the same case", () => {
