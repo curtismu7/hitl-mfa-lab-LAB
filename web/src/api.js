@@ -85,14 +85,14 @@ async function postJson(url, payload, opts = {}) {
 export const resetWorkspace = () => workspaceFetch("/api/reset", { method: "POST", body: "{}" }).then((r) => r.ok);
 
 // Real (owner-run): one real tools/call to the Privilege gateway configured in the lab's .env; approvalId makes it the retry. Structured JSON on every outcome.
-// The answer says whether it added to the run's record (runObservability.recorded): a retry that is held again adds nothing, so only an answer that did asks the panel to read again.
+// A viewer's call is a run Story can observe; quiet polling is not. Only a recorded result asks the panel to read again.
 export async function callRealPrivilege(approvalId = null, { tool, amount, quiet = false } = {}) {
   const body = {};
   if (approvalId) body.approvalId = approvalId;
   if (tool) body.tool = tool;
   if (amount !== undefined && amount !== null) body.amount = amount;
-  const r = await postJson("/api/privilege/real/call", body, { announce: false });
-  if (!quiet && r.body?.runObservability?.recorded) announceStep();
+  const r = await postJson("/api/privilege/real/call", body, { announce: !quiet });
+  if (r.body?.runObservability?.recorded) announceStep();
   return r;
 }
 

@@ -201,7 +201,10 @@ describe("every page action take.py makes between two bubbles is a prompt step (
     document.body.innerHTML = '<div data-testid="step-pick"><button data-scenario="privilege-pingid"></button></div><button data-testid="real-call"></button>';
     const selected = vi.fn(); const called = vi.fn();
     document.querySelector("[data-scenario=privilege-pingid]").addEventListener("click", selected);
-    document.querySelector("[data-testid=real-call]").addEventListener("click", called);
+    document.querySelector("[data-testid=real-call]").addEventListener("click", () => {
+      called();
+      fire("hmlab:run-start"); fire("hmlab:run-end", { ok: true });
+    });
     const host = createHost({ mode: () => "real" });
     const pick = buildSteps({ captions: CAPTIONS, host }).find((s) => s.key === "pick");
     await host.send(pick);

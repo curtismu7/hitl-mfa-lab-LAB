@@ -553,6 +553,7 @@ describe("Real gateway routing and evidence (fully stubbed)", () => {
     expect(calls.some((c) => c.url === "/api/transfer" || c.url.includes("/privilege/hitl/"))).toBe(false);
     await act(async () => { fireEvent.click(screen.getByTestId("story-next")); });
     await waitFor(() => expect(document.querySelector(".story-bub")).toHaveTextContent("hold"));
+    expect(screen.getByTestId("story-next")).toBeEnabled();
     expect(screen.getByTestId("gateway-trace")).toHaveTextContent("403");
     fireEvent.click(screen.getByTestId("story-toggle-demo"));
     expect(within(screen.getByTestId("shell-bar")).getByTestId("mode-real")).toHaveAttribute("aria-pressed", "true");
@@ -628,6 +629,32 @@ describe("Real gateway routing and evidence (fully stubbed)", () => {
     expect(realBodies).toEqual([{ tool: "create_transfer", amount: 150 }, { tool: "create_transfer", amount: 120 }]);
     expect(JSON.stringify(sessionStorage)).not.toMatch(/Bearer |kept on the server|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/);
   });
+
+  it("Play never repeats a viewer's manual Real call after the hold appears", async () => {
+    autoStory = { ...autoStory, steps: Object.fromEntries(Object.keys(autoStory.steps).map((key) => [key, { title: key, text: "Story text." }])) };
+    const { rawStory } = await import("../../server/src/story.js");
+    const scenarios = rawStory();
+    globalThis.fetch = vi.fn((url, opts) => url.startsWith("/api/scenarios") ? Promise.resolve(new Response(JSON.stringify({ ...STORY, facts: scenarios.facts, bands: scenarios.bands }), { status: 200, headers: { "content-type": "application/json" } })) : fetchMock(url, opts));
+    gateRealReplies = "held";
+    await start();
+    fireEvent.click(screen.getByTestId("story-toggle-story"));
+    await waitFor(() => expect(screen.getByTestId("story-next")).toBeEnabled());
+    if (document.querySelector(".story-slide")) fireEvent.click(screen.getByTestId("story-next"));
+    await waitFor(() => expect(document.querySelector(".story-bub")).toHaveTextContent("intro"));
+    fireEvent.click(screen.getByTestId("story-next"));
+    await waitFor(() => expect(document.querySelector(".story-bub")).toHaveTextContent("pick"));
+    await act(async () => { document.querySelector("[data-testid=step-pick] [data-scenario=privilege-pingid]").click(); });
+    await waitFor(() => expect(screen.getByTestId("real-panel")).toHaveTextContent("Door gateway.example.invalid, tool create_transfer."));
+    await act(async () => { fireEvent.click(screen.getByTestId("real-call")); });
+    await screen.findByTestId("real-approval");
+    fireEvent.click(screen.getByTestId("real-stop-waiting")); // isolate Story from the legitimate three-second approval retry
+    await act(async () => { fireEvent.click(screen.getByTestId("story-play")); });
+    await waitFor(() => expect(document.querySelector(".story-bub")).toHaveTextContent("hold"), { timeout: 8000 });
+    expect(screen.getByTestId("story-next")).toBeEnabled();
+    expect(realBodies).toHaveLength(1);
+    expect(calls.filter((c) => c.url === "/api/privilege/real/call")).toHaveLength(1);
+    fireEvent.click(screen.getByTestId("story-toggle-demo"));
+  }, 12000);
 
   it("renders held and refused answers and retries only a real approval id", async () => {
     realOutcome = "held";
