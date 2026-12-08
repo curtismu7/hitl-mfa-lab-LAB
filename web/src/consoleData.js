@@ -8,7 +8,7 @@ const groupOf = (scenario) => scenario.call?.replay || scenario.call?.reuseRecei
 const groups = ["Runs on its own", "A person decides", "Refused, or asked again"];
 const recordOf = (value) => value && typeof value === "object" && !Array.isArray(value) ? value : null;
 // Keep well-formed run arrays by reference: a later view receives the exact Details evidence, not a copied or rewritten account.
-const recordsOf = (value) => Array.isArray(value) && value.every(recordOf) ? value : [];
+const recordsOf = (value) => Array.isArray(value) && Array.from(value).every(recordOf) ? value : [];
 
 export function consolePrompts(scenarios) {
   if (!Array.isArray(scenarios)) return [];

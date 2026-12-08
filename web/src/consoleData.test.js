@@ -61,7 +61,7 @@ describe("Console data preparation", () => {
   });
 
   it("keeps malformed containers inert and says when a completed run has no tokens", () => {
-    for (const record of [{ hops: [null] }, { hops: [[]] }, { turns: [null] }, { turns: [[]] }, { response: [] }, { response: null }]) {
+    for (const record of [{ hops: [null] }, { hops: [[]] }, { hops: Array(1) }, { turns: [null] }, { turns: [[]] }, { turns: Array(1) }, { response: [] }, { response: null }]) {
       expect(() => consoleRunData(record, scenarios)).not.toThrow();
       expect(consoleRunData(record, scenarios)).toMatchObject({ hasRun: false, hops: [], turns: [], response: null, tokens: [], tokenMessage: "No run yet, so there are no tokens to show." });
     }
