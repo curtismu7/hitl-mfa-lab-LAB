@@ -18,8 +18,21 @@ import { Json } from "./components/JsonPane.jsx";
 import { AIRLINE } from "./brand/airlineBrand.js";
 import { BUSY } from "./agent-run/beatHost";
 import { runTool, respondConsent, startMfa, verifyMfa, startPush, respondPush, pollPush, bcAuthorize, respondCiba, decidePrivilege, callRealPrivilege } from "./api";
-import useChatResume from "./agent-run/useChatResume.js";
-import { storyPromptOf as promptOf } from "./storyPrompts.js";
+import useChatResume from "./useChatResume.js";
+import { clearChat } from "./chatResume.js";
+const usd = (n) => `$${Number(n).toLocaleString("en-US")}`;
+// What a visitor would say for a use case, read from its own call (nothing invented). The chips, prompt list and tests use these words.
+export function promptOf(sc) {
+  const c = sc?.call || {};
+  const a = usd(c.amount);
+  if (c.reuseReceiptFor) return `Refund ${a}, more than the ${usd(c.reuseReceiptFor)} I approved`;
+  if (c.replay) return `Refund ${a}, then send the same call again`;
+  if (sc.declaredStepUp === "ciba") return `Refund ${a}, ask me on my phone`;
+  if (sc.declaredStepUp === "pingid-push") return `Refund ${a}, send me a PingID push`;
+  if (sc.declaredStepUp === "privilege") return `Refund ${a} through the Privilege approval`;
+  if (sc.declaredStepUp === "p1mfa") return `Refund ${a} with PingOne MFA`;
+  return `Refund ${a}`;
+}
 
 const DEMO_OTP = "123123"; // the labelled demo OTP the MFA beat shows (docs/talk-track.md)
 const HOLD_ERRORS = new Set(["pending_approval", "mcp_hitl_required", "mcp_step_up_required", "ciba_required"]);
@@ -48,11 +61,8 @@ export const replyOf = (body = {}, status = null) => {
 
 // What the tab sends: exactly what the Transfer gate sends for the same use case (tool, amount, the declared step-up).
 const callOf = (useCase) => ({ tool: useCase.call?.tool, amount: useCase.call?.amount, ...(useCase.declaredStepUp ? { step_up_method: useCase.declaredStepUp } : {}) });
-const usd = (n) => `$${Number(n).toLocaleString("en-US")}`;
 
 const plain = (sc) => !sc.declaredStepUp && !sc.call?.replay && !sc.call?.reuseReceiptFor;
-// What a visitor would say for a use case, read from its own call (nothing invented). The chips, the prompt list and the tests use these words.
-export { promptOf };
 
 const LIMIT = 1_000_000; // the server's LIMITS.amount: above it the gate answers 400 (input), not a policy decision
 const NUMBER = /^-?\$?-?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?|\.\d{1,2})$/;
@@ -172,18 +182,16 @@ export const restoredReplyOf = (saved, base) => {
   return { ...result, resumeSave: result };
 };
 
-export default function AgentRunTab({ story = null, mode = "mock", modeKnown = true, resetSignal, onRecord, onEndStory, active = true, children }) {
+export default function AgentRunTab({ story = null, mode = "mock", modeKnown = true, resetSignal, onRecord, onEndStory, active = true }) {
   // Every scenario is opt-in and sends its own call. BOUND deliberately uses no receipt here: its $600 request must take
   // its own MFA step-up. The Transfer gate additionally demonstrates that the smaller receipt cannot discharge it.
   // Keep the controller mounted while the page loads so the text-only restore cannot be cleared by a second mount.
   const cases = useMemo(() => story?.scenarios || [], [story]);
   // A completed restore keeps its saved reply while its evidence is rebuilt. An intermediate HOLD or a failed
-  // continuation must not overwrite the completed state persisted for the next reload; Story waits for the flag to clear.
-  const [restoringId, setRestoringId] = useState(null);
+  // continuation must not overwrite the completed state persisted for the next reload.
   const [restoredApproval, setRestoredApproval] = useState(false);
   const [restoreSaved, setRestoreSaved] = useState(null);
   const previousSavedReply = useRef(null);
-  const restoredForStory = useRef(null);
   const localRestores = useRef(new Set());
   // Restore scope: an approved reply stays durable throughout every retry/reveal render, including the final one.
   const approvedRestore = useRef(null);
@@ -191,7 +199,6 @@ export default function AgentRunTab({ story = null, mode = "mock", modeKnown = t
   const [ran, setRan] = useState(cases[0]); // frozen when a request is sent (guide §15)
   const [run, setRun] = useState({ hops: [], key: 0 });
   const [turns, setTurns] = useState([]);
-  const [storyReady, setStoryReady] = useState(false);
   const [soGen, setSoGen] = useState(0); // Start over's generation, passed to the Beat (criterion 25)
   const [selected, setSelected] = useState(null);
   const [pending, setPending] = useState(null); // { kind } while a human beat is open
@@ -205,8 +212,8 @@ export default function AgentRunTab({ story = null, mode = "mock", modeKnown = t
   useEffect(() => () => { generation.current += 1; }, []);
   const live = useRevealedHops({ hops: run.hops, runKey: run.key });
   useEffect(() => { if (live.last) setSelected(live.last.n); }, [live.revealed, run.key]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (restoredApproval && live.done) { setRestoredApproval(false); setRestoringId(null); } }, [restoredApproval, live.done]);
-  const clear = () => { generation.current += 1; previousSavedReply.current = null; approvedRestore.current = null; restoredForStory.current = null; localRestores.current.clear(); setRestoringId(null); setRestoredApproval(false); setRestoreSaved(null); setStoryReady(false); setRun((r) => ({ hops: [], key: r.key + 1 })); setTurns([]); setSelected(null); setPending(null); setReplayDue(false); setRan(cases[0]); };
+  useEffect(() => { if (restoredApproval && live.done) { setRestoredApproval(false); } }, [restoredApproval, live.done]);
+  const clear = () => { generation.current += 1; previousSavedReply.current = null; approvedRestore.current = null; localRestores.current.clear(); setRestoredApproval(false); setRestoreSaved(null); setRun((r) => ({ hops: [], key: r.key + 1 })); setTurns([]); setSelected(null); setPending(null); setReplayDue(false); setRan(cases[0]); };
   const lastReset = useRef(resetSignal);
   useEffect(() => { if (lastReset.current === resetSignal) return; lastReset.current = resetSignal; clear(); }, [resetSignal]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -229,7 +236,6 @@ export default function AgentRunTab({ story = null, mode = "mock", modeKnown = t
     const id = resume?.id || Date.now();
     const done = () => {
       if (!currentRun(token)) return;
-      setRestoringId(null);
       setRestoreSaved(null);
       previousSavedReply.current = null;
       setTurns((t) => t.map((x) => x.id === id ? { ...x, rebuilding: false } : x));
@@ -240,7 +246,6 @@ export default function AgentRunTab({ story = null, mode = "mock", modeKnown = t
     const you = said || promptOf(useCase);
     const saved = resume ? { result: resume.result || { who: resume.who, text: resume.text, outcome: resume.outcome }, steps: resume.steps } : null;
     setRestoreSaved(saved ? { id, ...saved } : null);
-    setRestoringId(resume ? id : null);
     setRestoredApproval(Boolean(noHold));
     setTurns((t) => resume ? t.map((x) => x.id === id ? { ...x, id, you, mine: true, ucId: useCase.id, restored: false, key: undefined, start: undefined, hops: undefined, rebuilding: true } : x) : [...t, { id, you, mine: true, ucId: useCase.id }]); // mine: the visitor's own prompt (history and Try next; the approver's and replay lines are not)
     setSelected(null);
@@ -485,21 +490,6 @@ export default function AgentRunTab({ story = null, mode = "mock", modeKnown = t
   const cast = { ...AIRLINE_CAST, ...(story?.cast || {}) };
   const runRef = useRef(run);
   runRef.current = run;
-  // A remembered Story must not consume the initial restore as a prompted run. Only a Mock rebuild gets a busy/idle
-  // transition: declined, interrupted and Real restores stay text, so they do not need (or get) a completion wait.
-  const restoredTurn = [...turns].reverse().find((t) => t.restored);
-  if (!turns.length) restoredForStory.current = null;
-  if (restoredTurn && !restoredForStory.current) restoredForStory.current = restoredTurn;
-  const rebuiltCase = restoredForStory.current && cases.find((c) => c.id === restoredForStory.current.ucId);
-  // Match useChatResume: an unknown custom id is handed to rebuild and completes locally without a fresh call.
-  const rebuilds = restoredForStory.current && mode === "mock" && restoredForStory.current.ucId && !restoredForStory.current.interrupted && !["note", "handoff", "refused", "nomatch"].includes(restoredForStory.current.status);
-  if (rebuilds && !rebuiltCase && localRestores.current.has(restoredForStory.current.id)) restoredForStory.current = null;
-  const waitingForStoryRestore = Boolean(restoredForStory.current && rebuilds);
-  useEffect(() => {
-    const restored = restoredForStory.current;
-    const restoreSettled = restored && turns.some((t) => t.id === restored.id && !t.rebuilding && !t.restored && t.result?.outcome && t.result.outcome !== "HOLD");
-    if (resumeKnown && (!waitingForStoryRestore || restoreSettled)) setStoryReady(true);
-  }, [resumeKnown, waitingForStoryRestore, turns]);
   const denyHeld = useCallback(async () => {
     if (answering.current) return BUSY;
     const body = runRef.current.body || {};
@@ -508,6 +498,7 @@ export default function AgentRunTab({ story = null, mode = "mock", modeKnown = t
     return Boolean(beat.ok);
   }, []);
   const startOver = useCallback(({ generation: gen, story: storyOn } = {}) => {
+    clearChat(LAB_ID); // lab-owned reload persistence: clear it through the canonical kit's unmodified handler
     clear();
     recordRef.current?.(null); // the Run file tab no longer shows the cleared run
     setSoGen(gen || 0);
@@ -525,18 +516,14 @@ export default function AgentRunTab({ story = null, mode = "mock", modeKnown = t
           picker={{ heading: "All prompts", label: "All prompts", groups: GROUPS.map((label) => ({ label, items: cases.filter((c) => groupOf(c) === label).map((c) => ({ id: c.id, text: promptOf(c), title: c.title, testId: `prompt-${c.id}`, onPick: () => runCase(c) })) })).filter((g) => g.items.length) }}
           beat={approval}
           composer={{ kind: "chat", placeholder: "Try: refund $300", maxLength: 200, running: live.playing && !run.declined, onSubmit: ask, history: turns.filter((t) => t.mine).map((t) => t.you) }} />;
-  const layoutProps = { labId: LAB_ID, onStartOver: startOver, denyHeld, heldAt: mode === "real" ? "the real AI Gateway" : "the transfer gate",
-    evidence: <EvidenceColumn hops={run.hops} shown={live.shown} selected={selected} onSelect={setSelected} onCloseDetail={() => setSelected(null)}
-      decision={reply ? { outcome: reply.outcome, text: reply.text } : null} started={run.hops.length > 0} runKey={run.key}
-      working={live.playing || Boolean(pending)} JsonView={Json} onReplay={live.replay} onSkip={live.playing ? live.skip : undefined}
-      saveTurns={runTurns} active={active} defaultView="sequence" starterCast={STARTER_CAST} hint="Pick a step to see the actual request and response." /> };
-  if (children) return children({ agent: column, layoutProps, ask, busy: live.playing || turnsForColumn.some((t) => t.working),
-    // A remembered Story must not mistake this lab's initial restore for a run answering its prompt. The host already
-    // understands a run that was busy when it started; wait for that restore's first idle state before exposing Story.
-    autoStory: !storyReady || restoringId !== null ? null : { runHops: () => runRef.current.hops, held: Boolean(pending && live.held), answerHold: (approve) => decide(approve), mode, modeKnown } });
   return (
     <>
-      <AgentRunLayout {...layoutProps} agent={column} />
+      <AgentRunLayout labId={LAB_ID} onStartOver={startOver} denyHeld={denyHeld} heldAt={mode === "real" ? "the real AI Gateway" : "the transfer gate"}
+        evidence={<EvidenceColumn hops={run.hops} shown={live.shown} selected={selected} onSelect={setSelected} onCloseDetail={() => setSelected(null)}
+          decision={reply ? { outcome: reply.outcome, text: reply.text } : null} started={run.hops.length > 0} runKey={run.key}
+          working={live.playing || Boolean(pending)} JsonView={Json} onReplay={live.replay} onSkip={live.playing ? live.skip : undefined}
+          saveTurns={runTurns} active={active} defaultView="sequence" starterCast={STARTER_CAST} hint="Pick a step to see the actual request and response." />}
+        agent={column} />
       <p className="muted agent-run-note" data-testid="agent-run-engine-note">In Mock mode this agent uses the lab's simulated transfer gate; in Real mode it uses the owner-run AI Gateway. The run file (raw events, downloads, import) is on the <a href="#runfile">Run file</a> tab.</p>
     </>
   );

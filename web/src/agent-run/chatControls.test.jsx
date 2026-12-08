@@ -44,17 +44,17 @@ const stepsSwitch = () => screen.getByRole("switch", { name: "Show each step" })
 const startOver = () => screen.getByTestId("start-over");
 
 describe("Show each step", () => {
-  test("the switch starts off everywhere, with or without an evidence column (criterion 29.7 replaces 25's on-without-evidence)", () => {
+  test("the switch starts off beside an evidence column and on without one", () => {
     render(<Lab />);
     expect(stepsSwitch()).not.toBeChecked();
     expect(screen.queryByTestId("turn-steps")).toBeNull();
     cleanup();
     render(<Lab noEvidence />);
-    expect(stepsSwitch()).not.toBeChecked();
-    expect(screen.queryByTestId("turn-steps")).toBeNull();
+    expect(stepsSwitch()).toBeChecked();
+    expect(screen.getByTestId("turn-steps")).toBeInTheDocument();
     cleanup();
     render(<AgentColumn agent={agent} turns={[done]} composer={{ kind: "chat", onSubmit: () => {} }} />);
-    expect(stepsSwitch()).not.toBeChecked();
+    expect(stepsSwitch()).toBeChecked();
   });
   test("on: each reply lists its steps", () => {
     render(<Lab />);

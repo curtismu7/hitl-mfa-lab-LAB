@@ -1,4 +1,4 @@
-import { labKey } from "./agentPlacement";
+import { labKey } from "./agent-run/agentPlacement";
 
 // Keep the chat on reload (criterion 29.9): the conversation as SHOWN TEXT only, in sessionStorage, per lab and per tab.
 // Stored per turn: what was said, the reply text already shown, the status word, the outcome word and the use-case id. Nothing else, ever:

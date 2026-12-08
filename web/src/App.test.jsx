@@ -1,17 +1,6 @@
 import { describe, expect, it, beforeEach, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState } from "react";
-
-// These legacy cases exercise the details page. Production and the other suites use Site by default.
-vi.mock("./agent-run/useStartView.js", async (importOriginal) => {
-  const original = await importOriginal();
-  return { ...original, default: (labId) => {
-    const [view, setView] = useState(() => original.startViewOf(labId, "details"));
-    return [view, (next) => { if (original.VIEWS.includes(next)) { globalThis.sessionStorage.setItem(`agent-run.view:${labId}`, next); setView(next); } }];
-  } };
-});
-
 import App, { LINE_LOCAL } from "./App";
 import { labelOffsets } from "./components/PatternDiagram";
 
@@ -35,7 +24,16 @@ const STORY = {
   ],
   cast: { castHost: "northwind", castBrand: "Northwind Retail" },
 };
-const STORY_CAPTIONS = { overrides: null };
+const STORY_CAPTIONS = {
+  opening: { title: "HITL & MFA", header: "HITL MFA Lab", lead: "A guided story.", verdict: "Follow the agent's human beat.", colA: { heading: "Agent", lines: ["Asks."] }, colB: { heading: "Human", lines: ["Decides."] } },
+  closing: { title: "End", lead: "Finished.", verdict: "Done.", colA: { heading: "A", lines: ["Done."] }, colB: { heading: "B", lines: ["Done."] } },
+  slides: {
+    sample_note: { title: "A simulated story", header: "HITL MFA Lab", lead: "Mock decisions.", verdict: "Nothing is real.", colA: { heading: "A", lines: ["Mock."] }, colB: { heading: "B", lines: ["Simulated."] } },
+    real_vs_sim: { title: "Mock and Real", lead: "Two paths.", verdict: "Kept apart.", colA: { heading: "A", lines: ["Mock."] }, colB: { heading: "B", lines: ["Real."] } },
+    retry_rule: { title: "Retry", lead: "One receipt.", verdict: "One retry.", colA: { heading: "A", lines: ["Bound."] }, colB: { heading: "B", lines: ["Used."] } },
+  },
+  steps: Object.fromEntries([...Object.keys(STORY.slides || {}), "sample_intro", "sample_pick", "sample_hold", "sample_instruction", "sample_push", "sample_approve", "sample_retry", "sample_executed", "sample_boundary", "sample_audit", "consent_video", "mfa_video", "sample_closing_lead", "sample_closing_bullet"].map((key) => [key, { title: key, text: "Story text." }])),
+};
 const DIAGRAM = {
   title: "HITL & MFA", intro: "diagram intro",
   nodes: [{ id: "agent", label: "AI agent", kind: "actor", x: 0, y: 0 }, { id: "policy", label: "Transfer gate: amount bands", kind: "policy", x: 300, y: 0 }],
@@ -187,7 +185,7 @@ describe("shell", () => {
     expect(within(bar).queryByRole("link", { name: "Talk track" })).toBeNull();
     expect(screen.getByTestId("nav-agent")).toHaveAttribute("aria-current", "page");
     const order = [...bar.querySelectorAll("[data-cat]")].map((el) => el.dataset.cat).filter((c, i, all) => all.indexOf(c) === i);
-    expect(order).toEqual(["T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8", "T12", "T13"]); // T13 is the Menu button
+    expect(order).toEqual(["T1", "T2", "T3", "T4", "T5", "T7", "T8", "T12", "T13"]); // T13 is the Menu button
     expect(screen.queryByTestId("mode-badge")).toBeNull();
     expect(bar.querySelector(".verify, .shell-brand__tag, select")).toBeNull();
     expect(screen.getByTestId("mode-mock")).toHaveAttribute("aria-pressed", "true");
@@ -209,7 +207,9 @@ describe("shell", () => {
     expect(window.location.hash).toBe("#gate");
   });
 
-  // The canonical consumerStory suite covers auto Story's full walk; this checks App's two shared toggle-hook instances stay in sync.
+  // The shell test isolates the toggle contract; StoryRoot's real startup is
+  // covered separately in StoryRoot.test.jsx and by the canonical browser walk.
+  vi.mock("./StoryRoot.jsx", () => ({ default: ({ onExit }) => <div data-testid="story-bar"><button type="button" data-testid="story-exit" onClick={onExit}>Exit</button></div> }));
 
   it("has exactly one h1, the lab name, and one main landmark (ui-patterns H1)", async () => {
     override.info = () => ({ ok: true, status: 200, json: async () => ({ mode: "mock", simulated: true, hosted: false, realAvailable: false }) });
@@ -231,17 +231,15 @@ describe("shell", () => {
     for (let round = 0; round < 2; round += 1) {
       await userEvent.click(screen.getByTestId("story-toggle-story"));
       await screen.findByTestId("story-exit");
-      expect(localStorage.getItem("/hitl-mfa-lab/.story.view")).toBe("story");
+      expect(localStorage.getItem("hmlab.story.view")).toBe("story");
       await userEvent.click(screen.getByTestId("story-exit"));
       await waitFor(() => expect(screen.queryByTestId("story-bar")).not.toBeInTheDocument());
       expect(screen.getByTestId("story-toggle-story")).toHaveAttribute("aria-pressed", "false");
-      expect(localStorage.getItem("/hitl-mfa-lab/.story.view")).toBe("demo");
+      expect(localStorage.getItem("hmlab.story.view")).toBe("demo");
     }
     expect(seen).toEqual([true, false, true, false]);
     window.removeEventListener("story:view", listen);
   });
-
-  // The lab-owned consumer suite supplies the generated /api/story document and drives the real Story host through its Mock hold.
 
   it("restores and persists the one View menu's dark theme and large text", async () => {
     sessionStorage.setItem("hmlab-mode-seen-mock", "1");
@@ -882,11 +880,10 @@ describe("diagram tab", () => {
 });
 
 describe("talk track and presenter mode", () => {
-  it("Help describes the consumer views, both engines, View menu, all nine uses, and Real gateway calls for each", async () => {
+  it("Help describes the default Agent run, View menu, all nine uses, and Real gateway calls for each", async () => {
     const { HELP_SECTIONS } = await import("./helpContent.js");
     const help = HELP_SECTIONS.flatMap((section) => section.body).join("\n");
-    expect(help).toMatch(/site opens with the agent in the corner/i);
-    expect(help).toMatch(/These views keep one conversation/i);
+    expect(help).toMatch(/default tab is Agent run/i);
     expect(help).toMatch(/mock transfer engine in Mock mode and the owner-run AI Gateway in Real mode/i);
     expect(help).not.toMatch(/it always runs the mock engine/i);
     expect(help).toMatch(/View menu/i);
@@ -972,7 +969,7 @@ describe("talk track and presenter mode", () => {
   // Review P2-3: Story remembered from an earlier visit reaches the agent column once the page has loaded (steps forced on).
   it("Story on at load reaches the agent column: Show each step is forced on", async () => {
     sessionStorage.setItem("hmlab-mode-seen-mock", "1");
-    localStorage.setItem("/hitl-mfa-lab/.story.view", "story");
+    localStorage.setItem("hmlab.story.view", "story");
     render(<App />);
     await screen.findByTestId("evidence-column");
     await waitFor(() => expect(screen.getByTestId("steps-switch")).toBeChecked());

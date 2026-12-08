@@ -4,16 +4,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import fs from "node:fs";
 import path from "node:path";
-import { useState } from "react";
-
-// These legacy cases exercise the details page. Production and consumer/Story suites use Site by default.
-vi.mock("./agent-run/useStartView.js", async (importOriginal) => {
-  const original = await importOriginal();
-  return { ...original, default: (labId) => {
-    const [view, setView] = useState(() => original.startViewOf(labId, "details"));
-    return [view, (next) => { if (original.VIEWS.includes(next)) { globalThis.sessionStorage.setItem(`agent-run.view:${labId}`, next); setView(next); } }];
-  } };
-});
 
 vi.mock("./api", () => ({
   getJson: vi.fn(async (url) => {
@@ -47,9 +37,9 @@ describe("no verification mark in the bar", () => {
     expect(document.querySelector(".verify")).toBeNull();
   });
 
-  it("App.jsx wires ShellBar into ConsumerViews and never a VerifyMark", () => {
+  it("App.jsx renders the bar through ShellBar and never a VerifyMark", () => {
     const src = fs.readFileSync(path.join(process.cwd(), "src", "App.jsx"), "utf8");
-    expect(src).toMatch(/ShellBar[\s\S]*shellBar[\s\S]*ConsumerViews/);
+    expect(src).toMatch(/<ShellBar\b/);
     expect(src).not.toMatch(/<VerifyMark\b/);
     expect(JSON.parse(fs.readFileSync(path.join(process.cwd(), "..", "docs", "shelf-entry.json"), "utf8")).demos[0].id).toBe("hitl-mfa-lab");
   });

@@ -102,8 +102,8 @@ export function createApp({
   api.get('/diagram', (req, res) => { res.set('Cache-Control', 'no-store'); res.json(buildDiagram(castFor(req), DIAGRAM_NAMES.includes(req.query.name) ? req.query.name : DIAGRAM_NAMES[0])); });
   // What this build is, for the banner and for verifying a deploy by content (not by a 200).
   api.get('/info', (_req, res) => { res.set('Cache-Control', 'no-store'); res.json({ mode: source, source, simulated: true, hosted, realAvailable: realAvailableFrom(env), version: (() => { try { return JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version || null; } catch { return null; } })() }); });
-  // Auto Story: generated from the selected pack's actual Mock policy and hop builder. No Real client or store is touched.
-  api.get('/story', (req, res) => { res.set('Cache-Control', 'no-store'); const r = storyResponse({ configFile, vertical: verticalFrom(req.query.vertical || verticalFrom(req)) }); res.status(r.status).json(r.body); });
+  // Story mode wording (shared/story/README.md): parsed once per file change; a wording problem is a 500 that names it and never a server path.
+  api.get('/story', (_req, res) => { res.set('Cache-Control', 'no-store'); const r = storyResponse(); res.status(r.status).json(r.body); });
   // Rule 19: the Mock/Real toggle. Exactly { source: "mock"|"real" }; 409 when Real is not configured.
   api.post('/mode', (req, res) => {
     const body = req.body;

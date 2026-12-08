@@ -90,7 +90,7 @@ describe("replyOf derives the reply from the run", () => {
 
 describe("AgentRunTab", () => {
   it("persists a final policy DENY during the remaining reveal without replacing the working view", async () => {
-    const { loadChat } = await import("./agent-run/chatResume.js");
+    const { loadChat } = await import("./chatResume.js");
     let settle;
     runTool.mockImplementation(() => new Promise((resolve) => { settle = resolve; }));
     mount(SC.deny);
