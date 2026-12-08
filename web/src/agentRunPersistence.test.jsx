@@ -75,7 +75,7 @@ function fetchMock(url, opts = {}) {
   }
   if (url === "/api/privilege/real/call") {
     const body = JSON.parse(opts.body); realBodies.push(body);
-    if (realOutcome === "held") return Promise.resolve(reply({ real: true, decision: "STEP_UP", error: "pending_approval", amount: body.amount || 120, http: 403, approval: { instruction_id: "ins_1", status: "pending_approval" }, trace: trace(403, { decision: "STEP_UP" }), demoHops: [hop(1), { ...hop(2, "held"), mock: false, label: "HELD: the AI Gateway queues a human-approval request" }] }, 403));
+    if (realOutcome === "held") return Promise.resolve(reply({ real: true, decision: "STEP_UP", error: "pending_approval", amount: body.amount || 120, http: 403, approval: { instruction_id: "ins_1", status: "pending_approval" }, trace: trace(403, { decision: "STEP_UP" }), demoHops: [{ ...hop(1), mock: false }, { ...hop(2, "held"), mock: false, label: "HELD: the AI Gateway queues a human-approval request" }] }, 403));
     if (realOutcome === "refused") return Promise.resolve(reply({ real: true, outcome: "refused", decision: "REFUSED", error: "real_refused", amount: body.amount || 120, http: 403, reason: "The real gateway refused this call.", demoHops: [{ ...hop(1), mock: false, verdict: "deny" }] }, 403));
     if (realOutcome === "unknown") return Promise.resolve(reply({ real: true, outcome: "unknown", decision: "UNKNOWN", error: "upstream_unreachable", amount: body.amount || 120, http: 502, reason: "upstream_unreachable", demoHops: [{ ...hop(1), mock: false, verdict: "unknown" }] }, 502));
     return Promise.resolve(reply({ real: true, outcome: "executed", decision: "PERMIT", amount: body.amount || 120, http: 200, demoHops: [{ ...hop(1), mock: false }, { ...hop(2), mock: false }] }));
@@ -456,6 +456,83 @@ describe("Real gateway routing and evidence (fully stubbed)", () => {
     expect(calls.some((c) => c.url === "/api/transfer")).toBe(false);
     await within(screen.getByTestId("turns")).findByText(/real AI Gateway returned HTTP 200 and the call completed/);
     expect(JSON.stringify(sessionStorage)).not.toMatch(/Bearer |kept on the server/);
+  });
+
+  it.each([
+    { outcome: "refused", status: 403, decision: "REFUSED", verdict: "deny", amount: 300 },
+    { outcome: "unknown", status: 502, decision: "UNKNOWN", verdict: "unknown", amount: 120 },
+    { outcome: "held", status: 403, decision: "STEP_UP", verdict: "held", amount: 600 },
+  ])("the $outcome gateway answer reaches Evidence, Decisions and Run file as Real ($decision)", async ({ outcome, decision, verdict, amount }) => {
+    realOutcome = outcome;
+    await start();
+    await askComposer(`refund $${amount}`);
+    await within(screen.getByTestId("turns")).findByText(
+      outcome === "held" ? /the AI Gateway held it for human approval/ : outcome === "unknown" ? "upstream_unreachable" : /real AI Gateway refused the call/,
+    );
+    expect(screen.getByTestId("verdict-banner")).toHaveTextContent(outcome === "held" ? "WAITING FOR APPROVAL" : decision);
+    expect(realBodies).toEqual([{ tool: "create_transfer", amount }]);
+    expect(calls.some((c) => c.url === "/api/transfer")).toBe(false);
+
+    const writesBeforeInspection = calls.filter((c) => c.opts.method === "POST").length;
+    fireEvent.click(screen.getByTestId("nav-runfile"));
+    expect(await screen.findByTestId("run-file-source")).toHaveTextContent("REAL gateway");
+    expect(screen.getByTestId("run-file-source")).not.toHaveTextContent("MOCK engine");
+    expect(screen.getByTestId("run-file-source")).toHaveTextContent(`${outcome === "held" ? 2 : 1} hops`);
+    fireEvent.click(screen.getByTestId("decisions-toggle"));
+    expect(screen.getByTestId("run-decisions")).toHaveTextContent(`Recorded real hop · step ${outcome === "held" ? 2 : 1}`);
+    expect(screen.getByTestId("run-decisions")).not.toHaveTextContent("Recorded mock hop");
+    fireEvent.click(screen.getByTestId(`raw-event-step-${outcome === "held" ? 2 : 1}`));
+    fireEvent.click(screen.getByTestId("raw-selected-json-raw"));
+    expect(screen.getByTestId("raw-selected-json")).toHaveTextContent(`"verdict": "${verdict}"`);
+    expect(screen.getByTestId("raw-selected-json")).toHaveTextContent(`"mock": false`);
+    expect(calls.filter((c) => c.opts.method === "POST")).toHaveLength(writesBeforeInspection);
+  });
+
+  it("Story retains Real mode and read-only run inspection starts no request", async () => {
+    autoStory = { ...autoStory, steps: Object.fromEntries(Object.keys(autoStory.steps).map((key) => [key, { title: key, text: "Story text." }])) };
+    const { rawStory } = await import("../../server/src/story.js");
+    const scenarios = rawStory();
+    globalThis.fetch = vi.fn((url, opts) => url.startsWith("/api/scenarios") ? Promise.resolve(new Response(JSON.stringify({ ...STORY, facts: scenarios.facts, bands: scenarios.bands }), { status: 200, headers: { "content-type": "application/json" } })) : fetchMock(url, opts));
+    await start();
+    fireEvent.click(screen.getByTestId("story-toggle-story"));
+    expect(await screen.findByTestId("story-bar")).toBeInTheDocument();
+    expect(screen.queryByTestId("story-simulated")).toBeNull();
+    expect(screen.getByTestId("story-toggle-story")).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByTestId("story-toggle-demo"));
+    expect(within(screen.getByTestId("shell-bar")).getByTestId("mode-real")).toHaveAttribute("aria-pressed", "true");
+    expect(calls.some((c) => c.url === "/api/mode")).toBe(false);
+    expect(calls.some((c) => c.url === "/api/privilege/real/call")).toBe(false);
+    await askComposer(promptOf(STORY.scenarios[0]));
+    await within(screen.getByTestId("turns")).findByText(/real AI Gateway returned HTTP 200/);
+    const writesBeforeInspection = calls.filter((c) => c.opts.method === "POST").length;
+    for (let index = 0; index < 2; index += 1) {
+      fireEvent.click(screen.getByTestId("story-toggle-story"));
+      fireEvent.click(screen.getByTestId("story-toggle-demo"));
+    }
+    fireEvent.click(screen.getByTestId("nav-runfile"));
+    expect(await screen.findByTestId("verdict-banner")).toHaveTextContent("ALLOWED");
+    const createObjectURL = URL.createObjectURL;
+    const revokeObjectURL = URL.revokeObjectURL;
+    Object.defineProperty(URL, "createObjectURL", { configurable: true, value: vi.fn(() => "blob:real-run") });
+    Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: vi.fn() });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    try {
+      fireEvent.click(screen.getByTestId("download-markdown"));
+      expect(URL.createObjectURL).toHaveBeenCalledOnce();
+      const imported = new File([JSON.stringify({ format: "agent-run/1", source: "real", title: "Real unknown", turns: [], hops: [{ ...hop(1), mock: false }], response: { status: 502, body: { real: true, decision: "UNKNOWN", reason: "upstream_unreachable" } } })], "real-unknown.json", { type: "application/json" });
+      fireEvent.change(screen.getByTestId("import-run"), { target: { files: [imported] } });
+      expect(await screen.findByTestId("import-notice")).toHaveTextContent("read-only");
+      expect(within(screen.getByTestId("run-file")).getByTestId("verdict-banner")).toHaveTextContent("UNKNOWN");
+    } finally {
+      click.mockRestore();
+      if (createObjectURL) Object.defineProperty(URL, "createObjectURL", { configurable: true, value: createObjectURL });
+      else delete URL.createObjectURL;
+      if (revokeObjectURL) Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: revokeObjectURL });
+      else delete URL.revokeObjectURL;
+    }
+    expect(calls.filter((c) => c.opts.method === "POST")).toHaveLength(writesBeforeInspection);
+    expect(realBodies).toEqual([{ tool: "create_transfer", amount: 120 }]);
+    expect(JSON.stringify(sessionStorage)).not.toMatch(/Bearer |kept on the server|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/);
   });
 
   it("renders held and refused answers and retries only a real approval id", async () => {
