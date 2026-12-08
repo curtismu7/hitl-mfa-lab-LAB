@@ -604,10 +604,10 @@ describe("the agent is a chat (CHAT-1..7)", () => {
     expect(screen.queryByTestId("composer-run")).toBeNull();
   });
 
-  it("CHAT-2 a typed amount is sent as it is, the turn shows the visitor's own words, and acknowledgement clears its unchanged draft", async () => {
+  it("CHAT-2 a typed amount is sent as it is, the turn shows the visitor's own words, and acknowledgement clears its unchanged draft even with surrounding whitespace", async () => {
     runTool.mockResolvedValue({ ok: true, status: 200, body: { decision: "PERMIT", amount: 90, demoHops: [hop(1, "tool-call"), hop(2, "verdict")] } });
     mount(SC.allow, SC.consent, SC.deny);
-    say("Please refund $90 to Dana");
+    say("  Please refund $90 to Dana  ");
     await waitFor(() => expect(runTool).toHaveBeenCalledWith({ tool: "create_transfer", amount: 90 }));
     expect(within(screen.getByTestId("turns")).getByText("Please refund $90 to Dana")).toBeTruthy();
     await waitFor(() => expect(screen.getByTestId("composer-input")).toHaveValue(""));

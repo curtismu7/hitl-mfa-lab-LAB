@@ -306,7 +306,7 @@ export default function AgentRunTab({ story = null, mode = "mock", modeKnown = t
     if (preset) setPromptText(said); // a preset visibly fills with its exact words
     const useCase = caseFor(said, cases);
     if (!useCase.question) {
-      submittedDraft.current = said;
+      submittedDraft.current = preset ? said : String(text); // typed acknowledgement compares the original whitespace; the request still uses `said`
       runCase(useCase, said);
       return;
     }
