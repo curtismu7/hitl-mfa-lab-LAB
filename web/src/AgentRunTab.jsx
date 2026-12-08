@@ -200,7 +200,7 @@ export default function AgentRunTab({ story = null, mode = "mock", modeKnown = t
   const [run, setRun] = useState({ hops: [], key: 0 });
   const [turns, setTurns] = useState([]);
   const [promptText, setPromptText] = useState("");
-  const presetDraft = useRef(null); // clear only the preset text after acknowledgement, never an edited in-flight draft
+  const submittedDraft = useRef(null); // clear the acknowledged text only when the visitor has not edited the in-flight draft
   const [soGen, setSoGen] = useState(0); // Start over's generation, passed to the Beat (criterion 25)
   const focusComposer = () => {
     const doc = document.activeElement?.ownerDocument || document; // the agent can be in its own window
@@ -219,7 +219,7 @@ export default function AgentRunTab({ story = null, mode = "mock", modeKnown = t
   const live = useRevealedHops({ hops: run.hops, runKey: run.key });
   useEffect(() => { if (live.last) setSelected(live.last.n); }, [live.revealed, run.key]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (restoredApproval && live.done) { setRestoredApproval(false); } }, [restoredApproval, live.done]);
-  const clear = () => { generation.current += 1; previousSavedReply.current = null; approvedRestore.current = null; localRestores.current.clear(); setRestoredApproval(false); setRestoreSaved(null); setRun((r) => ({ hops: [], key: r.key + 1 })); setTurns([]); setSelected(null); setPending(null); setReplayDue(false); setRan(cases[0]); setPromptText(""); presetDraft.current = null; };
+  const clear = () => { generation.current += 1; previousSavedReply.current = null; approvedRestore.current = null; localRestores.current.clear(); setRestoredApproval(false); setRestoreSaved(null); setRun((r) => ({ hops: [], key: r.key + 1 })); setTurns([]); setSelected(null); setPending(null); setReplayDue(false); setRan(cases[0]); setPromptText(""); submittedDraft.current = null; };
   const lastReset = useRef(resetSignal);
   useEffect(() => { if (lastReset.current === resetSignal) return; lastReset.current = resetSignal; clear(); setSoGen((gen) => gen + 1); focusComposer(); }, [resetSignal]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -242,10 +242,10 @@ export default function AgentRunTab({ story = null, mode = "mock", modeKnown = t
     const id = resume?.id || Date.now();
     const done = () => {
       if (!currentRun(token)) return;
-      if (presetDraft.current !== null) {
-        const preset = presetDraft.current;
-        setPromptText((text) => text === preset ? "" : text); // preserve the existing chat clear-on-send behavior
-        presetDraft.current = null;
+      if (submittedDraft.current !== null) {
+        const submitted = submittedDraft.current;
+        setPromptText((text) => text === submitted ? "" : text); // preserve the existing chat clear-on-send behavior
+        submittedDraft.current = null;
       }
       setRestoreSaved(null);
       previousSavedReply.current = null;
@@ -306,11 +306,11 @@ export default function AgentRunTab({ story = null, mode = "mock", modeKnown = t
     if (preset) setPromptText(said); // a preset visibly fills with its exact words
     const useCase = caseFor(said, cases);
     if (!useCase.question) {
-      presetDraft.current = preset ? said : null;
+      submittedDraft.current = said;
       runCase(useCase, said);
       return;
     }
-    presetDraft.current = null;
+    submittedDraft.current = null;
     setPromptText("");
     setTurns((t) => [...t, { id: Date.now(), you: said, mine: true, result: { who: "Agent", text: useCase.question, call: null, local: true } }]);
   };
@@ -535,7 +535,7 @@ export default function AgentRunTab({ story = null, mode = "mock", modeKnown = t
           scrollKey={last?.id}
           picker={{ heading: "All prompts", label: "All prompts", groups: GROUPS.map((label) => ({ label, items: cases.filter((c) => groupOf(c) === label).map((c) => ({ id: c.id, text: promptOf(c), title: c.title, testId: `prompt-${c.id}`, onPick: () => pickPreset(c) })) })).filter((g) => g.items.length) }}
           beat={approval}
-          composer={{ kind: "chat", value: promptText, onChange: (text) => { presetDraft.current = null; setPromptText(text); }, placeholder: "Try: refund $300", maxLength: 200, running: live.playing && !run.declined, onSubmit: () => ask(promptText), history: turns.filter((t) => t.mine).map((t) => t.you) }} />;
+          composer={{ kind: "chat", value: promptText, onChange: (text) => { submittedDraft.current = null; setPromptText(text); }, placeholder: "Try: refund $300", maxLength: 200, running: live.playing && !run.declined, onSubmit: () => ask(promptText), history: turns.filter((t) => t.mine).map((t) => t.you) }} />;
   return (
     <>
       <AgentRunLayout labId={LAB_ID} onStartOver={startOver} denyHeld={denyHeld} heldAt={mode === "real" ? "the real AI Gateway" : "the transfer gate"}
