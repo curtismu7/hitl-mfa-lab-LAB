@@ -43,6 +43,7 @@ let holdTransfer;
 let delayTransfer;
 let holdRetry;
 let failRestoredApproval;
+let denyRestoredRetry;
 
 beforeEach(() => {
   const prompts = STORY.scenarios.map((sc) => ({ id: sc.id, text: promptOf(sc), outcome: sc.expected === "PERMIT" ? "allowed" : sc.expected === "DENY" ? "refused" : "held" }));
@@ -77,6 +78,7 @@ function fetchMock(url, opts = {}) {
       holdTransfer = () => {};
       return Promise.resolve(response);
     }
+    if (body.amount === 300 && denyRestoredRetry && opts.headers?.["X-Hmlab-Retry"] === "1") return Promise.resolve(reply({ decision: "DENY", amount: 300, reason: "the restored receipt was already spent", demoHops: [{ ...hop(1), verdict: "deny", kind: "policy-deny" }] }, 403));
     if (body.amount === 300 && holdRetry) return new Promise((resolve) => { const settle = () => { holdRetry = null; resolve(reply({ decision: "PERMIT", amount: 300, receipt: "r1", demoHops: [hop(1), hop(2, "held"), { ...hop(4), kind: "hitl-receipt" }, hop(5)] })); }; holdRetry = settle; });
     if (body.amount === 300) return Promise.resolve(reply({ decision: "PERMIT", amount: 300, receipt: "r1", demoHops: [hop(1), hop(2, "held"), { ...hop(4), kind: "hitl-receipt" }, hop(5)] }));
     if (body.amount === 2500) return Promise.resolve(reply({ decision: "DENY", amount: 2500, reason: "amount 2500 exceeds the hard limit of 2000", demoHops: [{ ...hop(1), verdict: "deny", kind: "policy-deny" }, { ...hop(2), verdict: "deny" }] }, 403));
@@ -105,7 +107,7 @@ beforeEach(() => {
   // autoHost's real visibility contract, as used by the canonical consumerStory suite.
   Element.prototype.getClientRects = function getClientRects() { return this.closest("[hidden]") ? [] : [{ x: 0, y: 0, width: 10, height: 10 }]; };
   cleanup();
-  calls = []; mock = true; realOutcome = "executed"; realBodies = []; mounts = 0; mockApproved = false; resolveStoryRead = null; resolveTransfer = null; resolveConsent = null; delayFirstScenario = false; holdTransfer = null; delayTransfer = false; holdRetry = null; failRestoredApproval = false;
+  calls = []; mock = true; realOutcome = "executed"; realBodies = []; mounts = 0; mockApproved = false; resolveStoryRead = null; resolveTransfer = null; resolveConsent = null; delayFirstScenario = false; holdTransfer = null; delayTransfer = false; holdRetry = null; failRestoredApproval = false; denyRestoredRetry = false;
   window.location.hash = ""; window.history.replaceState(null, "", "/");
   sessionStorage.clear(); localStorage.clear();
   sessionStorage.setItem("hmlab-mode-seen-mock", "1"); sessionStorage.setItem("hmlab-mode-seen-real", "1");
@@ -428,6 +430,21 @@ describe("B5 reload and Start over", () => {
     }
   }, 15000);
 
+  it("a restored approval ending in DENY persists that refusal instead of the original PERMIT", async () => {
+    const { saveChat, loadChat } = await import("./agent-run/chatResume.js");
+    denyRestoredRetry = true;
+    saveChat("/hitl-mfa-lab/", [{ id: 2, you: promptOf(STORY.scenarios[1]), text: "Done: the transfer of $300 executed after the human beat cleared it.", who: "Agent", status: "done", outcome: "PERMIT", answeredHold: true, ucId: "consent-hitl", steps: [hop(1), hop(2, "held"), { ...hop(4), kind: "hitl-receipt" }, hop(5)] }]);
+    await start();
+    await within(screen.getByTestId("turns")).findByText(/receipt was already spent/);
+    await waitFor(() => expect(loadChat("/hitl-mfa-lab/")[0]).toMatchObject({ outcome: "DENY", status: "refused", text: /receipt was already spent/ }));
+    expect(loadChat("/hitl-mfa-lab/")[0].interrupted).toBeUndefined();
+    cleanup();
+    calls = [];
+    await start();
+    await within(screen.getByTestId("turns")).findByText(/receipt was already spent/);
+    expect(calls.filter((c) => c.url === "/api/transfer")).toHaveLength(0);
+  });
+
   it("Start over waits while the restored transfer retry is in flight", async () => {
     const { saveChat } = await import("./agent-run/chatResume.js");
     holdRetry = () => {};
@@ -541,6 +558,8 @@ describe("B5 reload and Start over", () => {
     await within(screen.getByTestId("turns")).findByText("upstream_unreachable");
     expect(screen.getByTestId("verdict-banner")).toHaveTextContent("UNKNOWN");
     expect(screen.getByTestId("verdict-banner")).not.toHaveTextContent("ERROR");
+    expect(screen.getByTestId("agent-status")).toHaveTextContent("Refused");
+    expect(screen.getByTestId("agent-status")).not.toHaveTextContent("Done");
   });
 
   it("a finished Mock restore has an outcome, and Real restores text without any POST", async () => {
@@ -638,6 +657,8 @@ describe("B6 Real consumer wiring (stubbed)", () => {
     realOutcome = "refused";
     await askComposer(promptOf(STORY.scenarios[1]));
     await within(screen.getByTestId("turns")).findByText(/real AI Gateway refused the call \(HTTP 403\)/);
+    expect(screen.getByTestId("agent-status")).toHaveTextContent("Refused");
+    expect(screen.getByTestId("agent-status")).not.toHaveTextContent("Done");
     expect(calls.some((c) => c.url === "/api/transfer")).toBe(false);
   });
 

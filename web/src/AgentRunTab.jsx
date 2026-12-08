@@ -418,12 +418,18 @@ export default function AgentRunTab({ story = null, mode = "mock", modeKnown = t
     const savedForTurn = restoreSaved?.id === t.id || previousSavedReply.current?.id === t.id ? (restoreSaved?.id === t.id ? restoreSaved : previousSavedReply.current) : null;
     const save = restoredReplyOf(savedForTurn, base);
     if (approvedRestore.current?.id === t.id && t.result?.outcome !== "ERROR") {
+      // A returned terminal answer supersedes the saved approval, including while its evidence reveal finishes.
+      // The saved completion protects only an unanswered or still-held reconstruction; never overwrite a new refusal.
+      if (t.result && t.result.outcome !== "HOLD") {
+        const terminal = { ...base, ...t.result, ...(t.result.outcome === "DENY" ? { status: "refused" } : {}) };
+        const revealingResult = isLast && !reached && !t.result.local && !run.declined;
+        return { ...terminal, ...(revealingResult ? { working: true, resumeSave: terminal } : {}) };
+      }
       const original = approvedRestore.current;
       // The live run's initial held hops are transient reconstruction evidence, not the original completion.
       // Keep them out of the durable record: answeredHold remains the sole persisted hold instruction.
       const approved = { ...base, steps: [], said: original.said, status: "done", ucId: original.ucId, text: original.text, outcome: original.outcome, answeredHold: true };
       const showing = save || { ...approved, steps: original.steps };
-      if (live.done && !run.declined && !t.restored) return { ...base, ...t.result, answeredHold: true, resumeSave: approved };
       return { ...showing, working: true, workingNode: <div className="turn__answer"><p className="turn__who kicker">{showing.who}</p><p>{showing.text}</p></div>, resumeSave: approved };
     }
     // The durable store keeps its saved shape during the first useLayoutEffect -> effect window, even before
@@ -458,7 +464,7 @@ export default function AgentRunTab({ story = null, mode = "mock", modeKnown = t
   });
   // Even when the restore preview hides its intermediate approval card, a real Mock hold still needs Start over to deny or wait for it.
   const held = !run.declined && (live.held || (restoredApproval && Boolean(pendingOf(run.body) && !run.body?.real)));
-  const status = run.declined ? "refused" : held ? "held" : live.playing ? "running" : reply ? (reply.outcome === "DENY" || reply.outcome === "ERROR" ? "refused" : "done") : "ready";
+  const status = run.declined ? "refused" : held ? "held" : live.playing ? "running" : reply ? (["DENY", "ERROR", "REFUSED", "UNKNOWN"].includes(reply.outcome) ? "refused" : "done") : "ready";
   // Each run, as the Run file tab reads it: the use case, the visitor's turn(s) of this run, its hops and the HTTP answer.
   const runTurns = turns.filter((t) => t.key === run.key && !t.result?.local);
   const recordRef = useRef(onRecord);
