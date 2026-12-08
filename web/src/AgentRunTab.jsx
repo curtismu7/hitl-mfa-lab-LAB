@@ -516,11 +516,11 @@ export default function AgentRunTab({ story = null, mode = "mock", modeKnown = t
     const beat = await answerBeat(body, false);
     return Boolean(beat.ok);
   }, []);
-  const startOver = useCallback(({ generation: gen, story: storyOn } = {}) => {
+  const startOver = useCallback(({ story: storyOn } = {}) => {
     clearChat(LAB_ID); // lab-owned reload persistence: clear it through the canonical kit's unmodified handler
     clear();
     recordRef.current?.(null); // the Run file tab no longer shows the cleared run
-    setSoGen(gen || 0);
+    setSoGen((gen) => gen + 1); // the remounted kit restarts its own generation; this key must advance on every Start over
     focusComposer();
     if (storyOn && onEndStory) onEndStory();
   }, [onEndStory]); // eslint-disable-line react-hooks/exhaustive-deps -- clear only sets state
