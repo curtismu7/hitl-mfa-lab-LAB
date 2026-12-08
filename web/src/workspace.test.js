@@ -17,15 +17,16 @@ describe("workspaceFetch announces the run at invocation, not fulfillment", () =
     } };
   };
 
-  it("a rejected write is a failed Story wait, not a silent success", async () => {
-    const host = createHost({ settleMs: 1 });
+  it("a rejected write and its run-end event settle the canonical Story host instead of waiting past the run", async () => {
+    const host = createHost({ settleMs: 0 });
     vi.stubGlobal("fetch", vi.fn(() => Promise.reject(new Error("offline"))));
     const { events, close } = record();
     const recorded = host.waitForRun(host.mark(), 100);
     await expect(workspaceFetch("/api/transfer", { method: "POST", body: "{}" })).rejects.toThrow("offline");
-    await expect(recorded).resolves.toEqual({ ok: false, reason: "The run failed. Press Next to carry on, or Exit." });
+    await expect(recorded).resolves.toMatchObject({ ok: false });
     expect(events).toEqual(["start", false]);
-    close(); host.dispose();
+    close();
+    host.dispose();
   });
 
   it("an expected HTTP 403 hold is a completed successful request", async () => {

@@ -11,6 +11,14 @@ describe("local run evidence files", () => {
     expect(parsed.hops).toEqual([hop]);
     expect(parsed.response).toEqual({ status: 200, body: run.body });
   });
+  it.each(["REFUSED", "UNKNOWN"])("round-trips a Real %s response and retains its provenance", (decision) => {
+    const real = { ...run, source: "real", body: { real: true, outcome: decision === "REFUSED" ? "refused" : "unknown", decision, reason: "Gateway result" } };
+    const parsed = parseRunFile(runJson(real));
+    expect(parsed.source).toBe("real");
+    expect(parsed.response.body.decision).toBe(decision);
+    expect(runMarkdown(real)).toContain("Real AI Gateway");
+    expect(runMarkdown(real)).not.toContain("lab's mock engine");
+  });
   it("does not invent a response for a canonical five-view JSON download", () => {
     expect(parseRunFile(JSON.stringify({ format: "agent-run/1", hops: [hop], turns: [] })).response).toBeNull();
   });

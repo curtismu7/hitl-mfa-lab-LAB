@@ -8,6 +8,7 @@ import { scenarioFor, verticalFor, UC_SCENARIO } from "./handoffMap";
 import { returnLinkFor } from "./return-link/returnTargets.js";
 import { SCENARIOS } from "../../server/src/policyData.js";
 import { VERTICALS } from "../../server/src/cast.js";
+// These cases exercise the standalone Details app directly; no view override is needed.
 
 const calls = [];
 vi.mock("./api", () => ({

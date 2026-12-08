@@ -7,7 +7,7 @@ import { parseCaptions } from './story/captions.js';
 // and the live Story both read. The shared parser is vendored plain JS (server/src/story/, pinned by web/src/story/story.sha256); this file is the
 // lab's own glue: it reads the file (again whenever it changes), parses it, and answers GET /api/story. Nothing here makes a network call.
 
-/** video/captions.md, two levels up from server/src/. */
+/** video/captions.md, at the lab root beside web/ and server/. */
 export const CAPTIONS_PATH = fileURLToPath(new URL('../../video/captions.md', import.meta.url));
 
 let cached = null;

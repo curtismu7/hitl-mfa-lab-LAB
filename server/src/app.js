@@ -29,6 +29,8 @@ import { WIZARD_STEPS, isWizardComplete } from './pingid.js';
 import { createWorkspaces, workspaceFrom } from './workspaces.js';
 import { RunObsError } from './runObservability.js';
 import { beat, buildRunRecord, createRunLog, observeNoReply, observeReal, observeTransfer } from './runLog.js';
+export { realAnswerBody, buildRealResponse } from './realAgentRun.js';
+import { buildRealResponse } from './realAgentRun.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const WEB_DIST = process.env.WEB_DIST || path.resolve(HERE, '../../web/dist');
@@ -140,12 +142,12 @@ export function createApp({
     try {
       const verdict = await real.call({ approvalId, ...(tool !== null ? { tool } : {}), ...(callArgs !== null ? { args: callArgs } : {}) });
       const seen = obs(store, 'real', observeReal(verdict, { retry: approvalId !== null }));
-      return res.json({ ...verdict, runObservability: runInfo(ws, store, seen) });
+      return res.json({ ...buildRealResponse(verdict), runObservability: runInfo(ws, store, seen) });
     } catch (e) {
       if (e instanceof RealError) {
         // A call that got no reply began a run (it was made); every other refusal happened before any call, so no run began.
         const seen = e.code === 'upstream_unreachable' ? obs(store, 'real', observeNoReply({ retry: approvalId !== null, why: e.message })) : { runId: null, row: false };
-        return res.status(e.status).json({ error: e.code, message: e.message, ...(e.trace ? { trace: e.trace } : {}), runObservability: runInfo(ws, store, seen) });
+        return res.status(e.status).json({ ...buildRealResponse({ outcome: 'unknown', status: e.status, error: e.code, message: e.message, trace: e.trace }), runObservability: runInfo(ws, store, seen) });
       }
       throw e;
     }

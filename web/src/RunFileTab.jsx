@@ -44,7 +44,10 @@ export default function RunFileTab({ record, onLeave }) {
   const hops = shownRecord?.hops || [];
   const response = imported ? imported.response : record?.response || null;
   const title = shownRecord?.title || (imported ? "Imported agent run" : null);
-  const file = { title, turns: shownRecord?.turns || [], hops, status: response?.status ?? null, body: response?.body || null };
+  const source = shownRecord?.source === "real" || response?.body?.real === true ? "real" : "mock";
+  const engine = source === "real" ? "REAL gateway" : "MOCK engine";
+  const recorded = source === "real" ? "real" : "mock";
+  const file = { title, source, turns: shownRecord?.turns || [], hops, status: response?.status ?? null, body: response?.body || null };
 
   const download = (format) => {
     if (!hops.length) return;
@@ -72,7 +75,7 @@ export default function RunFileTab({ record, onLeave }) {
   return <section className="run-file" aria-labelledby="run-file-title" data-testid="run-file">
     <header className="run-file__head panel">
       <h2 id="run-file-title">Run file</h2>
-      <p className="muted" data-testid="run-file-source">{imported ? `Imported · read-only · ${title}` : record ? `Last Agent run: ${title} · ${hops.length} hops · MOCK engine` : "No run yet. Run a prompt on the Agent run tab, or import a run file this lab exported."}</p>
+      <p className="muted" data-testid="run-file-source">{imported ? `Imported · read-only · ${title}` : record ? `Last Agent run: ${title} · ${hops.length} hops · ${engine}` : "No run yet. Run a prompt on the Agent run tab, or import a run file this lab exported."}</p>
       <div className="run-file__actions">
         <label className="run-import">Import run<input type="file" data-testid="import-run" accept=".json,application/json" onChange={importFile} /></label>
         <button type="button" className="primary" data-testid="download-json" aria-disabled={!hops.length || undefined} onClick={() => download("json")}>Download JSON</button>
@@ -83,8 +86,8 @@ export default function RunFileTab({ record, onLeave }) {
       {notice && <div className="notice" data-tone={notice.tone} role={notice.tone === "error" ? "alert" : "status"} data-testid="import-notice"><p className="notice__body">{notice.text}</p></div>}
       <p className="muted">Importing a local record never executes its request.</p>
     </header>
-    {decisions && hops.length > 0 && <section id="run-decisions" className="panel run-decisions" data-testid="run-decisions"><h2>Decisions</h2><p className="muted">Every row is a recorded mock hop, not a new or inferred policy decision.</p><ol>{hops.map((hop) => <li key={hop.n}><strong>{visible(hop.kind)}</strong>: {visible(hop.verdict)} <span className="muted">Recorded mock hop · step {hop.n}</span></li>)}</ol></section>}
-    {imported && <div className="run-file__replay"><EvidenceColumn hops={hops} shown={hops} selected={selected} onSelect={setSelected} onCloseDetail={() => setSelected(null)} decision={decision} started defaultView="flow" JsonView={Json} labId="/hitl-mfa-lab/run-file/" hint="A read-only replay of the imported file." /></div>}
+    {decisions && hops.length > 0 && <section id="run-decisions" className="panel run-decisions" data-testid="run-decisions"><h2>Decisions</h2><p className="muted">Every row is a recorded {recorded} hop, not a new or inferred policy decision.</p><ol>{hops.map((hop) => <li key={hop.n}><strong>{visible(hop.kind)}</strong>: {visible(hop.verdict)} <span className="muted">Recorded {recorded} hop · step {hop.n}</span></li>)}</ol></section>}
+    {imported && <div className="run-file__replay"><EvidenceColumn hops={hops} shown={hops} selected={selected} onSelect={setSelected} onCloseDetail={() => setSelected(null)} decision={decision} started defaultView="sequence" JsonView={Json} labId="/hitl-mfa-lab/run-file/" hint="A read-only replay of the imported file." /></div>}
     {hops.length > 0 && <RawEvent hops={hops} selected={selected} onSelect={setSelected} />}
     <RequestShape useCase={imported ? null : record?.useCase} />
   </section>;

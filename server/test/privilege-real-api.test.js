@@ -45,10 +45,15 @@ test('configured: starts in Real, holds then executes through the API, the toggl
       const grab = async (r) => { const t = await r.text(); bodies.push(t); return JSON.parse(t); };
       const info = await grab(await fetch(`${url}/api/info`));
       assert.equal(info.source, 'real'); assert.equal(info.realAvailable, true);
-      const held = await grab(await J(`${url}/api/privilege/real/call`, {}));
+      const held = await grab(await J(`${url}/api/privilege/real/call`, { tool: 'IndexMappingTool', amount: 120 }));
       assert.equal(held.outcome, 'held'); assert.equal(held.held.instruction_id, 'ins_api1');
+      // The browser's Details evidence is derived at this boundary from the redacted gateway verdict, not a Mock call.
+      assert.deepEqual({ real: held.real, tool: held.tool, amount: held.amount, http: held.http, decision: held.decision, approval: held.approval?.instruction_id, hops: held.demoHops?.map((h) => h.n) }, { real: true, tool: 'IndexMappingTool', amount: 120, http: 403, decision: 'STEP_UP', approval: 'ins_api1', hops: [1, 2] });
+      assert.equal(held.trace.source, 'real'); assert.equal(held.demoHops[0].response.status, 403);
       const done = await grab(await J(`${url}/api/privilege/real/call`, { approvalId: 'ins_api1' }));
       assert.equal(done.outcome, 'executed');
+      assert.deepEqual({ real: done.real, http: done.http, decision: done.decision, approval: done.approval, hops: done.demoHops?.map((h) => h.n) }, { real: true, http: 200, decision: 'PERMIT', approval: { id: 'ins_api1', status: 'used' }, hops: [1] });
+      assert.equal(done.trace.source, 'real'); assert.equal(done.demoHops[0].response.status, 200);
       assert.equal(d.calls.at(-1).approval, 'ins_api1');
       // toggle to Mock: the real call is refused again; back to Real: it works
       assert.equal((await J(`${url}/api/mode`, { source: 'mock' })).status, 200);
@@ -73,6 +78,7 @@ test('a wrong key is shown as refused (not hidden), and an unreachable gateway i
     await withServer(async (url) => {
       const r = await (await J(`${url}/api/privilege/real/call`, {})).json();
       assert.equal(r.outcome, 'refused'); assert.equal(r.http, 401);
+      assert.equal(r.real, true); assert.equal(r.decision, 'REFUSED'); assert.equal(r.demoHops.length, 1); assert.equal(r.demoHops[0].verdict, 'deny');
     }, { env: realEnv(d.port, { HMLAB_REAL_AGENT_KEY: 'a-different-key' }) });
   } finally { await d.close(); }
   await withServer(async (url) => {
@@ -81,6 +87,7 @@ test('a wrong key is shown as refused (not hidden), and an unreachable gateway i
     assert.match(r.headers.get('content-type'), /json/);
     const j = await r.json();
     assert.equal(j.error, 'upstream_unreachable'); assert.equal(j.trace.response, null);
+    assert.equal(j.real, true); assert.equal(j.outcome, 'unknown'); assert.equal(j.decision, 'UNKNOWN'); assert.equal(j.demoHops.length, 1); assert.equal(j.demoHops[0].verdict, 'error');
   }, { env: realEnv(1) });
 });
 

@@ -86,7 +86,7 @@ export default function App() {
   const closeSheet = useCallback(() => {
     document.querySelector('[data-testid="menu-button"][aria-expanded="true"]')?.click();
   }, []);
-  const select = (id) => { setTab(id); /* the shared sheet closes itself when a nav item is chosen */ setRequested(null); try { window.history.replaceState(null, "", `#${id}`); } catch { /* ignore */ } };
+  const select = (id) => { setTab(id); /* the shared sheet closes itself when a nav item is chosen */ setRequested(null); try { window.history.replaceState(null, "", `${window.location.search}#${id}`); } catch { /* ignore */ } };
   useEffect(() => {
     const on = (event) => { if (event.detail?.on) closeSheet(); };
     window.addEventListener("story:view", on);
@@ -158,18 +158,22 @@ export default function App() {
         <p className="sr-only" role="status" aria-live="polite">{resetMsg}</p>
         {!presenter && story && tab !== "agent" && <div className="page-head"><p className="intro">{story.intro}</p></div>}
         <div id={`panel-${tab}`}>
-          {error ? null : !story || info === undefined ? <p className="muted">Loading...</p> : (
+          {error ? null : (
             <>
-              {presenter && tab !== "agent" && (
-                <aside className="presenter-say" data-testid="presenter-say" aria-label="Talk track">
-                  {story.talkTrack.filter((t) => (tab === "gate" ? ["say-first", "bands", "precedence", "ciba", "receipts", "pingid", "unverified"] : ["say-first"]).includes(t.id)).map((t) => <p key={t.id}><strong>{t.title}.</strong> {t.say}</p>)}
-                </aside>
+              {/* Mount before scenario metadata arrives so a saved turn survives its restore and evidence rebuild. */}
+              <div hidden={!story || info === undefined || tab !== "agent"}><AgentRunTab story={story} mode={info?.mode === "real" ? "real" : "mock"} modeKnown={info != null} resetSignal={resetSignal} onRecord={setLastRun} onEndStory={leaveStory} active={loaded && tab === "agent"} /></div>
+              {!story || info === undefined ? <p className="muted">Loading...</p> : (
+                <>
+                  {presenter && tab !== "agent" && (
+                    <aside className="presenter-say" data-testid="presenter-say" aria-label="Talk track">
+                      {story.talkTrack.filter((t) => (tab === "gate" ? ["say-first", "bands", "precedence", "ciba", "receipts", "pingid", "unverified"] : ["say-first"]).includes(t.id)).map((t) => <p key={t.id}><strong>{t.title}.</strong> {t.say}</p>)}
+                    </aside>
+                  )}
+                  {tab === "gate" && <PolicyGate key={vertical} vertical={vertical} mode={info?.mode === "real" ? "real" : "mock"} story={story} resetSignal={resetSignal} requestedId={requested} onSelect={pickScenario} />}
+                  {tab === "diagram" && <DiagramTab vertical={vertical} resetSignal={resetSignal} />}
+                  {tab === "runfile" && <RunFileTab record={lastRun} onLeave={() => select("agent")} />}
+                </>
               )}
-              {/* Kept mounted on every tab: going to Run file and back keeps the conversation, the evidence and a held approval. */}
-              <div hidden={tab !== "agent"}><AgentRunTab story={story} mode={info?.mode === "real" ? "real" : "mock"} resetSignal={resetSignal} onRecord={setLastRun} onEndStory={leaveStory} active={tab === "agent"} /></div>
-              {tab === "gate" && <PolicyGate key={vertical} vertical={vertical} mode={info?.mode === "real" ? "real" : "mock"} story={story} resetSignal={resetSignal} requestedId={requested} onSelect={pickScenario} />}
-              {tab === "diagram" && <DiagramTab vertical={vertical} resetSignal={resetSignal} />}
-              {tab === "runfile" && <RunFileTab record={lastRun} onLeave={() => select("agent")} />}
             </>
           )}
         </div>

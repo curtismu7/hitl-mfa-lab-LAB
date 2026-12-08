@@ -47,6 +47,35 @@ describe("Run file tab", () => {
     expect(screen.getByTestId("run-decisions")).toHaveTextContent("Recorded mock hop");
   });
 
+  it("labels a live Real run and its recorded hops as Real evidence", () => {
+    const real = { ...record, source: "real", hops: hops4.map((h) => ({ ...h, mock: false })), response: { status: 403, body: { real: true, decision: "REFUSED" } } };
+    render(<RunFileTab record={real} onLeave={() => {}} />);
+    expect(screen.getByTestId("run-file-source")).toHaveTextContent("REAL gateway");
+    expect(screen.getByTestId("run-file-source")).not.toHaveTextContent("MOCK engine");
+    fireEvent.click(screen.getByTestId("decisions-toggle"));
+    expect(screen.getByTestId("run-decisions")).toHaveTextContent("Recorded real hop");
+    expect(screen.getByTestId("run-decisions")).not.toHaveTextContent("recorded mock hop");
+  });
+
+  it("retains imported Real provenance in its download", async () => {
+    stubDownloads();
+    render(<RunFileTab record={record} onLeave={() => {}} />);
+    const text = JSON.stringify({ format: "agent-run/1", source: "real", title: "Real refusal", turns: [], hops: hops4, response: { status: 403, body: { real: true, decision: "UNKNOWN" } } });
+    fireEvent.change(screen.getByTestId("import-run"), { target: { files: [new File([text], "real.json")] } });
+    expect(await screen.findByTestId("import-notice")).toHaveTextContent("read-only");
+    fireEvent.click(screen.getByTestId("download-markdown"));
+    expect(await readBlob(URL.createObjectURL.mock.calls[0][0])).toContain("Real AI Gateway");
+  });
+
+  it("imports an actual Real HTTP 502 UNKNOWN without relabelling it ERROR", async () => {
+    render(<RunFileTab record={record} onLeave={() => {}} />);
+    const text = JSON.stringify({ format: "agent-run/1", source: "real", title: "Real unknown", turns: [], hops: hops4, response: { status: 502, body: { real: true, decision: "UNKNOWN", error: "upstream_unreachable", reason: "upstream_unreachable" } } });
+    fireEvent.change(screen.getByTestId("import-run"), { target: { files: [new File([text], "real-unknown.json")] } });
+    expect(await screen.findByTestId("import-notice")).toHaveTextContent("read-only");
+    expect(screen.getByTestId("verdict-banner")).toHaveTextContent("UNKNOWN");
+    expect(screen.getByTestId("verdict-banner")).not.toHaveTextContent("ERROR");
+  });
+
   it("the Mock API request shape is documentation only: example, no executable action, unknown operation sends nothing", () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(() => { throw new Error("no network"); });
     render(<RunFileTab record={record} onLeave={() => {}} />);
@@ -80,6 +109,7 @@ describe("Run file tab", () => {
     expect(screen.getByTestId("import-notice")).toHaveTextContent("read-only"); // effects must not erase the successful import notice
     expect(screen.getByTestId("verdict-banner")).toHaveTextContent("ALLOWED"); // the rich export carries the actual HTTP answer
     expect(screen.getAllByTestId(/^evtab-/).map((t) => t.dataset.view)).toEqual(["sequence", "reel", "topology", "tokens", "flow"]);
+    expect(screen.getByTestId("evtab-sequence")).toHaveAttribute("aria-pressed", "true");
     const canonical = new File([JSON.stringify({ format: "agent-run/1", turns: [], hops: hops4 })], "canonical.json");
     fireEvent.change(screen.getByTestId("import-run"), { target: { files: [canonical] } });
     await waitFor(() => expect(screen.queryByTestId("verdict-banner")).toBeNull()); // no HTTP answer: no verdict is invented

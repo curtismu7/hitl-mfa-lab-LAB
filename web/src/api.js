@@ -86,13 +86,13 @@ export const resetWorkspace = () => workspaceFetch("/api/reset", { method: "POST
 
 // Real (owner-run): one real tools/call to the Privilege gateway configured in the lab's .env; approvalId makes it the retry. Structured JSON on every outcome.
 // The answer says whether it added to the run's record (runObservability.recorded): a retry that is held again adds nothing, so only an answer that did asks the panel to read again.
-export async function callRealPrivilege(approvalId = null, { tool, amount } = {}) {
+export async function callRealPrivilege(approvalId = null, { tool, amount, quiet = false } = {}) {
   const body = {};
   if (approvalId) body.approvalId = approvalId;
   if (tool) body.tool = tool;
   if (amount !== undefined && amount !== null) body.amount = amount;
   const r = await postJson("/api/privilege/real/call", body, { announce: false });
-  if (r.body?.runObservability?.recorded) announceStep();
+  if (!quiet && r.body?.runObservability?.recorded) announceStep();
   return r;
 }
 

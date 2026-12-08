@@ -884,6 +884,8 @@ describe("talk track and presenter mode", () => {
     const { HELP_SECTIONS } = await import("./helpContent.js");
     const help = HELP_SECTIONS.flatMap((section) => section.body).join("\n");
     expect(help).toMatch(/default tab is Agent run/i);
+    expect(help).toMatch(/mock transfer engine in Mock mode and the owner-run AI Gateway in Real mode/i);
+    expect(help).not.toMatch(/it always runs the mock engine/i);
     expect(help).toMatch(/View menu/i);
     expect(help).toMatch(/nine scenarios/i);
     expect(help).toMatch(/ALLOW: \$120 and PUSH: \$150/i);

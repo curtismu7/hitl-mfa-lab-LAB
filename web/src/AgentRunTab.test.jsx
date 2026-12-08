@@ -1,6 +1,6 @@
 // Agent run tab adoption (guide §11): default tab, old tabs and hashes, reply derived from the run, plus the fixes of 2026-11-30:
 // the verdict comes from the HTTP status, Approve really clears each beat, a retry joins the same run, the box shows at the held hop,
-// the header counts "n of N hops", the tab is honestly the mock engine, and REPLAY / BOUND remain available with their own calls.
+// the header counts "n of N hops", Mock and Real take their declared paths, and REPLAY / BOUND remain available with their own calls.
 import { AIRLINE, findRetiredNames } from "./brand/airlineBrand.js";
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, act, within } from "@testing-library/react";
@@ -17,9 +17,9 @@ vi.mock("./agent-run/runFile.js", async (orig) => ({ ...(await orig()), saveRun:
 import { saveRun } from "./agent-run/runFile.js";
 vi.mock("./api", () => ({
   runTool: vi.fn(), respondConsent: vi.fn(), startMfa: vi.fn(), verifyMfa: vi.fn(), startPush: vi.fn(), respondPush: vi.fn(), pollPush: vi.fn(),
-  bcAuthorize: vi.fn(), respondCiba: vi.fn(), decidePrivilege: vi.fn(),
+  bcAuthorize: vi.fn(), respondCiba: vi.fn(), decidePrivilege: vi.fn(), callRealPrivilege: vi.fn(),
 }));
-import { runTool, respondConsent, startMfa, verifyMfa, startPush, respondPush, pollPush, bcAuthorize, respondCiba, decidePrivilege } from "./api";
+import { runTool, respondConsent, startMfa, verifyMfa, startPush, respondPush, pollPush, bcAuthorize, respondCiba, decidePrivilege, callRealPrivilege } from "./api";
 
 const scenario = (id, title, call, declaredStepUp = null) => ({ id, title, call, declaredStepUp, expected: "PERMIT", lesson: "l", bands: "{}" });
 const SC = {
@@ -57,6 +57,11 @@ describe("replyOf derives the reply from the run", () => {
     expect(replyOf({ decision: "DENY", reason: "over the ceiling" })).toMatchObject({ outcome: "DENY" });
     expect(replyOf({ decision: "DENY" }).text).toMatch(/could not complete/i);
   });
+  it("REFUSED and UNKNOWN preserve the Real gateway's decisions", () => {
+    expect(replyOf({ real: true, decision: "REFUSED", outcome: "refused", http: 403, reason: "declined by policy" }, 403)).toMatchObject({ who: "AI Gateway", outcome: "REFUSED" });
+    expect(replyOf({ real: true, decision: "UNKNOWN", outcome: "unknown", reason: "the response is incomplete" }, 403)).toMatchObject({ who: "AI Gateway", outcome: "UNKNOWN", text: "the response is incomplete" });
+    expect(replyOf({ real: true, decision: "UNKNOWN", outcome: "unknown", error: "upstream_unreachable", reason: "upstream_unreachable" }, 502)).toMatchObject({ who: "AI Gateway", outcome: "UNKNOWN", text: "upstream_unreachable" });
+  });
   it("HOLD (pending_approval) names the product, and lab errors do not pretend there is a separate gateway", () => {
     expect(replyOf({ error: "pending_approval", decision: null })).toMatchObject({ outcome: "HOLD", who: "AI Gateway" });
     expect(replyOf({ error: "pending_approval", decision: null }).text).toMatch(/AI Gateway.*held/);
@@ -84,6 +89,21 @@ describe("replyOf derives the reply from the run", () => {
 });
 
 describe("AgentRunTab", () => {
+  it("persists a final policy DENY during the remaining reveal without replacing the working view", async () => {
+    const { loadChat } = await import("./chatResume.js");
+    let settle;
+    runTool.mockImplementation(() => new Promise((resolve) => { settle = resolve; }));
+    mount(SC.deny);
+    say("Refund $2500");
+    await waitFor(() => expect(runTool).toHaveBeenCalledOnce());
+    force.live = { shown: [], done: false, held: false, playing: true };
+    await act(async () => settle({ ok: false, status: 403, body: { decision: "DENY", amount: 2500, reason: "over the ceiling", demoHops: [hop(1, "policy-deny", "deny"), hop(2, "policy-check", "deny")] } }));
+    await waitFor(() => expect(loadChat("/hitl-mfa-lab/").at(-1)?.outcome).toBe("DENY"));
+    expect(loadChat("/hitl-mfa-lab/").at(-1)).toMatchObject({ status: "refused", outcome: "DENY" });
+    expect(loadChat("/hitl-mfa-lab/").at(-1).interrupted).not.toBe(true);
+    expect(within(screen.getByTestId("turns")).queryByText(/could not complete/)).toBeNull();
+  });
+
   it("renders the chat (prompt list and composer) and the evidence column", async () => {
     mount(SC.consent, SC.deny);
     expect(screen.getByTestId("agent-column")).toBeTruthy();
@@ -123,7 +143,8 @@ describe("AgentRunTab", () => {
     expect(screen.getByTestId("approval").textContent).toMatch(/Waiting for you/i);
   });
 
-  it("the header counts n of N while the run is drawn, and says MOCK engine in both switch states (SEQ-9, SEQ-7)", async () => {
+  it("the header counts n of N while the run is drawn, and the note names both engine paths (SEQ-9)", async () => {
+    callRealPrivilege.mockResolvedValue(blocked("mcp_hitl_required", { challengeId: "c1", demoHops: held3 }));
     runTool.mockResolvedValue(blocked("mcp_hitl_required", { challengeId: "c1" }));
     for (const mode of ["mock", "real"]) {
       current = SC.consent;
@@ -132,7 +153,7 @@ describe("AgentRunTab", () => {
       run();
       await waitFor(() => expect(screen.getByTestId("evidence-count").textContent).toMatch(/1 of 3 hops/));
       expect(screen.getByTestId("evidence-count").textContent).not.toMatch(/REAL/);
-      expect(screen.getByTestId("agent-run-engine-note").textContent).toMatch(/mock engine/);
+      expect(screen.getByTestId("agent-run-engine-note").textContent).toMatch(/Mock mode.*Real mode.*owner-run AI Gateway/);
       unmount();
       force.live = null;
     }
@@ -423,15 +444,15 @@ describe("Reset invalidates every async continuation", () => {
 });
 
 // Owner answer 2026-12-06 (sweep, hitl-mfa-lab-LAB): the evidence column is exactly the shared EvidenceColumn's five views; "Timeline" is
-// "Sequence"; Flow still opens first (standard owner decision 1). Raw event, Import / Back to live runner, the downloads, Decisions and the
+// "Sequence"; Sequence opens first (criterion 26 on current canonical main). Raw event, Import / Back to live runner, the downloads, Decisions and the
 // Mock API request shape moved to the Run file tab (RunFileTab.test.jsx), and the lab's own one-row reel aside is gone.
 describe("the shared evidence column, five views (criterion 26)", () => {
-  it("shows exactly the five shared views in order, Sequence (not Timeline), Flow first, Run record off", async () => {
+  it("shows exactly the five shared views in order, Sequence (not Timeline) first, Run record off", async () => {
     mount(SC.allow);
     const tabs = screen.getAllByTestId(/^evtab-/);
     expect(tabs.map((t) => t.dataset.view)).toEqual(["sequence", "reel", "topology", "tokens", "flow"]);
     expect(tabs.map((t) => t.textContent)).toEqual(["Sequence", "Movie reel", "Topology", "Tokens", "Flow"]);
-    expect(screen.getByTestId("evtab-flow")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("evtab-sequence")).toHaveAttribute("aria-pressed", "true");
     expect(screen.queryByText("Timeline")).toBeNull();
     expect(screen.queryByTestId("evtab-raw")).toBeNull();
     runTool.mockResolvedValue(permitted);
@@ -541,12 +562,12 @@ describe("the agent column follows the business pack", () => {
   });
 });
 
-describe("the tab is the mock engine and says so (SEQ-7)", () => {
-  it("states plainly that Real runs live on the Transfer gate tab", () => {
+describe("the agent states both engine paths", () => {
+  it("states plainly that Real uses the owner-run AI Gateway", () => {
     render(<AgentRunTab story={storyOf(SC.consent)} mode="real" resetSignal={0} />);
-    expect(document.body.textContent).toMatch(/mock engine/i);
-    expect(document.body.textContent).toMatch(/Transfer gate/);
-    expect(document.body.textContent).not.toMatch(/REAL gateway/);
+    expect(document.body.textContent).toMatch(/Mock mode/);
+    expect(document.body.textContent).toMatch(/owner-run AI Gateway/);
+    expect(document.body.textContent).not.toMatch(/always runs the lab's mock engine/);
   });
 });
 
