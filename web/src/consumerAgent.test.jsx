@@ -41,6 +41,8 @@ let resolveConsent;
 let delayFirstScenario;
 let holdTransfer;
 let delayTransfer;
+let holdRetry;
+let failRestoredApproval;
 
 beforeEach(() => {
   const prompts = STORY.scenarios.map((sc) => ({ id: sc.id, text: promptOf(sc), outcome: sc.expected === "PERMIT" ? "allowed" : sc.expected === "DENY" ? "refused" : "held" }));
@@ -75,11 +77,13 @@ function fetchMock(url, opts = {}) {
       holdTransfer = () => {};
       return Promise.resolve(response);
     }
+    if (body.amount === 300 && holdRetry) return new Promise((resolve) => { const settle = () => { holdRetry = null; resolve(reply({ decision: "PERMIT", amount: 300, receipt: "r1", demoHops: [hop(1), hop(2, "held"), { ...hop(4), kind: "hitl-receipt" }, hop(5)] })); }; holdRetry = settle; });
     if (body.amount === 300) return Promise.resolve(reply({ decision: "PERMIT", amount: 300, receipt: "r1", demoHops: [hop(1), hop(2, "held"), { ...hop(4), kind: "hitl-receipt" }, hop(5)] }));
     if (body.amount === 2500) return Promise.resolve(reply({ decision: "DENY", amount: 2500, reason: "amount 2500 exceeds the hard limit of 2000", demoHops: [{ ...hop(1), verdict: "deny", kind: "policy-deny" }, { ...hop(2), verdict: "deny" }] }, 403));
     return Promise.resolve(reply(PERMIT));
   }
   if (url === "/api/consent/respond") {
+    if (failRestoredApproval) return Promise.resolve(reply({ error: "not_pending" }, 404));
     if (resolveConsent) return new Promise((resolve) => { const settle = () => { mockApproved = true; resolveConsent = null; resolve(reply({ challenge: { status: "approved" } })); }; resolveConsent = settle; });
     const approved = JSON.parse(opts.body).decision === "approved";
     if (approved) mockApproved = true;
@@ -89,6 +93,7 @@ function fetchMock(url, opts = {}) {
     const body = JSON.parse(opts.body); realBodies.push(body);
     if (realOutcome === "held") return Promise.resolve(reply({ real: true, decision: "STEP_UP", error: "pending_approval", amount: body.amount || 120, http: 403, approval: { instruction_id: "ins_1", status: "pending_approval" }, demoHops: [hop(1), { ...hop(2, "held"), mock: false, label: "HELD: the AI Gateway queues a human-approval request" }] }, 403));
     if (realOutcome === "refused") return Promise.resolve(reply({ real: true, outcome: "refused", decision: "REFUSED", error: "real_refused", amount: body.amount || 120, http: 403, reason: "The real gateway refused this call.", demoHops: [{ ...hop(1), mock: false, verdict: "deny" }] }, 403));
+    if (realOutcome === "unknown") return Promise.resolve(reply({ real: true, outcome: "unknown", decision: "UNKNOWN", error: "upstream_unreachable", amount: body.amount || 120, http: 502, reason: "upstream_unreachable", demoHops: [{ ...hop(1), mock: false, verdict: "unknown" }] }, 502));
     return Promise.resolve(reply({ real: true, outcome: "executed", decision: "PERMIT", amount: body.amount || 120, http: 200, demoHops: [{ ...hop(1), mock: false }, { ...hop(2), mock: false }] }));
   }
   if (url === "/api/reset") return Promise.resolve(reply({ reset: "ok" }));
@@ -100,7 +105,7 @@ beforeEach(() => {
   // autoHost's real visibility contract, as used by the canonical consumerStory suite.
   Element.prototype.getClientRects = function getClientRects() { return this.closest("[hidden]") ? [] : [{ x: 0, y: 0, width: 10, height: 10 }]; };
   cleanup();
-  calls = []; mock = true; realOutcome = "executed"; realBodies = []; mounts = 0; mockApproved = false; resolveStoryRead = null; resolveTransfer = null; resolveConsent = null; delayFirstScenario = false; holdTransfer = null; delayTransfer = false;
+  calls = []; mock = true; realOutcome = "executed"; realBodies = []; mounts = 0; mockApproved = false; resolveStoryRead = null; resolveTransfer = null; resolveConsent = null; delayFirstScenario = false; holdTransfer = null; delayTransfer = false; holdRetry = null; failRestoredApproval = false;
   window.location.hash = ""; window.history.replaceState(null, "", "/");
   sessionStorage.clear(); localStorage.clear();
   sessionStorage.setItem("hmlab-mode-seen-mock", "1"); sessionStorage.setItem("hmlab-mode-seen-real", "1");
@@ -208,7 +213,7 @@ describe("B5 reload and Start over", () => {
     await start();
     await waitFor(() => {
       const saved = loadChat("/hitl-mfa-lab/")[0];
-      expect(saved).toMatchObject({ outcome: "PERMIT", answeredHold: true });
+      expect(saved, sessionStorage.getItem("agent-run.chat:/hitl-mfa-lab/")).toMatchObject({ outcome: "PERMIT", answeredHold: true });
       expect(saved.interrupted).toBeUndefined();
     });
     await waitFor(() => expect(typeof resolveConsent).toBe("function"));
@@ -397,16 +402,82 @@ describe("B5 reload and Start over", () => {
     expect(calls.filter((c) => c.url === "/api/consent/respond")).toHaveLength(1);
   });
 
+  it("the restored retry never saves an interrupted turn during its production evidence reveal", async () => {
+    const { saveChat } = await import("./agent-run/chatResume.js");
+    const writes = [];
+    const nativeSetItem = sessionStorage.setItem.bind(sessionStorage);
+    const storage = vi.spyOn(sessionStorage, "setItem").mockImplementation((key, value) => {
+      if (key === "agent-run.chat:/hitl-mfa-lab/") writes.push(...JSON.parse(value).turns);
+      return nativeSetItem(key, value);
+    });
+    try {
+      saveChat("/hitl-mfa-lab/", [{ id: 2, said: "Refund $300", text: "Done: the transfer of $300 executed after the human beat cleared it.", who: "Agent", status: "done", outcome: "PERMIT", answeredHold: true, ucId: "consent-hitl", steps: [hop(1), hop(2, "held"), { ...hop(4), kind: "hitl-receipt" }, hop(5)] }]);
+      holdRetry = () => {};
+      window.history.replaceState(null, "", "/?details=1");
+      render(<App />);
+      await waitFor(() => expect(holdRetry).toBeTypeOf("function"));
+      await act(async () => { holdRetry(); });
+      await within(screen.getByTestId("turns")).findByText(/Done: the transfer of \$300 executed after the human beat cleared it/, {}, { timeout: 10000 });
+      expect(calls.filter((c) => c.url === "/api/transfer" && c.opts.headers?.["X-Hmlab-Retry"] === "1")).toHaveLength(1);
+      expect(writes.length).toBeGreaterThan(1);
+      expect(writes.filter((t) => t.ucId === "consent-hitl")).not.toHaveLength(0);
+      expect(writes.filter((t) => t.ucId !== "consent-hitl" || t.outcome !== "PERMIT" || t.answeredHold !== true || t.interrupted), JSON.stringify(writes)).toEqual([]);
+      expect(writes.at(-1)).toMatchObject({ outcome: "PERMIT", answeredHold: true });
+    } finally {
+      storage.mockRestore();
+    }
+  }, 15000);
+
+  it("Start over waits while the restored transfer retry is in flight", async () => {
+    const { saveChat } = await import("./agent-run/chatResume.js");
+    holdRetry = () => {};
+    saveChat("/hitl-mfa-lab/", [{ id: 2, you: promptOf(STORY.scenarios[1]), text: "Done: the transfer of $300 executed after the human beat cleared it.", who: "Agent", status: "done", outcome: "PERMIT", ucId: "consent-hitl", steps: [hop(1), hop(2, "held"), { ...hop(4), kind: "hitl-receipt" }, hop(5)] }]);
+    await start();
+    await waitFor(() => expect(calls.filter((c) => c.url === "/api/transfer")).toHaveLength(2));
+    fireEvent.click(screen.getByTestId("start-over"));
+    expect(await screen.findByTestId("start-over-note")).toHaveTextContent(/still on its way/);
+    expect(calls.filter((c) => c.url === "/api/consent/respond")).toHaveLength(1);
+    expect(calls.filter((c) => c.url === "/api/consent/respond" && JSON.parse(c.opts.body).decision === "denied")).toHaveLength(0);
+    expect(screen.getByTestId("turns")).toHaveTextContent(/Done: the transfer of \$300 executed/);
+    await act(async () => { holdRetry(); });
+    await within(screen.getByTestId("turns")).findByText(/Done: the transfer of \$300 executed/);
+    await waitFor(() => expect(screen.getByTestId("agent-status")).not.toHaveTextContent(/held|Working/i));
+    fireEvent.click(screen.getByTestId("start-over"));
+    await waitFor(() => expect(screen.queryByTestId("turns")).toBeNull());
+    expect(calls.filter((c) => c.url === "/api/consent/respond")).toHaveLength(1);
+  });
+
+  it("a failed restored approval shows its terminal error, unlocks Story, and restores as non-resumable interrupted text", async () => {
+    const { saveChat } = await import("./agent-run/chatResume.js");
+    failRestoredApproval = true;
+    saveChat("/hitl-mfa-lab/", [{ id: 2, you: promptOf(STORY.scenarios[1]), text: "Done: the transfer of $300 executed after the human beat cleared it.", who: "Agent", status: "done", outcome: "PERMIT", ucId: "consent-hitl", steps: [hop(1), hop(2, "held"), { ...hop(4), kind: "hitl-receipt" }, hop(5)] }]);
+    window.history.replaceState(null, "", "/?details=1&story=1");
+    render(<App />);
+    await within(await screen.findByTestId("turns")).findByText(/saved approval could not be rebuilt/);
+    expect(screen.queryByText(/Done: the transfer of \$300 executed after the human beat cleared it/)).toBeNull();
+    await waitFor(() => expect(globalThis.__auto).toBeTruthy());
+    expect(calls.filter((c) => c.url === "/api/transfer")).toHaveLength(1);
+    cleanup();
+    failRestoredApproval = false;
+    calls = [];
+    await start();
+    await screen.findByText(/previous call had not finished/);
+    expect(calls.filter((c) => c.url === "/api/transfer")).toHaveLength(0);
+  });
+
   it("Start over while a restored ordinary transfer is in flight releases Story restore state", async () => {
     const { saveChat } = await import("./agent-run/chatResume.js");
     saveChat("/hitl-mfa-lab/", [{ id: 3, you: promptOf(STORY.scenarios[0]), text: "Done: the transfer of $120 executed.", who: "Agent", status: "done", outcome: "PERMIT", ucId: "permit-low-value" }]);
     resolveTransfer = () => {};
-    await start();
+    window.history.replaceState(null, "", "/?details=1&story=1");
+    render(<App />);
+    await screen.findByTestId("agent-column");
     await waitFor(() => expect(resolveTransfer).toBeTypeOf("function"));
     fireEvent.click(screen.getByTestId("start-over"));
     expect(screen.queryByTestId("turns")).toBeNull();
     await act(async () => { resolveTransfer(); });
-    await waitFor(() => expect(screen.getByTestId("story-toggle-story")).not.toBeDisabled());
+    await waitFor(() => expect(globalThis.__auto).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId("story-toggle-story")).toHaveAttribute("aria-pressed", "true"));
   });
 
   it("a completed policy denial restores its reply without another transfer or Story deadlock", async () => {
@@ -461,6 +532,16 @@ describe("B5 reload and Start over", () => {
     await waitFor(() => expect(screen.getByTestId("story-toggle-story")).toHaveAttribute("aria-pressed", "true"));
     expect(calls.filter((c) => c.url === "/api/transfer")).toHaveLength(0);
   }, 10000);
+
+  it("a Real upstream 502 keeps UNKNOWN in the live reply and run evidence", async () => {
+    mock = false;
+    realOutcome = "unknown";
+    await start();
+    await askComposer("Refund $120");
+    await within(screen.getByTestId("turns")).findByText("upstream_unreachable");
+    expect(screen.getByTestId("verdict-banner")).toHaveTextContent("UNKNOWN");
+    expect(screen.getByTestId("verdict-banner")).not.toHaveTextContent("ERROR");
+  });
 
   it("a finished Mock restore has an outcome, and Real restores text without any POST", async () => {
     mock = false;

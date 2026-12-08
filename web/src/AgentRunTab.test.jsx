@@ -60,6 +60,7 @@ describe("replyOf derives the reply from the run", () => {
   it("REFUSED and UNKNOWN preserve the Real gateway's decisions", () => {
     expect(replyOf({ real: true, decision: "REFUSED", outcome: "refused", http: 403, reason: "declined by policy" }, 403)).toMatchObject({ who: "AI Gateway", outcome: "REFUSED" });
     expect(replyOf({ real: true, decision: "UNKNOWN", outcome: "unknown", reason: "the response is incomplete" }, 403)).toMatchObject({ who: "AI Gateway", outcome: "UNKNOWN", text: "the response is incomplete" });
+    expect(replyOf({ real: true, decision: "UNKNOWN", outcome: "unknown", error: "upstream_unreachable", reason: "upstream_unreachable" }, 502)).toMatchObject({ who: "AI Gateway", outcome: "UNKNOWN", text: "upstream_unreachable" });
   });
   it("HOLD (pending_approval) names the product, and lab errors do not pretend there is a separate gateway", () => {
     expect(replyOf({ error: "pending_approval", decision: null })).toMatchObject({ outcome: "HOLD", who: "AI Gateway" });

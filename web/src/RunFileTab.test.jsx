@@ -67,6 +67,15 @@ describe("Run file tab", () => {
     expect(await readBlob(URL.createObjectURL.mock.calls[0][0])).toContain("Real AI Gateway");
   });
 
+  it("imports an actual Real HTTP 502 UNKNOWN without relabelling it ERROR", async () => {
+    render(<RunFileTab record={record} onLeave={() => {}} />);
+    const text = JSON.stringify({ format: "agent-run/1", source: "real", title: "Real unknown", turns: [], hops: hops4, response: { status: 502, body: { real: true, decision: "UNKNOWN", error: "upstream_unreachable", reason: "upstream_unreachable" } } });
+    fireEvent.change(screen.getByTestId("import-run"), { target: { files: [new File([text], "real-unknown.json")] } });
+    expect(await screen.findByTestId("import-notice")).toHaveTextContent("read-only");
+    expect(screen.getByTestId("verdict-banner")).toHaveTextContent("UNKNOWN");
+    expect(screen.getByTestId("verdict-banner")).not.toHaveTextContent("ERROR");
+  });
+
   it("the Mock API request shape is documentation only: example, no executable action, unknown operation sends nothing", () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(() => { throw new Error("no network"); });
     render(<RunFileTab record={record} onLeave={() => {}} />);
