@@ -1,6 +1,6 @@
 // Agent run tab: a chat with the refunds agent on the left (the approved mock, docs/final-ui-standard/after-hitl-full-app.html in
 // AI-DEMO-Standalone; owner 2026-12-02: the agent interface is the whole idea, not a use-case list and a Run button). The visitor types a
-// request or picks a prompt; caseFor() reads it as one of the lab's own use cases or a typed amount the engine decides. The shared evidence
+// request or picks a prompt; caseFor() reads it as one of the lab's own use cases or a typed amount the engine decides. Presets fill and send through the same chat handler. The shared evidence
 // column is on the right: exactly the shared EvidenceColumn's five views, Flow first (owner go 2026-11-30). The lab's run-file tools (Raw event,
 // Import / Back to live runner, the downloads, Decisions, the request shape) are on the Run file tab, fed by onRecord (owner answer 2026-12-06). A hold pauses the reveal inside the turn and the lab's own human-beat
 // endpoints answer it — nothing is rebuilt. The reply is derived from the call's HTTP status and the run's hops (guide rule: nothing invented).
@@ -21,7 +21,7 @@ import { runTool, respondConsent, startMfa, verifyMfa, startPush, respondPush, p
 import useChatResume from "./useChatResume.js";
 import { clearChat } from "./chatResume.js";
 const usd = (n) => `$${Number(n).toLocaleString("en-US")}`;
-// What a visitor would say for a use case, read from its own call (nothing invented). The chips, prompt list and tests use these words.
+// What a visitor would say for a use case, read from its own call (nothing invented). The prompt list and tests use these words.
 export function promptOf(sc) {
   const c = sc?.call || {};
   const a = usd(c.amount);
@@ -199,6 +199,8 @@ export default function AgentRunTab({ story = null, mode = "mock", modeKnown = t
   const [ran, setRan] = useState(cases[0]); // frozen when a request is sent (guide §15)
   const [run, setRun] = useState({ hops: [], key: 0 });
   const [turns, setTurns] = useState([]);
+  const [promptText, setPromptText] = useState("");
+  const presetDraft = useRef(null); // clear only the preset text after acknowledgement, never an edited in-flight draft
   const [soGen, setSoGen] = useState(0); // Start over's generation, passed to the Beat (criterion 25)
   const [selected, setSelected] = useState(null);
   const [pending, setPending] = useState(null); // { kind } while a human beat is open
@@ -213,7 +215,7 @@ export default function AgentRunTab({ story = null, mode = "mock", modeKnown = t
   const live = useRevealedHops({ hops: run.hops, runKey: run.key });
   useEffect(() => { if (live.last) setSelected(live.last.n); }, [live.revealed, run.key]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (restoredApproval && live.done) { setRestoredApproval(false); } }, [restoredApproval, live.done]);
-  const clear = () => { generation.current += 1; previousSavedReply.current = null; approvedRestore.current = null; localRestores.current.clear(); setRestoredApproval(false); setRestoreSaved(null); setRun((r) => ({ hops: [], key: r.key + 1 })); setTurns([]); setSelected(null); setPending(null); setReplayDue(false); setRan(cases[0]); };
+  const clear = () => { generation.current += 1; previousSavedReply.current = null; approvedRestore.current = null; localRestores.current.clear(); setRestoredApproval(false); setRestoreSaved(null); setRun((r) => ({ hops: [], key: r.key + 1 })); setTurns([]); setSelected(null); setPending(null); setReplayDue(false); setRan(cases[0]); setPromptText(""); presetDraft.current = null; };
   const lastReset = useRef(resetSignal);
   useEffect(() => { if (lastReset.current === resetSignal) return; lastReset.current = resetSignal; clear(); }, [resetSignal]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -236,6 +238,11 @@ export default function AgentRunTab({ story = null, mode = "mock", modeKnown = t
     const id = resume?.id || Date.now();
     const done = () => {
       if (!currentRun(token)) return;
+      if (presetDraft.current !== null) {
+        const preset = presetDraft.current;
+        setPromptText((text) => text === preset ? "" : text); // preserve the existing chat clear-on-send behavior
+        presetDraft.current = null;
+      }
       setRestoreSaved(null);
       previousSavedReply.current = null;
       setTurns((t) => t.map((x) => x.id === id ? { ...x, rebuilding: false } : x));
@@ -289,13 +296,21 @@ export default function AgentRunTab({ story = null, mode = "mock", modeKnown = t
   };
 
   // What the visitor typed or picked. Without an amount the agent asks for one and nothing is sent.
-  const ask = (text) => {
+  const ask = (text, { preset = false } = {}) => {
     const said = String(text || "").trim();
     if (!said) return;
+    if (preset) setPromptText(said); // a preset visibly fills with its exact words
     const useCase = caseFor(said, cases);
-    if (!useCase.question) { runCase(useCase, said); return; }
+    if (!useCase.question) {
+      presetDraft.current = preset ? said : null;
+      runCase(useCase, said);
+      return;
+    }
+    presetDraft.current = null;
+    setPromptText("");
     setTurns((t) => [...t, { id: Date.now(), you: said, mine: true, result: { who: "Agent", text: useCase.question, call: null, local: true } }]);
   };
+  const pickPreset = (scenario) => ask(promptOf(scenario), { preset: true });
 
   // The hold answers inside the turn: the human-beat endpoints clear it, then the retry joins the same run (same key): the hops already drawn stay, the new ones draw.
   // An answer on its way (Approve or Decline until its retry settles, including a restored automatic approval): Start over waits (BUSY).
@@ -512,10 +527,9 @@ export default function AgentRunTab({ story = null, mode = "mock", modeKnown = t
           starter={{ title: `Ask me to refund a ${cast.castWho}`, blurb: "Type it in your own words, or pick a prompt below." }}
           turns={turnsForColumn}
           scrollKey={last?.id}
-          chips={{ label: "Try one", items: cases.filter(plain).map((c) => ({ id: c.id, text: promptOf(c), onPick: () => runCase(c) })) }}
-          picker={{ heading: "All prompts", label: "All prompts", groups: GROUPS.map((label) => ({ label, items: cases.filter((c) => groupOf(c) === label).map((c) => ({ id: c.id, text: promptOf(c), title: c.title, testId: `prompt-${c.id}`, onPick: () => runCase(c) })) })).filter((g) => g.items.length) }}
+          picker={{ heading: "All prompts", label: "All prompts", groups: GROUPS.map((label) => ({ label, items: cases.filter((c) => groupOf(c) === label).map((c) => ({ id: c.id, text: promptOf(c), title: c.title, testId: `prompt-${c.id}`, onPick: () => pickPreset(c) })) })).filter((g) => g.items.length) }}
           beat={approval}
-          composer={{ kind: "chat", placeholder: "Try: refund $300", maxLength: 200, running: live.playing && !run.declined, onSubmit: ask, history: turns.filter((t) => t.mine).map((t) => t.you) }} />;
+          composer={{ kind: "chat", value: promptText, onChange: (text) => { presetDraft.current = null; setPromptText(text); }, placeholder: "Try: refund $300", maxLength: 200, running: live.playing && !run.declined, onSubmit: () => ask(promptText), history: turns.filter((t) => t.mine).map((t) => t.you) }} />;
   return (
     <>
       <AgentRunLayout labId={LAB_ID} onStartOver={startOver} denyHeld={denyHeld} heldAt={mode === "real" ? "the real AI Gateway" : "the transfer gate"}
