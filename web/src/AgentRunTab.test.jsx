@@ -99,6 +99,17 @@ describe("AgentRunTab", () => {
     expect(findRetiredNames(document.body.textContent)).toEqual([]); // PingAir brand: no retired airline name on the page
   });
 
+  it("offers every scenario once in All prompts, with no chip row (criterion 21)", () => {
+    const cases = Object.values(SC);
+    mount(...cases);
+    const picker = within(screen.getByTestId("wtt-select"));
+    for (const sc of cases) expect(picker.getAllByRole("option", { name: promptOf(sc) })).toHaveLength(1);
+    expect((picker.queryAllByRole("option").length - 1)).toBe(cases.length);
+    expect(screen.queryByText("Try one")).toBeNull();
+    expect(screen.queryByTestId("wtt")).toBeNull();
+    expect(screen.queryByTestId("wtt-stops")).toBeNull();
+  });
+
   it("the BOUND case runs its own $600 step-up instead of silently substituting another scenario", async () => {
     runTool.mockResolvedValue(blocked("mcp_step_up_required", { step_up_method: "p1mfa" }, 428));
     mount(SC.consent, SC.bound);
