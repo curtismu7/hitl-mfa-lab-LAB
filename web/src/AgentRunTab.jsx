@@ -45,7 +45,7 @@ const callOf = (useCase) => ({ tool: useCase.call?.tool, amount: useCase.call?.a
 
 const usd = (n) => `$${Number(n).toLocaleString("en-US")}`;
 const plain = (sc) => !sc.declaredStepUp && !sc.call?.replay && !sc.call?.reuseReceiptFor;
-// What a visitor would say for a use case, read from its own call (nothing invented). The chips, the prompt list and the tests use these words.
+// What a visitor would say for a use case, read from its own call (nothing invented). The prompt list and tests use these words.
 export function promptOf(sc) {
   const c = sc?.call || {};
   const a = usd(c.amount);
@@ -373,7 +373,6 @@ export default function AgentRunTab({ story, resetSignal, onRecord, onEndStory, 
           starter={{ title: `Ask me to refund a ${cast.castWho}`, blurb: "Type it in your own words, or pick a prompt below." }}
           turns={turnsForColumn}
           scrollKey={last?.id}
-          chips={{ label: "Try one", items: cases.filter(plain).map((c) => ({ id: c.id, text: promptOf(c), onPick: () => runCase(c) })) }}
           picker={{ heading: "All prompts", label: "All prompts", groups: GROUPS.map((label) => ({ label, items: cases.filter((c) => groupOf(c) === label).map((c) => ({ id: c.id, text: promptOf(c), title: c.title, testId: `prompt-${c.id}`, onPick: () => runCase(c) })) })).filter((g) => g.items.length) }}
           beat={approval}
           composer={{ kind: "chat", placeholder: "Try: refund $300", maxLength: 200, running: live.playing, onSubmit: ask, history: turns.filter((t) => t.mine).map((t) => t.you) }} />}
