@@ -70,6 +70,9 @@ export default function App() {
   const { theme, fontSize } = shellPrefs;
   const [resetSignal, setResetSignal] = useState(0);
   const [resetMsg, setResetMsg] = useState("");
+  const [agentView, setAgentView] = useState("console");
+  const [consoleDestinations, setConsoleDestinations] = useState(null);
+  const publishAgentView = useCallback((view, extra) => { setAgentView(view); setConsoleDestinations(extra); }, []);
 
   useEffect(() => { getJson("/api/info").then(setInfo, () => setInfo(null)); }, []);
   // The proxy cookie was pointing at another lab: fixed above, reload once so every request carries it.
@@ -136,10 +139,10 @@ export default function App() {
   return (
     <div className={`app${presenter ? " app--presenter" : ""}`}>
       <ShellBar
-        brand={{ mark: "HITL", name: "HITL MFA Lab", href: "#agent" }}
+        brand={agentView === "console" && tab === "agent" ? { mark: "HITL", name: "HITL MFA Lab", href: "#agent", logo: { src: "./branding/ping-identity.svg", alt: "Ping Identity", width: 138, height: 24 } } : { mark: "HITL", name: "HITL MFA Lab", href: "#agent" }}
         nav={{ items: TABS, current: tab, onSelect: select }}
         mode={{ value: info?.mode === "real" ? "real" : "mock", onChange: switchMode, realAvailable: info?.realAvailable ?? null, realHint: REAL_HINT }}
-        demoStory={{ value: storyView, onChange: chooseStory }}
+        demoStory={agentView === "console" && tab === "agent" ? undefined : { value: storyView, onChange: chooseStory }}
         present={{ active: presenter, onToggle: () => setPresenter((v) => !v) }}
         talkTrack={{ active: talkOpen, onToggle: () => setTalkOpen((v) => !v) }}
         onReset={reset}
@@ -150,10 +153,11 @@ export default function App() {
         vertical={{ value: vertical, onChange: setVertical, options: verticals.map((v) => ({ id: v, label: BUSINESS_LABELS[v] || v })) }}
         returnTo={back ? { href: back.href, label: back.label } : undefined}
         shelfUrl={shelf?.shelfUrl || null}
+        extra={tab === "agent" && consoleDestinations ? consoleDestinations : null}
       />
       <main className="page">
         <ReturnLink app="hitl-mfa-lab" />
-        <h1 className="sr-only">HITL MFA Lab</h1>
+        <h1 className="sr-only">{agentView === "details" && tab === "agent" ? "Agent + Evidence" : "HITL MFA Lab"}</h1>
         {error && <p className="app-error" role="alert">Could not load the lab ({error}). Is the server running?</p>}
         <p className="sr-only" role="status" aria-live="polite">{resetMsg}</p>
         {!presenter && story && tab !== "agent" && <div className="page-head"><p className="intro">{story.intro}</p></div>}
@@ -166,7 +170,7 @@ export default function App() {
                 </aside>
               )}
               {/* Kept mounted on every tab: going to Run file and back keeps the conversation, the evidence and a held approval. */}
-              <div hidden={tab !== "agent"}><AgentRunTab story={story} mode={info?.mode === "real" ? "real" : "mock"} resetSignal={resetSignal} onRecord={setLastRun} onEndStory={leaveStory} active={tab === "agent"} /></div>
+              <div hidden={tab !== "agent"}><AgentRunTab story={story} mode={info?.mode === "real" ? "real" : "mock"} resetSignal={resetSignal} onViewChange={publishAgentView} onRecord={setLastRun} onEndStory={leaveStory} active={tab === "agent"} /></div>
               {tab === "gate" && <PolicyGate key={vertical} vertical={vertical} mode={info?.mode === "real" ? "real" : "mock"} story={story} resetSignal={resetSignal} requestedId={requested} onSelect={pickScenario} />}
               {tab === "diagram" && <DiagramTab vertical={vertical} resetSignal={resetSignal} />}
               {tab === "runfile" && <RunFileTab record={lastRun} onLeave={() => select("agent")} />}

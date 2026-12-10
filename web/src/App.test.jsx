@@ -157,7 +157,7 @@ function mockFetch() {
     return json({}, 404);
   });
 }
-beforeEach(() => { override = {}; mockFetch(); window.location.hash = ""; localStorage.clear(); });
+beforeEach(() => { override = {}; mockFetch(); window.location.hash = ""; sessionStorage.clear(); sessionStorage.setItem("agentRun.console:/hitl-mfa-lab/", JSON.stringify("details")); localStorage.clear(); });
 
 // No auto-run (owner rule 2026-11-19: the page must not fire a prompt on load): the visitor's
 // first click on a scenario chip makes the agent call. `ready` performs that click.
@@ -185,7 +185,7 @@ describe("shell", () => {
     expect(within(bar).queryByRole("link", { name: "Talk track" })).toBeNull();
     expect(screen.getByTestId("nav-agent")).toHaveAttribute("aria-current", "page");
     const order = [...bar.querySelectorAll("[data-cat]")].map((el) => el.dataset.cat).filter((c, i, all) => all.indexOf(c) === i);
-    expect(order).toEqual(["T1", "T2", "T3", "T4", "T5", "T7", "T8", "T12", "T13"]); // T13 is the Menu button
+    expect(order).toEqual(["T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8", "T12", "T13"]); // T6: Console view; T13: Menu
     expect(screen.queryByTestId("mode-badge")).toBeNull();
     expect(bar.querySelector(".verify, .shell-brand__tag, select")).toBeNull();
     expect(screen.getByTestId("mode-mock")).toHaveAttribute("aria-pressed", "true");
@@ -218,7 +218,7 @@ describe("shell", () => {
     await screen.findByTestId("mode-seg");
     const headings = screen.getAllByRole("heading", { level: 1 });
     expect(headings).toHaveLength(1);
-    expect(headings[0]).toHaveTextContent(/^HITL MFA Lab$/);
+    expect(headings[0]).toHaveTextContent(/^Agent \+ Evidence$/);
     expect(screen.getAllByRole("main")).toHaveLength(1);
   });
   it("Demo | Story is the bar's control: Story starts, is remembered, Exit goes back to Demo, and it can start again", async () => {

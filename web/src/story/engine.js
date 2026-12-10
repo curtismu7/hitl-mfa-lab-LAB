@@ -23,12 +23,19 @@
 //         runStarted(marker) -> boolean, runInFlight() -> boolean, onRun(cb) -> unsubscribe }   runInFlight/onRun (optional, recommended): let the wait for a run say whose turn it is (
 //         nothing running = the viewer's: press Send) and accept a result the page already shows when the viewer sent the question early
 //           runStarted (optional, recommended): true when a run began since mark(), so Play never sends a question the viewer already sent
+//         send(step) may return a Promise (only Play calls it). Play advances only after it resolves. A reject stops Play with
+//           "the question could not be sent". If it has not settled after sendTimeoutMs (SEND_TIMEOUT_MS, the same bound as a run
+//           wait), Play stops with "took too long": the request is abandoned, never cancelled and never sent again. A late resolve or
+//           reject after Pause, Next, Back, manual input or the bound changes nothing. Next/Back never wait on it.
 
 import { bubbleHold, slideHold, holdMs, speedFactor, SPEED_NAMES, slideWords, bubbleWords, readFloorSecs } from './hold.js';
 import { proofCells, proofCounts } from './proof.js';
 
 export const WAIT_TIMEOUT_MS = 180000;
 export const FRAME_TIMEOUT_MS = 2500;
+// Play's bound on host.send. A host's send may await its own run (HITL's boundary press does), so the bound matches a run wait.
+export const SEND_TIMEOUT_MS = WAIT_TIMEOUT_MS;
+const SEND_TIMED_OUT = Symbol('send timed out');
 const FRAME_POLL_MS = 250;
 const UNAVAILABLE = '(unavailable)';
 
@@ -43,7 +50,7 @@ export function fillLive(text, values = {}) {
   return { text: out, missing };
 }
 
-export function createStory({ steps, captions, overlay, host, store = null, prefix = 'story', timers = null, waitTimeoutMs = WAIT_TIMEOUT_MS }) {
+export function createStory({ steps, captions, overlay, host, store = null, prefix = 'story', timers = null, waitTimeoutMs = WAIT_TIMEOUT_MS, sendTimeoutMs = SEND_TIMEOUT_MS }) {
   const T = timers || { setTimeout: (f, ms) => globalThis.setTimeout(f, ms), clearTimeout: (id) => globalThis.clearTimeout(id), now: () => Date.now() };
   const SPEED_KEY = `${prefix}.story.speed`;
   const read = (k) => { try { return store ? store.getItem(k) : null; } catch { return null; } };
@@ -52,8 +59,8 @@ export function createStory({ steps, captions, overlay, host, store = null, pref
   const st = { active: false, status: 'idle', index: -1, pos: -1, n: 0, total: 0, kind: null, key: null, playing: false, paused: false,
     speed: SPEED_NAMES.includes(read(SPEED_KEY)) ? read(SPEED_KEY) : 'normal', message: '', warnings: [], isPrompt: false, promptKind: null, waitingOn: null, stalledAt: -1 };
   const subs = new Set();
-  let gen = 0; let shown = []; let marker = null; let current = null;
-  let holdTimer = null; let scrollTimer = null; let holdEndsAt = 0; let holdRemaining = 0; let holdAction = null; let holdSlide = false; let curSecs = 0; let curFloor = 0;
+  let gen = 0; let playGen = 0; let session = 0; let shown = []; let marker = null; let current = null;
+  let holdTimer = null; let scrollTimer = null; let holdEndsAt = 0; let holdRemaining = 0; let holdAction = null; let holdSlide = false; let curSecs = 0; let curFloor = 0; let pendingSend = null;
   let passed = new Set();   // steps the story has moved past: a prompt in here was already asked, so Play never sends it again
   let offProofRun = null; let proofPublished = false;
   const sceneAt = (index) => {
@@ -249,17 +256,78 @@ export function createStory({ steps, captions, overlay, host, store = null, pref
 
   // ---- Play for me: the hold, scaled by the speed. Never used by Next/Back.
   // The hold belongs to the step on screen: it is prepared (action and time) whenever a step shows, so Pause then Resume can never fire an earlier step's hold.
+  function stopForSend(record, reason) {
+    record.notice = true;
+    stopPlay(reason === 'timeout' ? 'Play stopped: sending the question took too long. Press Next to carry on.' : 'Play stopped: the question could not be sent.');
+    emit();
+  }
+
+  function beginSend(s, at) {
+    const mySession = session; const myGen = gen;
+    let bound = null;
+    const sending = Promise.resolve().then(() => host.send(s));
+    const timedOut = new Promise((_, no) => { bound = T.setTimeout(() => no(SEND_TIMED_OUT), sendTimeoutMs); });
+    const record = { at, session: mySession, gen: myGen, status: 'pending', advanced: false, notice: false, completion: null };
+    // One request, one bound and one durable outcome, however often Pause/Resume
+    // attaches a waiter. An old session must never mark a restarted prompt asked.
+    record.completion = Promise.race([sending, timedOut]).then(() => {
+      record.status = 'sent';
+      if (record.session === session) passed.add(at);
+    }, (e) => {
+      record.status = e === SEND_TIMED_OUT ? 'timeout' : 'failed';
+      if (e === SEND_TIMED_OUT && record.session === session) passed.add(at);   // a Restart since the send has a fresh story: its prompt was not asked
+    }).finally(() => { T.clearTimeout(bound); });
+    pendingSend = record;
+  }
+
+  async function awaitSend(record, my, myPlay, fromResume = false) {
+    await record.completion;
+    if (record.status === 'timeout' || record.status === 'failed') {
+      // A paused waiter leaves the terminal record for Resume. Retaining it is
+      // also what prevents an abandoned or failed question being sent again.
+      // Resume reports the one request's terminal outcome to the current Play
+      // session. An old, paused or manually stopped waiter never changes its UI.
+      if (fromResume && pendingSend === record) pendingSend = null;
+      if (my === gen && st.playing && !st.paused) {
+        if (pendingSend === record) pendingSend = null;
+        if (!record.notice) stopForSend(record, record.status);
+      }
+      return false;
+    }
+    // The current waiter, not the request's original replay generation, authorizes
+    // advancement. A stale old waiter still has my !== gen after Back or Next.
+    if (record.advanced || record.session !== session || my !== gen || !st.playing || st.paused) return false;
+    record.advanced = true;
+    if (pendingSend === record) pendingSend = null;
+    await next({ fromPlay: true });
+    return true;
+  }
+
   function prepareHold(s, secs, floorSecs = 0) {
     clearHold();
     holdRemaining = holdMs(secs, st.speed, floorSecs); holdEndsAt = 0;
     const slide = s.type === 'slide';
+    const my = gen; const mySession = session; let myPlay = playGen;
     holdAction = async () => {
       holdTimer = null;
+      // A resumed hold adopts the current Play generation. With a pending send it
+      // continues that same request; it never lets an earlier paused hold revive.
+      myPlay = playGen;
       // Send only the first time the prompt is shown: after Back the viewer may have edited or already sent the question.
       const asked = passed.has(shown[st.pos]) || safe(() => !!(host.runStarted && host.runStarted(marker)), false);   // the viewer may already have pressed Send
-      if (s.prompt && !asked) {
-        try { host.send(s); } catch { stopPlay('Play stopped: the question could not be sent.'); emit(); return; }
+      const at = shown[st.pos];
+      if (s.prompt && pendingSend && pendingSend.at === at && pendingSend.session === session) {
+        // Reuse this request, its original bound and its durable outcome. The
+        // current unpaused Play waiter advances it exactly once.
+        await awaitSend(pendingSend, my, myPlay);
+        return;
       }
+      if (s.prompt && !asked) {
+        beginSend(s, at);
+        await awaitSend(pendingSend, my, myPlay);
+        return;
+      }
+      if (my !== gen || myPlay !== playGen) return;
       await next({ fromPlay: true });
     };
     holdSlide = slide;
@@ -276,6 +344,7 @@ export function createStory({ steps, captions, overlay, host, store = null, pref
   }
 
   function stopPlay(message) {
+    playGen += 1;
     st.playing = false; st.paused = false; clearHold();
     if (message) st.message = message;
   }
@@ -287,7 +356,7 @@ export function createStory({ steps, captions, overlay, host, store = null, pref
 
   // ---- the viewer's controls
   async function start() {
-    gen += 1; clearHold(); await leave(); clearEffects(); overlay.clear();
+    session += 1; gen += 1; clearHold(); pendingSend = null; await leave(); clearEffects(); overlay.clear();
     shown = []; marker = null; passed = new Set(); observeProof();
     Object.assign(st, { active: true, status: 'showing', index: -1, pos: -1, n: 0, total: 0, kind: null, key: null, playing: false, paused: false, message: '', warnings: [], isPrompt: false, promptKind: null, stalledAt: -1 });
     emit();
@@ -308,17 +377,19 @@ export function createStory({ steps, captions, overlay, host, store = null, pref
     return replayAt(cleared() ? st.pos : st.pos - 1);
   }
   async function exit() {
-    gen += 1; clearHold(); await leave(); clearEffects(); overlay.clear();
+    session += 1; gen += 1; clearHold(); pendingSend = null; await leave(); clearEffects(); overlay.clear();
     Object.assign(st, { active: false, status: 'idle', playing: false, paused: false, message: '', isPrompt: false });
     emit();
   }
   function play() {
     if (!st.active || st.status === 'done') return;
+    playGen += 1;
     st.playing = true; st.paused = false; st.message = ''; emit();
     if (st.status === 'showing' && current) { prepareHold(current, curSecs, curFloor); startHold(); }
   }
   function pause() {
     if (!st.playing || st.paused) return;
+    playGen += 1;
     st.paused = true;
     if (holdTimer !== null) { holdRemaining = Math.max(0, holdEndsAt - T.now()); }
     clearHold(); emit();
@@ -326,7 +397,17 @@ export function createStory({ steps, captions, overlay, host, store = null, pref
   function resume() {
     if (!st.playing || !st.paused) return;
     st.paused = false;
-    if (st.status === 'showing' && current) startHold();
+    if (st.status === 'showing' && current) {
+      const finished = pendingSend && pendingSend.at === shown[st.pos] && pendingSend.session === session && pendingSend.status !== 'pending';
+      // Consume a terminal send before starting another hold. Its already-settled
+      // promise is deliberate: waiting one microtask here drops the failure again.
+      if (finished && (pendingSend.status === 'failed' || pendingSend.status === 'timeout')) {
+        const failed = pendingSend;
+        pendingSend = null;
+        if (!failed.notice) stopForSend(failed, failed.status);
+      } else if (finished) awaitSend(pendingSend, gen, playGen, true).then((advanced) => { if (!advanced && st.playing && !st.paused) emit(); });
+      else startHold();
+    }
     emit();
   }
   function setSpeed(name) {
@@ -339,6 +420,6 @@ export function createStory({ steps, captions, overlay, host, store = null, pref
   return {
     start, next, back, exit, play, pause, resume, setSpeed, manualInput, restart: start,
     state: snapshot, subscribe: (f) => { subs.add(f); return () => subs.delete(f); },
-    destroy: () => { gen += 1; clearHold(); clearEffects(); overlay.clear(); subs.clear(); },
+    destroy: () => { gen += 1; clearHold(); pendingSend = null; clearEffects(); overlay.clear(); subs.clear(); },
   };
 }

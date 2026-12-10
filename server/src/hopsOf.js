@@ -66,8 +66,10 @@ function verdictFor(h, run) {
   return 'ok';
 }
 
-// Raw request/response text -> { text } objects for enrichHop's redactor.
-const asBody = (text) => ({ text: String(text ?? '') });
+// Raw request/response text -> { text } objects for enrichHop's redactor. HITL's gate records the bare refusal line after `decision: DENY`;
+// Console quotes its exact structured value, never a guessed policy explanation.
+const asBody = (text, h, run) => ({ text: String(text ?? ''), ...(h && run?.decision === 'DENY' && h.label.startsWith('DENY outranks')
+  ? { body: { reason: String(text ?? '').split(/\r?\n/)[1] } } : {}) });
 
 export function hopsOf(run, { mode = 'mock' } = {}) {
   return run.hops.map((h) => ({ ...enrichHop(
@@ -81,7 +83,7 @@ export function hopsOf(run, { mode = 'mock' } = {}) {
       mock: mode !== 'real',
       traceparent: h.traceparent,
       request: asBody(h.request),
-      response: asBody(h.response),
+      response: asBody(h.response, h, run),
     },
     catalog,
     {},

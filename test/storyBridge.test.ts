@@ -9,7 +9,8 @@ import { fileURLToPath } from 'node:url';
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 
 test('video: take.py runs on the shared overlay, hold formulas and wording (video/test_story_bridge.py)', t => {
-  const run = spawnSync('python3', ['video/test_story_bridge.py'], { cwd: root, encoding: 'utf8', timeout: 120_000 });
+  // Real Chromium bridge checks complete in about 126 seconds locally. The former 120-second wrapper cancelled passing tests.
+  const run = spawnSync('python3', ['video/test_story_bridge.py'], { cwd: root, encoding: 'utf8', timeout: 300_000 });
   if (run.error && (run.error as NodeJS.ErrnoException).code === 'ENOENT') { t.skip('python3 is not available here'); return; }
   assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`);
 });

@@ -23,7 +23,7 @@ const STATE_WORD = { checked: "checked here", failed: "does not match", same: "s
 
 // One token box with its own Encoded | Decoded switch (owner, 2026-12-06): the same three parts, in the same colours, either as sent or decoded.
 const json = (seg) => { try { const t = seg.replace(/-/g, "+").replace(/_/g, "/"); return JSON.stringify(JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(t + "=".repeat((4 - (t.length % 4)) % 4)), (c) => c.charCodeAt(0)))), null, 2); } catch { return null; } };
-function RawToken({ raw }) {
+export function RawToken({ raw }) {
   const [view, setView] = useState("encoded");
   const [h, p, s] = raw.split(".");
   const hj = json(h), pj = json(p);
@@ -193,24 +193,31 @@ const ACT_WORD = {
   missing: "No act claim: this token should name the agent acting for the user, and it does not.",
   unchecked: "Should carry an act claim; this page cannot read the token, so it is not checked.",
 };
-const ActLine = ({ state, testId, className }) => (ACT_WORD[state] ? <span className={className} data-state={state} data-testid={testId}>{ACT_WORD[state]}</span> : null);
+// An act claim is there but names no actor in act.sub (a number, a blank, only a client_id): say so, never "No act claim" (kit round 4).
+const NO_SUB = "No actor in act.sub: this token has an act claim, but it does not name the agent acting for the user in act.sub (RFC 8693).";
+const ActLine = ({ state, testId, className, token }) => {
+  const word = state === "missing" && token?.payload?.act !== undefined ? NO_SUB : ACT_WORD[state];
+  return word ? <span className={className} data-state={state} data-testid={testId}>{word}</span> : null;
+};
 
-export default function TokensView({ shown, selected, onSelect, JsonView, expectAct }) {
+export default function TokensView({ shown, selected, onSelect, JsonView, expectAct, selectedTokenId = null, onSelectToken = null }) {
   const all = useMemo(() => tokensOf(shown), [shown]);
   const tokens = all; // every card, masked and unreadable included
   const readable = useMemo(() => all.filter((t) => t.payload), [all]);
   const [bindings, setBindings] = useState([]);
-  const [pick, setPick] = useState(null);
+  const [pick, setPicked] = useState(null);
   const [mode, setMode] = useState("decode");
   useEffect(() => { let live = true; bindingsOf(tokens, shown).then((b) => { if (live) setBindings(b); }).catch(() => { if (live) setBindings([]); }); return () => { live = false; }; }, [tokens, shown]);
   // A step picked in another view picks the token that step carried. Only a new pick does: a hop revealed during a run (new `tokens`)
   // never takes away the token the visitor clicked.
   const tokensNow = useRef(tokens);
   tokensNow.current = tokens;
-  useEffect(() => { const t = tokensNow.current.find((x) => x.seen.some((s) => s.n === selected)); if (t) setPick(t.id); }, [selected]);
+  useEffect(() => { const t = tokensNow.current.find((x) => x.seen.some((s) => s.n === selected)); if (t) setPicked(t.id); }, [selected]);
 
   const withDiff = shown.filter((h) => h.claimDiff && (h.claimDiff.before || h.claimDiff.after));
-  const cur = tokens.find((t) => t.id === pick) || tokens[0];
+  const cur = tokens.find((t) => t.id === (selectedTokenId ?? pick)) || tokens[0];
+  // A pop-out shares one selection between its title and body. Standalone Evidence keeps its original internal selection.
+  const pickToken = (id) => { if (onSelectToken) onSelectToken(id); else setPicked(id); };
   const longest = Math.max(1, ...readable.map((t) => lifetimeSeconds(t.payload) || 0));
   const diffHop = withDiff.find((h) => h.n === selected) || withDiff[withDiff.length - 1];
   const checked = bindings.filter((b) => b.state === "checked").length;
@@ -236,11 +243,11 @@ export default function TokensView({ shown, selected, onSelect, JsonView, expect
           {tokens.map((t) => {
             if (!t.payload) return (
               <li key={t.id}>
-                <button type="button" className="tkc-card" data-kind={t.masked ? "masked" : "unreadable"} aria-pressed={cur?.id === t.id ? "true" : "false"} onClick={() => setPick(t.id)} data-testid={`token-card-${t.idx}`}>
+                <button type="button" className="tkc-card" data-kind={t.masked ? "masked" : "unreadable"} aria-pressed={cur?.id === t.id ? "true" : "false"} onClick={() => pickToken(t.id)} data-testid={`token-card-${t.idx}`}>
                   <span className="tkc-card__top"><span className="tkc-num" aria-hidden="true">{t.idx}</span><b>{t.role}</b></span>
                   <span className="tkc-card__state">{t.masked ? "Masked by the lab: not decoded on this page" : "Could not be read"}</span>
                   {t.unreadable && <code className="tkc-card__raw">{t.raw}</code>}
-                  <ActLine state={actCheck(t, expectAct)} testId={`token-act-${t.idx}`} className="tkc-card__noact" />
+                  <ActLine state={actCheck(t, expectAct)} token={t} testId={`token-act-${t.idx}`} className="tkc-card__noact" />
                   <span className="tkc-card__seen ev-muted">{t.seen.map((s) => `step ${s.n} ${s.text}`).join(" · ")}</span>
                 </button>
               </li>
@@ -248,11 +255,11 @@ export default function TokensView({ shown, selected, onSelect, JsonView, expect
             const life = lifetime(t.payload), secs = lifetimeSeconds(t.payload);
             const actState = actCheck(t, expectAct);
             const fullChain = actChain(t.payload);
-            // Beside "No act claim" a chain where no actor is named is hidden (not a chain ending in "?"); nested actors that are named stay.
+            // Beside the missing line a chain where no actor is named is hidden (not a chain ending in "?"); nested actors that are named stay.
             const chain = actState === "missing" && fullChain && fullChain.slice(1).every((x) => x === "?") ? null : fullChain;
             return (
               <li key={t.id}>
-                <button type="button" className="tkc-card" aria-pressed={cur?.id === t.id ? "true" : "false"} onClick={() => setPick(t.id)} data-testid={`token-card-${t.idx}`}>
+                <button type="button" className="tkc-card" aria-pressed={cur?.id === t.id ? "true" : "false"} onClick={() => pickToken(t.id)} data-testid={`token-card-${t.idx}`}>
                   <span className="tkc-card__top"><span className="tkc-num" aria-hidden="true">{t.idx}</span><b>{t.role}</b></span>
                   <span className="tkc-card__who"><span className="ev-muted">by</span> {host(t.payload.iss)} {t.payload.aud != null && <><span className="ev-muted">for</span> {host(t.payload.aud)}</>}</span>
                   <span className="tkc-life">
@@ -260,7 +267,7 @@ export default function TokensView({ shown, selected, onSelect, JsonView, expect
                     <span className="tkc-life__t">{life ? `lives ${life}` : expiresAt(t.payload.exp) ? `expires ${expiresAt(t.payload.exp)}` : t.payload.jti ? "no expiry: one use (jti)" : "no expiry claim"}</span>
                   </span>
                   {chain && <span className="tkc-card__act">acting chain: {chain.map(host).join(" → ")}</span>}
-                  <ActLine state={actState} testId={`token-act-${t.idx}`} className="tkc-card__noact" />
+                  <ActLine state={actState} token={t} testId={`token-act-${t.idx}`} className="tkc-card__noact" />
                   <span className="tkc-card__seen ev-muted">{t.seen.map((s) => `step ${s.n} ${s.text}`).join(" · ")}</span>
                 </button>
               </li>
@@ -275,7 +282,7 @@ export default function TokensView({ shown, selected, onSelect, JsonView, expect
               {bindings.map((b, i) => (
                 <li key={i} className="tkc-tie" data-state={b.state}>
                   <span className="tkc-tie__mark" aria-label={STATE_WORD[b.state]} title={STATE_WORD[b.state]}>{MARK[b.state]}</span>
-                  <span><button type="button" className="tkc-link" onClick={() => setPick(b.from.id)}>{b.fromName}</button> {b.label}{b.to && <> <button type="button" className="tkc-link" onClick={() => setPick(b.to.id)}>{b.toName}</button></>}<span className="ev-muted tkc-tie__d">{b.detail}</span></span>
+                  <span><button type="button" className="tkc-link" onClick={() => pickToken(b.from.id)}>{b.fromName}</button> {b.label}{b.to && <> <button type="button" className="tkc-link" onClick={() => pickToken(b.to.id)}>{b.toName}</button></>}<span className="ev-muted tkc-tie__d">{b.detail}</span></span>
                 </li>
               ))}
             </ul>
@@ -286,7 +293,7 @@ export default function TokensView({ shown, selected, onSelect, JsonView, expect
           <section className="tkc-detail" aria-label={`Token ${cur.idx}: ${cur.role}`} data-testid="tokens-detail">
             <h3 className="tkc-h"><span className="tkc-num" aria-hidden="true">{cur.idx}</span>{cur.role}</h3>
             <p className="tkc-what">{cur.what}</p>
-            <ActLine state={actCheck(cur, expectAct)} testId="tokens-detail-act" className="tkc-noact" />
+            <ActLine state={actCheck(cur, expectAct)} token={cur} testId="tokens-detail-act" className="tkc-noact" />
             <p className="tkc-steps">
               {cur.seen.map((s) => <button key={`${s.n}${s.text}`} type="button" className="tkc-step" aria-pressed={selected === s.n ? "true" : "false"} onClick={() => onSelect(s.n)}>Step {s.n}: {s.text}</button>)}
             </p>
@@ -299,7 +306,7 @@ export default function TokensView({ shown, selected, onSelect, JsonView, expect
               <button type="button" className="tkc-step tkc-h__act" onClick={() => { setMode("encode"); window.requestAnimationFrame(() => document.querySelector('[data-testid="tokens-view"]')?.scrollIntoView({ block: "start", behavior: "smooth" })); }} data-testid="tokens-edit">Try a change to this token</button>
             </h3>
             <p className="tkc-what">{cur.what}</p>
-            <ActLine state={actCheck(cur, expectAct)} testId="tokens-detail-act" className="tkc-noact" />
+            <ActLine state={actCheck(cur, expectAct)} token={cur} testId="tokens-detail-act" className="tkc-noact" />
             <p className="tkc-steps">
               {cur.seen.map((s) => <button key={`${s.n}${s.text}`} type="button" className="tkc-step" aria-pressed={selected === s.n ? "true" : "false"} onClick={() => onSelect(s.n)}>Step {s.n}: {s.text}</button>)}
             </p>
