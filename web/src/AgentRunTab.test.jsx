@@ -5,7 +5,9 @@ import { useCallback, useState } from "react";
 import { AIRLINE, findRetiredNames } from "./brand/airlineBrand.js";
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, act, within } from "@testing-library/react";
-import AgentRunTab, { replyOf, promptOf, caseFor } from "./AgentRunTab.jsx";
+import AgentRunTab, { replyOf, promptOf, storyPromptsOf, caseFor } from "./AgentRunTab.jsx";
+import useAutoStory from "./story/useAutoStory.js";
+vi.mock("./story/useAutoStory.js", async (load) => ({ default: vi.fn((await load()).default) }));
 
 // The reveal hook is the vendored real one; this wrapper only records what the tab hands it and lets a test hold the reveal at a chosen point.
 const hookCalls = [];
@@ -197,7 +199,48 @@ describe("AgentRunTab", () => {
   });
 });
 
+describe("generated Story prompts", () => {
+  it("selects exactly the three canonical walks from the shared tagged collection", () => {
+    expect(storyPromptsOf([{ ...SC.allow }, { ...SC.consent, expected: "HITL" }, { ...SC.deny, expected: "DENY" }, { ...SC.push, expected: "STEP_UP" }])).toEqual([
+      { id: SC.allow.id, text: promptOf(SC.allow), outcome: "allowed" },
+      { id: SC.consent.id, text: promptOf(SC.consent), outcome: "held" },
+      { id: SC.deny.id, text: promptOf(SC.deny), outcome: "refused" },
+    ]);
+  });
+});
+
 describe("Console first, with the same mounted agent and evidence", () => {
+  it("keeps Story's consent run held until the retry supplies its resolved evidence", async () => {
+    sessionStorage.setItem(consoleViewKey("/hitl-mfa-lab/"), JSON.stringify("console"));
+    current = SC.consent;
+    runTool.mockResolvedValueOnce(blocked("mcp_hitl_required", { challengeId: "c1" }));
+    let retry;
+    runTool.mockImplementationOnce(() => new Promise((resolve) => { retry = resolve; }));
+    respondConsent.mockResolvedValue({ ok: true, body: { receipt: { id: "rcpt_1" } } });
+    render(<AgentRunTab story={storyOf(SC.consent)} mode="mock" modeKnown resetSignal={0} />);
+    run();
+    await screen.findByTestId("approval");
+    const storyApi = () => useAutoStory.mock.calls.at(-1)[0].api;
+    expect(storyApi().held).toBe(true);
+    const answerOnce = storyApi().answerHold;
+    const duplicateAfter = storyApi().answerHold;
+    let settled = false;
+    const sent = answerOnce(true).then(() => { settled = true; });
+    const duplicate = await duplicateAfter(true);
+    expect(duplicate).toBe(false);
+    await waitFor(() => expect(respondConsent).toHaveBeenCalledTimes(1));
+    expect(settled).toBe(false);
+    expect(storyApi().held).toBe(true);
+    expect(storyApi().runHops()).toHaveLength(3);
+    await act(async () => { retry(permitted); await permitted; });
+    await waitFor(() => expect(storyApi().held).toBe(false));
+    expect(storyApi().runHops()).toHaveLength(4);
+    await sent;
+    expect(settled).toBe(true);
+    expect(respondConsent).toHaveBeenCalledTimes(1);
+    expect(runTool).toHaveBeenCalledTimes(2);
+  });
+
   const onConsole = () => sessionStorage.setItem(consoleViewKey("/hitl-mfa-lab/"), JSON.stringify("console"));
   const mountConsole = (...cases) => { current = cases[0]; return render(<ConsoleHarness story={storyOf(...cases)} />); };
   const flushPreset = async () => { await act(async () => { vi.advanceTimersByTime(650); }); };
@@ -279,6 +322,25 @@ describe("Console first, with the same mounted agent and evidence", () => {
     await waitFor(() => expect(screen.getByTestId("agent-status")).toHaveTextContent("Refused"));
     fireEvent.change(screen.getByTestId("composer-input"), { target: { value: "refund $120" } });
     expect(screen.getByTestId("composer-send")).not.toHaveAttribute("aria-disabled");
+  });
+
+  it("keeps presets blocked while the first request waits, without replacing a draft", async () => {
+    onConsole();
+    let answer;
+    runTool.mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+    mountConsole(SC.consent, SC.deny);
+    const first = screen.getByTestId(`console-prompt-${SC.consent.id}`);
+    const second = screen.getByTestId(`console-prompt-${SC.deny.id}`);
+    fireEvent.click(first);
+    await waitFor(() => expect(runTool).toHaveBeenCalledTimes(1), { timeout: 1500 });
+    fireEvent.change(screen.getByTestId("composer-input"), { target: { value: "keep this unsent draft" } });
+    expect(second).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(second);
+    expect(screen.getByTestId("composer-input")).toHaveValue("keep this unsent draft");
+    expect(runTool).toHaveBeenCalledTimes(1);
+    await act(async () => { answer(permitted); await permitted; });
+    expect(await screen.findByTestId("turn-answer-text")).toHaveTextContent("Done: the transfer of $150 executed after the human beat cleared it.");
+    expect(runTool).toHaveBeenCalledTimes(1);
   });
 
   it("Top Menu Reset cancels a pending preset and clears the unsent draft", async () => {

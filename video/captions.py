@@ -1,4 +1,4 @@
-"""Loads the video's wording from the lab's GET /api/story into the shapes take.py uses: OPENING_SLIDE, CLOSING_SLIDE, SLIDES (a dict of slide key -> slide with
+"""Loads the video's wording from the lab's GET /api/video-captions into the shapes take.py uses: OPENING_SLIDE, CLOSING_SLIDE, SLIDES (a dict of slide key -> slide with
 title/lead/col_a_heading/col_a_lines/col_b_heading/col_b_lines/verdict and optionally image and wide) and STEPS (a dict of step key -> {title, text}).
 
 There is ONE parser of captions.md: the shared Story parser in the lab's server (server/src/story/captions.js, vendored from AI-DEMO-Standalone/shared/story). The live Story
@@ -17,17 +17,17 @@ def _flat(slide):
             "verdict": slide["verdict"],
         }
     except (KeyError, TypeError) as e:
-        raise ValueError(f"/api/story: a slide is missing {e}") from None
+        raise ValueError(f"/api/video-captions: a slide is missing {e}") from None
 
 def from_story(story):
-    """The /api/story document -> (opening, closing, steps, slides)."""
+    """The /api/video-captions document -> (opening, closing, steps, slides)."""
     for k in ("opening", "closing", "slides", "steps"):
         if k not in story:
-            raise ValueError(f"/api/story: the wording has no '{k}'")
+            raise ValueError(f"/api/video-captions: the wording has no '{k}'")
     try:
         steps = {k: {"title": v["title"], "text": v["text"]} for k, v in story["steps"].items()}
     except (KeyError, TypeError) as e:
-        raise ValueError(f"/api/story: a step is missing {e}") from None
+        raise ValueError(f"/api/video-captions: a step is missing {e}") from None
     return _flat(story["opening"]), _flat(story["closing"]), steps, {k: _flat(v) for k, v in story["slides"].items()}
 
 def load(app_url, local_file=None, timeout=15):
@@ -35,17 +35,17 @@ def load(app_url, local_file=None, timeout=15):
     otherwise record stale wording without a sign (set ALLOW_STALE_WORDING=1 to record anyway)."""
     headers = {"Cookie": "lab=hitl-mfa-lab"} if "local.ping-devops.com:8443" in app_url else {}
     try:
-        req = urllib.request.Request(app_url.rstrip("/") + "/api/story", headers=headers)
+        req = urllib.request.Request(app_url.rstrip("/") + "/api/video-captions", headers=headers)
         with urllib.request.urlopen(req, timeout=timeout) as r:
             story = json.loads(r.read().decode())
     except urllib.error.HTTPError as e:   # the lab answers 500 with {"error": "...names the problem..."} when captions.md is broken
         try: detail = json.loads(e.read().decode()).get("error")
         except Exception: detail = None
-        raise ValueError(detail or f"/api/story answered HTTP {e.code}") from None
+        raise ValueError(detail or f"/api/video-captions answered HTTP {e.code}") from None
     except (urllib.error.URLError, OSError) as e:
         raise ValueError(f"the lab is not reachable at {app_url} ({e}): the video reads its wording from the running lab") from None
     if not isinstance(story, dict):
-        raise ValueError(f"{app_url} answered /api/story with something that is not the Story wording (is this the lab?)")
+        raise ValueError(f"{app_url} answered /api/video-captions with something that is not the Story wording (is this the lab?)")
     if "error" in story:
         raise ValueError(story["error"])
     if local_file is not None and os.environ.get("ALLOW_STALE_WORDING") != "1":

@@ -146,9 +146,11 @@ const consoleActorLabel = (id, real, supplied = false, poppyFlow = false) => !su
 // Generic Console actors describe the shared registry, not one lab's names; a supplied graph keeps its own labels.
 const consoleActorRole = (id, poppyFlow = false) => (poppyFlow ? POPPY_ROLES[id] || "Run actor" : { browser: "Your browser", idp: "Sign-in & tokens" }[id] || actorOf(id).role);
 
-export function compactConsoleLayout(cast, compact = false, phone = false, poppyFlow = false, compactWidth = null) {
+export function compactConsoleLayout(cast, compact = false, phone = false, poppyFlow = false, compactWidth = null, shortHopLabels = false) {
   // Poppy: personal agent between the person and Company; the identity provider is a secondary actor below.
   // On a phone it shares the lower row with Company, leaving the signing-in corridor unobstructed.
+  // A short two-actor flow fits a single measured row even at the 120px minimum.
+  if (shortHopLabels) return layout(cast, cast.length, compactWidth, phone);
   // Other actor counts use the neutral balanced layout rather than pretending they implement Poppy.
   const poppy = poppyFlow && cast.length === 4 && ["browser", "agent", "idp", "api"].every((id) => cast.includes(id));
   if (!poppy) return layout(cast, compact ? (phone && (cast.length === 5 || cast.length === 6) ? 3 : 2) : cast.length > 4 ? Math.ceil(cast.length / 2) : null, compactWidth, phone);
@@ -360,7 +362,7 @@ function Canvas({ hops, shown, selected, onSelect, graph, JsonView, futureEdges 
   const hasSuppliedPositions = g.nodes.some((n) => n.x != null && n.y != null);
   const elkKey = `${g.nodes.map((n) => n.id).join("\0")}|${pairsOf(g.edges).map((e) => `${e.source}>${e.target}`).join(" ")}`;
   const placeAll = () => {
-    const auto = fitRoutes ? compactConsoleLayout(g.nodes.map((n) => n.id), compact, phone, poppyFlow, canvasRoot.current?.clientWidth) : LAYOUTS.get(elkKey) || layout(g.nodes.map((n) => n.id));
+    const auto = fitRoutes ? compactConsoleLayout(g.nodes.map((n) => n.id), compact, phone, poppyFlow, canvasRoot.current?.clientWidth, shortHopLabels) : LAYOUTS.get(elkKey) || layout(g.nodes.map((n) => n.id));
     return Object.fromEntries(g.nodes.map((n) => [n.id, n.x != null && n.y != null ? { x: n.x, y: n.y } : auto[n.id]]));
   };
   const positions = useMemo(placeAll, [g, compact, phone, poppyFlow]); // eslint-disable-line react-hooks/exhaustive-deps

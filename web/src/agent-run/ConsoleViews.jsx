@@ -11,6 +11,7 @@ import ViewSwitch from "./ViewSwitch";
 import { runProgress } from "./ConsoleFlow";
 import TopologyView from "./TopologyView";
 import useConsoleWidths, { useDiagramHeight, useEvidenceHeight, useFillHeight, useShortScreen } from "./useConsoleWidths";
+import useAutoStory from "../story/useAutoStory.js";
 import { useMediaQuery } from "./FlowControls";
 import TokensView, { RawToken } from "./TokensView";
 import { tokensOf } from "./tokenChain";
@@ -18,10 +19,11 @@ import { norm } from "./tryNext.js";
 import "./console.css";
 
 export const consoleViewKey = (labId) => `agentRun.console:${labId}`;
-export function startConsoleViewOf(labId, env, search = globalThis.location?.search || "") {
+export function startConsoleViewOf(labId, env, search = globalThis.location?.search || "", autoStory = false) {
   try {
     const q = new URLSearchParams(search);
-    if (q.has("details") || q.get("story") === "1") return "details";
+    if (q.has("details") || (q.get("story") === "1" && !autoStory)) return "details";
+    if (q.get("story") === "1") return "console";
     if (["classic", "full", "consumer", "site"].some((key) => q.has(key))) return "console";
   } catch { /* no address bar */ }
   try {
@@ -31,9 +33,9 @@ export function startConsoleViewOf(labId, env, search = globalThis.location?.sea
   } catch { /* no storage, or an older plain-text value */ }
   return ["classic", "full", "consumer", "site"].includes(env) ? "console" : ["console", "details"].includes(env) ? env : "console";
 }
-function useConsoleView(labId) {
+function useConsoleView(labId, autoStory) {
   const [view, setView] = useState(() => {
-    try { return startConsoleViewOf(labId, import.meta.env?.VITE_START_VIEW); } catch { return startConsoleViewOf(labId); }
+    try { return startConsoleViewOf(labId, import.meta.env?.VITE_START_VIEW, globalThis.location?.search || "", autoStory); } catch { return startConsoleViewOf(labId, undefined, "", autoStory); }
   });
   const go = useCallback((next) => {
     if (!["console", "details"].includes(next)) return;
@@ -123,6 +125,8 @@ function ConsoleIntro({ intro }) {
   </header>;
 }
 
+// Reserve the actual composer and a transcript row rather than pinning a stacked Chat to 160px.
+export const stackedContentHeight = (head, dock, transcript = 76) => Math.min(320, Math.max(200, Math.ceil(head + dock + transcript)));
 function Console({ prompts = [], busy = false, presetPending = false, onPreset, agent, labId, run, graph, intro, poppyFlow = false, usedPrompts = [] }) {
   const hops = run?.hops || [];
   // An explicit error outranks residual hops from the previous request; explicit false means evidence is deferred.
@@ -147,9 +151,34 @@ function Console({ prompts = [], busy = false, presetPending = false, onPreset, 
   // Saved/larger evidence still takes its requested height.
   // The upstream Chat floor is bounded by the retained evidence panels.
   const short = useShortScreen();
-  const workspaceHeight = Math.max(rowHeight, agent ? (sizing.wide ? (short ? 300 : 340) : 200) : 44);
+  const chatFloor = agent ? (sizing.wide ? (short ? 300 : 340) : 200) : 44;
+  const chat = useRef(null);
+  const [stackedChatHeight, setStackedChatHeight] = useState(chatFloor);
+  const measureStackedChat = useCallback(() => {
+    if (sizing.wide || !agent || !chat.current) return;
+    const head = chat.current.querySelector('.console-chat__head');
+    const dock = chat.current.querySelector('.agentcol__dock');
+    if (!dock) { setStackedChatHeight(200); return; }
+    const height = [...dock.children].reduce((sum, child) => {
+      const style = getComputedStyle(child);
+      if (style.position === 'absolute' || style.display === 'none') return sum;
+      return sum + child.getBoundingClientRect().height + (parseFloat(style.marginTop) || 0) + (parseFloat(style.marginBottom) || 0);
+    }, 0);
+    setStackedChatHeight(stackedContentHeight(head?.getBoundingClientRect().height || 0, height));
+  }, [sizing.wide, agent]);
+  useLayoutEffect(() => {
+    measureStackedChat();
+    const win = chat.current?.ownerDocument.defaultView;
+    if (!win || sizing.wide) return undefined;
+    win.addEventListener('resize', measureStackedChat);
+    const observer = win.ResizeObserver ? new win.ResizeObserver(measureStackedChat) : null;
+    const dock = chat.current?.querySelector('.agentcol__dock');
+    if (dock) { observer?.observe(dock); for (const child of dock.children) observer?.observe(child); }
+    return () => { win.removeEventListener('resize', measureStackedChat); observer?.disconnect(); };
+  }, [measureStackedChat, run?.runKey]);
+  const workspaceHeight = Math.max(rowHeight, sizing.wide ? chatFloor : stackedChatHeight);
   const diagram = useDiagramHeight(labId);
-  // Every advertised height is the actual canvas height; fitting owns readability at the 160px minimum.
+  // Every advertised height is the actual canvas height; fitting owns readability at the 120px minimum.
   const [traceExpanded, setTraceExpanded] = useState(null);
   const [expanded, setExpanded] = useState(null); // { kind, id }
   const shown = run?.shown ?? run?.live?.shown ?? hops;
@@ -218,9 +247,9 @@ function Console({ prompts = [], busy = false, presetPending = false, onPreset, 
           {hasDiagram && !evidenceUnavailable ? <TopologyView hops={hops} shown={shown} selected={run?.selected} onSelect={select} graph={graph} JsonView={run?.JsonView} runKey={run?.runKey} futureEdges fitRoutes poppyFlow={poppyFlow} explain={intro?.node} /> : evidenceUnavailable ? evidenceState("Reading the run’s evidence. The request flow will appear when it is ready.") : null}
         </div>
         {!hops.length && !evidenceUnavailable && <p className="console-empty" data-testid="console-empty-run">Ask the agent a question. Only the steps the run actually reports will appear here.</p>}
-        <div className="console-diagram__resize" role="separator" tabIndex={0} aria-label="Diagram height" aria-orientation="horizontal" aria-valuemin={160} aria-valuemax={720} aria-valuenow={diagram.height} aria-valuetext={`${diagram.height} pixel diagram height`} title="Drag or use arrow keys to resize the diagram" onKeyDown={diagram.onKeyDown} onPointerDown={diagram.onPointerDown}><span aria-hidden="true" /></div>
+        <div className="console-diagram__resize" role="separator" tabIndex={0} aria-label="Diagram height" aria-orientation="horizontal" aria-valuemin={120} aria-valuemax={720} aria-valuenow={diagram.height} aria-valuetext={`${diagram.height} pixel diagram height`} title="Drag or use arrow keys to resize the diagram" onKeyDown={diagram.onKeyDown} onPointerDown={diagram.onPointerDown}><span aria-hidden="true" /></div>
       </section>
-      <section className="console-grid console-card" ref={sizing.grid} style={sizing.wide ? { gridTemplateColumns: sizing.template, "--console-row-height": `${rowHeight}px`, "--console-workspace-height": `${workspaceHeight}px` } : { "--console-row-height": `${rowHeight}px`, "--console-workspace-height": `${workspaceHeight}px` }} data-seven-tracks={sizing.wide ? "" : undefined} aria-label="Agent run console">
+      <section className="console-grid console-card" ref={(node) => { sizing.grid.current = node; chat.current = node; }} style={sizing.wide ? { gridTemplateColumns: sizing.template, "--console-row-height": `${rowHeight}px`, "--console-workspace-height": `${workspaceHeight}px` } : { "--console-row-height": `${rowHeight}px`, "--console-workspace-height": `${workspaceHeight}px`, "--console-chat-height": `${stackedChatHeight}px`, "--console-chat-floor": `${chatFloor}px` }} data-seven-tracks={sizing.wide ? "" : undefined} aria-label="Agent run console">
         <section className="console-prompts console-side" aria-label="Preset prompts">
           <h2 className="console-label">Preset prompts</h2>
           {categories.length > 1 && <label className="console-category-select"><span className="console-label">Category</span><select aria-label="Category" value={category} onChange={(e) => setSelectedCategory(e.target.value)}>{categories.map((name) => <option value={name} key={name}>{name}</option>)}</select></label>}
@@ -237,7 +266,7 @@ function Console({ prompts = [], busy = false, presetPending = false, onPreset, 
           </div>
         </section>
         {sizing.handles.chat && <div {...sizing.handles.chat}><span /></div>}
-        <section className="console-chat" aria-label="Chat">
+        <section className="console-chat" aria-label="Chat" data-testid="site-panel">
           <div className="console-chat__head"><h2 className="console-label">Chat</h2><span className="console-chat__hint">Send runs the message. Step reveals one entry.</span></div>
           {agent}
         </section>
@@ -274,7 +303,9 @@ function ownsLayout(root) {
 }
 
 // One lab element, one ShellBar, one agent host. Only Console and Details move that host; neither view
-// owns an AgentColumn. No Classic destination, Story controller or pop-up story wiring belongs here.
+// owns an AgentColumn. The optional story prop is the shared auto-Story data interface (ConsumerViews):
+// { sendPrompt(text), answerHold(approve), runHops(), held, holdApproved, mode, modeKnown, overrides, site }.
+// Console is its "site" destination; Details shows its evidence. No second run engine or lab wiring.
 // run: { hops (all reported), shown (revealed), live (the lab's useRevealedHops), selected, onSelect,
 //        runKey, JsonView, expectAct, mode: "mock" | "real", evidenceReady, error, retry, decision }.
 // evidenceReady: false reports deferred evidence; error reports a failed request; retry optionally re-requests it.
@@ -286,8 +317,8 @@ export default function ConsoleViews(props) {
   return <ConsoleFrame {...props} />;
 }
 
-function ConsoleFrame({ labId, prompts = [], usedPrompts, busy, shellBar = {}, agent, layoutProps = {}, details, overlays, run, graph, intro, poppyFlow = false, externalHeader = false, onViewChange = null }) {
-  const [view, go] = useConsoleView(labId);
+function ConsoleFrame({ labId, prompts = [], usedPrompts, busy, shellBar = {}, agent, layoutProps = {}, details, overlays, run, graph, intro, poppyFlow = false, externalHeader = false, onViewChange = null, site = {}, story = null }) {
+  const [view, go] = useConsoleView(labId, Boolean(story));
   const [preset, setPreset] = useState(null);
   const presetId = useRef(0);
   const shown = run?.shown ?? run?.live?.shown ?? run?.hops ?? [];
@@ -318,11 +349,20 @@ function ConsoleFrame({ labId, prompts = [], usedPrompts, busy, shellBar = {}, a
   useEffect(() => () => host?.remove(), [host]);
   const slot = <AgentSlot />;
   const placedAgent = <div className={view === "console" ? "console-agent" : "console-agent--standard"} data-flow={view}>{agent}</div>;
-  // Console is the working surface, not an outer-Story controller. Details keeps the lab's
-  // existing Demo | Story and lifecycle behavior in the same shared ShellBar.
+  const auto = useAutoStory({ labId, site: story?.site || site, prompts, enabled: Boolean(story), overrides: story?.overrides,
+    api: { view: view === "details" ? "details" : "site", setView: (next) => go(next === "details" ? "details" : "console"),
+      sendPrompt: story?.sendPrompt, answerHold: story?.answerHold, runHops: story?.runHops, busy,
+      held: story?.held ?? held, mode: story?.mode, modeKnown: story?.modeKnown,
+      ...("holdApproved" in (story || {}) ? { holdApproved: story.holdApproved } : {}), open: () => {} } });
+  // The Story control's handler is already stable. Publishing only its value avoids looping a parent that rebuilds its callback on every render.
+  const autoView = auto.demoStory?.value;
+  const autoChoose = auto.demoStory?.onChange;
+  const storyEnabled = Boolean(story);
+  const demoStory = useMemo(() => storyEnabled ? { value: autoView, onChange: autoChoose } : shellBar.demoStory, [storyEnabled, autoView, autoChoose, shellBar.demoStory]);
+  // Preserve the legacy Details-only control only for a lab that has not supplied auto Story.
   const brandedShell = view === "console"
-    ? { ...shellBar, brand: { ...shellBar.brand, logo: { src: "./branding/ping-identity.svg", alt: "Ping Identity", width: 138, height: 24 } }, demoStory: undefined }
-    : shellBar;
+    ? { ...shellBar, brand: { ...shellBar.brand, logo: { src: "./branding/ping-identity.svg", alt: "Ping Identity", width: 138, height: 24 } }, demoStory: story ? demoStory : undefined }
+    : { ...shellBar, demoStory };
   // An external lab shell composes its current lab controls itself, before these kit-only switches.
   // Feeding the emitted controls back into lab extras would recursively retain stale destinations.
   const own = externalHeader ? null : shellBar.extra;
@@ -333,7 +373,7 @@ function ConsoleFrame({ labId, prompts = [], usedPrompts, busy, shellBar = {}, a
     {view !== "details" && <ViewSwitch sheet={sheet} label="Show details" onSwitch={() => go("details")} title="Today’s agent and evidence page, same conversation" />}
   </>;
   const extra = useMemo(() => ({ node: <>{ownNode}{switches()}</>, sheet: <>{ownSheet}{switches(true)}</> }), [ownNode, ownSheet, view, go]); // eslint-disable-line react-hooks/exhaustive-deps
-  useLayoutEffect(() => { if (externalHeader) onViewChange?.(view, extra); }, [externalHeader, onViewChange, view, extra]);
+  useLayoutEffect(() => { if (externalHeader) onViewChange?.(view, extra, demoStory); }, [externalHeader, onViewChange, view, extra, demoStory]);
   const layout = <AgentRunLayout {...layoutProps} labId={layoutProps.labId ?? labId} view={view} evidence={view === "details" ? layoutProps.evidence : null} agent={placedAgent} />;
   return <ConsumerViewContext.Provider value={{ view, consumer: false, skin: "details" }}>
     <AgentHoldContext.Provider value={hold}>
@@ -346,6 +386,7 @@ function ConsoleFrame({ labId, prompts = [], usedPrompts, busy, shellBar = {}, a
       </div>
       {host && createPortal(layout, host)}
       {overlays}
+      {auto.bar}
     </AgentSlotProvider>
     </AgentPresetContext.Provider>
     </AgentHoldContext.Provider>

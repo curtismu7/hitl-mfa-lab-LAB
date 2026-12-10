@@ -52,7 +52,7 @@ WAIT_GO = os.environ.get("WAIT_GO") == "1"
 THEME = os.environ.get("THEME", "light")
 APP = os.environ.get("APP_URL", "http://127.0.0.1:7680")
 SCENARIO = os.environ.get("SCENARIO", "privilege-pingid")   # the lab's PRIVILEGE scenario chip
-# The wording comes from the RUNNING LAB (GET /api/story): one parser, one file, the video cannot drift from the live Story.
+# The wording comes from the RUNNING LAB (GET /api/video-captions): one parser, one file, stable recorder captions.
 LOCAL_CAPTIONS = Path(__file__).resolve().parent / "captions.md"
 OPENING_SLIDE, CLOSING_SLIDE, STEPS, SLIDES = captions.load(APP, local_file=LOCAL_CAPTIONS)
 # Real take: how long we keep polling while the owner approves the PingID push on their phone.

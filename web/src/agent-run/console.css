@@ -39,7 +39,7 @@
 .console-title { margin: 0; font-size: 32px; line-height: 1.15; font-weight: 700; }
 .console-intro { margin: 0 0 16px; }
 .console-intro__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
-.console-summary { max-width: 1050px; margin: 8px 0 12px; color: var(--console-muted); font-size: 15px; }
+.console-summary { max-width: 1050px; margin: 8px 0 12px; color: var(--console-muted); font-size: 15px; font-weight: 700; }
 .console-help { color: var(--console-link); font-weight: 600; }
 .console-journey { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; padding: 0; margin: 0; list-style: none; counter-reset: journey; }
 .console-journey li { position: relative; padding: 9px 10px 9px 24px; border: 1px solid var(--console-border); border-radius: 6px; background: var(--console-card); counter-increment: journey; }
@@ -80,6 +80,7 @@
 .console-collapsible--collapsed > .console-label > .console-label__metadata { display: none; }
 .console-collapsible--collapsed > .console-height-resize { display: none; }
 .console-grid > .console-collapsible { height: min(var(--console-panel-height, 600px), var(--console-row-height, 600px)); }
+.console-grid > .console-collapsible[data-collapsed="true"] { height: 44px; }
 .console-grid > .console-grid__chat { height: 100%; }
 .console-collapsible > .console-panel-body { flex: 1 1 auto; min-height: 0; }
 .console-grid:not([data-seven-tracks]) > .console-collapsible[data-collapsed="true"] { height: 44px; }
@@ -370,7 +371,7 @@
   /* A bounded Chat owns the small transcript's scrolling; its header and Send stay
      visible after restoring a run. Match the child selector's specificity so the
      base min-height:0 cannot collapse this intentionally reserved phone Chat. */
-  .console-grid > .console-chat { height: 160px; min-height: 160px; flex: none; }
+  .console-grid > .console-chat { height: var(--console-chat-height, 200px); min-height: var(--console-chat-floor, 200px); flex: none; }
   .console-view [data-flow="console"] .agentcol { flex: 1 1 0%; min-height: 0; }
   .console-grid:not([data-seven-tracks]) > .console-prompts { order: 2; }
   .console-grid:not([data-seven-tracks]) > .console-chat { order: 1; }
@@ -391,7 +392,7 @@
   .console-prompt { padding: 6px 9px; margin-bottom: 4px; line-height: 1.25; }
   .console-prompt { min-height: 28px; }
   .console-grid:not([data-seven-tracks]) > .console-collapsible:not([data-collapsed="true"]) { height: var(--console-panel-height, 600px); }
-  .console-grid:not([data-seven-tracks]) > .console-collapsible[data-collapsed="true"] { height: max(44px, var(--console-row-height, 44px)); }
+  .console-grid:not([data-seven-tracks]) > .console-collapsible[data-collapsed="true"] { height: 44px; }
   .console-view .console-chat > .ca-slot { flex: 1 1 0; min-height: 0; }
   .console-view .console-chat > .ca-slot > [data-flow="console"] { flex: 1 1 0; height: auto; min-height: 0; overflow: hidden; }
   .console-view .console-chat > .ca-slot > [data-flow="console"] .agentcol:not(.agentcol--floating):not(.agentcol--window) { height: 100%; min-height: 0; }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, lazy, Suspense } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { cookieLabMismatch, fixCookie } from "./labCookie";
 import PolicyGate from "./components/PolicyGate";
 import DiagramTab from "./components/DiagramTab";
@@ -12,15 +12,12 @@ import { applyFontSize } from "./top-menu/TopMenu";
 import { readShellPrefs, saveShellPref } from "./shellPrefs";
 import ReturnLink from "./return-link/ReturnLink.jsx";
 import ModeModal from "./mode-modal/ModeModal.jsx";
-import { useStoryView } from "./story/StoryToggle.jsx";
-import { StoryBoundary } from "./StoryBoundary.jsx";
+import { readView } from "./story/StoryToggle.jsx";
 import { readReturnContext, returnLinkFor } from "./return-link/returnTargets.js";
 import { scenarioFor, verticalFor } from "./handoffMap";
 import { getJson, resetWorkspace, setMode } from "./api";
 
-// Story mode is loaded only when the viewer switches it on, so the page in Demo mode does not pay for it.
-const StoryRoot = lazy(() => import("./StoryRoot.jsx"));
-export const STORY_PREFIX = "hmlab";
+export const STORY_PREFIX = "/hitl-mfa-lab/";
 
 // Criterion 28 (top menu standard Q4): the Talk track is the bar's toggle and the shared dialog, not a tab. Run file holds the run-file tools
 // the evidence column no longer carries (owner answer 2026-12-06).
@@ -62,7 +59,7 @@ export default function App() {
   const [requested, setRequested] = useState(() => hashParts().scenario || scenarioFor(handoff));
   const [presenter, setPresenter] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
-  const [storyView, chooseStory] = useStoryView(STORY_PREFIX);
+  const [storyView, setStoryView] = useState(() => readView(STORY_PREFIX));
   const storyOn = storyView === "story";
   const [talkOpen, setTalkOpen] = useState(() => hashParts().talk);
   const [lastRun, setLastRun] = useState(null); // the newest Agent run, for the Run file tab
@@ -72,7 +69,7 @@ export default function App() {
   const [resetMsg, setResetMsg] = useState("");
   const [agentView, setAgentView] = useState("console");
   const [consoleDestinations, setConsoleDestinations] = useState(null);
-  const publishAgentView = useCallback((view, extra) => { setAgentView(view); setConsoleDestinations(extra); }, []);
+  const publishAgentView = useCallback((view, extra, demoStory) => { setAgentView(view); setConsoleDestinations({ ...(extra || {}), demoStory }); if (demoStory) setStoryView(demoStory.value); }, []);
 
   useEffect(() => { getJson("/api/info").then(setInfo, () => setInfo(null)); }, []);
   // The proxy cookie was pointing at another lab: fixed above, reload once so every request carries it.
@@ -95,9 +92,7 @@ export default function App() {
     window.addEventListener("story:view", on);
     return () => window.removeEventListener("story:view", on);
   }, [closeSheet]);
-  // Story on at load (remembered, or ?story=1): say so once the page (and so the agent column, which listens) has loaded, as choosing it does.
-  const loaded = Boolean(story) && info !== undefined;
-  useEffect(() => { if (loaded && storyOn) window.dispatchEvent(new CustomEvent("story:view", { detail: { on: true } })); }, [loaded]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The canonical hook announces the choice; the shell only listens, so the agent can unfold.
   const pickScenario = (sid) => { try { window.history.replaceState(null, "", `#scenario-${sid}`); } catch { /* ignore */ } };
 
   useEffect(() => {
@@ -118,11 +113,10 @@ export default function App() {
     try { window.dispatchEvent(new Event("hmlab:reset")); } catch { /* no window */ }
   }, []);
 
-  // Exit in the Story bar: back to Demo, remembered, and ?story=1 dropped from the address so a reload stays in Demo.
-  const leaveStory = useCallback(() => {
-    try { const u = new URL(window.location.href); if (u.searchParams.has("story")) { u.searchParams.delete("story"); window.history.replaceState(null, "", u); } } catch { /* no address to tidy */ }
-    chooseStory("demo"); // remembered and announced (story:view off)
-  }, [chooseStory]);
+  // The kit publishes its canonical control. App forwards that exact handler: there is no
+  // second Story script, host or overlay, and Story navigation stays inside Agent run.
+  const storyControl = consoleDestinations?.demoStory;
+  useEffect(() => { if (presenter && storyOn) storyControl?.onChange("demo"); }, [presenter, storyOn, storyControl]);
 
   const switchMode = useCallback(async (next) => {
     if (!info || next === info.mode) return;
@@ -142,7 +136,7 @@ export default function App() {
         brand={agentView === "console" && tab === "agent" ? { mark: "HITL", name: "HITL MFA Lab", href: "#agent", logo: { src: "./branding/ping-identity.svg", alt: "Ping Identity", width: 138, height: 24 } } : { mark: "HITL", name: "HITL MFA Lab", href: "#agent" }}
         nav={{ items: TABS, current: tab, onSelect: select }}
         mode={{ value: info?.mode === "real" ? "real" : "mock", onChange: switchMode, realAvailable: info?.realAvailable ?? null, realHint: REAL_HINT }}
-        demoStory={agentView === "console" && tab === "agent" ? undefined : { value: storyView, onChange: chooseStory }}
+        demoStory={tab === "agent" ? storyControl : undefined}
         present={{ active: presenter, onToggle: () => setPresenter((v) => !v) }}
         talkTrack={{ active: talkOpen, onToggle: () => setTalkOpen((v) => !v) }}
         onReset={reset}
@@ -155,9 +149,10 @@ export default function App() {
         shelfUrl={shelf?.shelfUrl || null}
         extra={tab === "agent" && consoleDestinations ? consoleDestinations : null}
       />
-      <main className="page">
+      {/* Keep the one mounted page wrapper: the canonical Console owns its h1/main. */}
+      <main className="page" role={agentView === "console" && tab === "agent" ? "presentation" : undefined}>
         <ReturnLink app="hitl-mfa-lab" />
-        <h1 className="sr-only">{agentView === "details" && tab === "agent" ? "Agent + Evidence" : "HITL MFA Lab"}</h1>
+        {!(agentView === "console" && tab === "agent") && <h1 className="sr-only">{agentView === "details" && tab === "agent" ? "Agent + Evidence" : "HITL MFA Lab"}</h1>}
         {error && <p className="app-error" role="alert">Could not load the lab ({error}). Is the server running?</p>}
         <p className="sr-only" role="status" aria-live="polite">{resetMsg}</p>
         {!presenter && story && tab !== "agent" && <div className="page-head"><p className="intro">{story.intro}</p></div>}
@@ -170,7 +165,7 @@ export default function App() {
                 </aside>
               )}
               {/* Kept mounted on every tab: going to Run file and back keeps the conversation, the evidence and a held approval. */}
-              <div hidden={tab !== "agent"}><AgentRunTab story={story} mode={info?.mode === "real" ? "real" : "mock"} resetSignal={resetSignal} onViewChange={publishAgentView} onRecord={setLastRun} onEndStory={leaveStory} active={tab === "agent"} /></div>
+              <div hidden={tab !== "agent"}><AgentRunTab story={story} mode={info?.mode === "real" ? "real" : "mock"} resetSignal={resetSignal} onViewChange={publishAgentView} onRecord={setLastRun} modeKnown={Boolean(info && (info.mode === "mock" || info.mode === "real"))} active={tab === "agent"} /></div>
               {tab === "gate" && <PolicyGate key={vertical} vertical={vertical} mode={info?.mode === "real" ? "real" : "mock"} story={story} resetSignal={resetSignal} requestedId={requested} onSelect={pickScenario} />}
               {tab === "diagram" && <DiagramTab vertical={vertical} resetSignal={resetSignal} />}
               {tab === "runfile" && <RunFileTab record={lastRun} onLeave={() => select("agent")} />}
@@ -181,13 +176,6 @@ export default function App() {
       <TalkTrackDialog isOpen={talkOpen} onClose={() => setTalkOpen(false)} talk={talk} storageKey="hmlab-talk-track" />
       <ModeModal mode={info ? (info.mode === "real" ? "real" : "mock") : null} lines={modeLines} suppress={storyOn} storageKey="hmlab-mode" />
       <HelpDialog isOpen={helpOpen} onClose={() => setHelpOpen(false)} sections={HELP_SECTIONS} docsUrl="https://github.com/curtismu7/hitl-mfa-lab-LAB#readme" />
-      {storyOn && !presenter ? (
-        <StoryBoundary onExit={leaveStory}>
-          <Suspense fallback={null}>
-            <StoryRoot mode={info?.mode === "real" ? "real" : "mock"} onExit={leaveStory} prefix={STORY_PREFIX} />
-          </Suspense>
-        </StoryBoundary>
-      ) : null}
     </div>
   );
 }

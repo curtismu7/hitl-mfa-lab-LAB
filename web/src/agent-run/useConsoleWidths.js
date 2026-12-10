@@ -228,19 +228,19 @@ export function useEvidenceHeight(labId, panel, collapsed, fill = 0) {
 export function useDiagramHeight(labId) {
   const phone = useMediaQuery("(max-width: 1100px)");
   const key = `agentRun.console-diagram-height:${labId}`;
-  const initial = phone ? 200 : 240;
+  const initial = phone ? 120 : 120;
   const [height, setHeight] = useState(() => {
-    try { const value = Number(localStorage.getItem(key)); return value >= 160 && value <= 720 ? value : initial; } catch { return initial; }
+    try { const value = Number(localStorage.getItem(key)); return value >= 120 && value <= 720 ? value : initial; } catch { return initial; }
   });
   const stopDrag = useRef(() => {});
   useEffect(() => () => stopDrag.current(), []);
   const resize = (next) => {
-    const value = Math.max(160, Math.min(720, Math.round(next)));
+    const value = Math.max(120, Math.min(720, Math.round(next)));
     setHeight(value);
     try { localStorage.setItem(key, String(value)); } catch { /* page only */ }
   };
   const onKeyDown = (event) => {
-    const steps = { ArrowUp: -40, ArrowDown: 40, Home: 160, End: 720 };
+    const steps = { ArrowUp: -40, ArrowDown: 40, Home: 120, End: 720 };
     if (!(event.key in steps)) return;
     event.preventDefault();
     resize(event.key === "ArrowUp" || event.key === "ArrowDown" ? height + steps[event.key] : steps[event.key]);
