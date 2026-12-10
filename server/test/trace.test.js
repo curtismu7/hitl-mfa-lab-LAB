@@ -32,6 +32,15 @@ test('one trace id, a distinct valid span id per hop, mock text carries the trac
   assert.equal(formatTraceparent('a'.repeat(32), 'b'.repeat(16)), `00-${'a'.repeat(32)}-${'b'.repeat(16)}-01`);
 });
 
+test('the hard-deny Console hop quotes the exact gate explanation in its structured response', async () => {
+  const { hopsOf } = await import('../src/hopsOf.js');
+  const hops = buildHops({ trace: newTrace(GOOD), cast: DEFAULT_CAST, decision: 'DENY', obligation: null, reason: 'amount 2500 exceeds the hard ceiling of 2000', tool: 'create_transfer', amount: 2500, step_up_method: null, receipt: null, ciba: null });
+  const mapped = hopsOf({ decision: 'DENY', hops });
+  const denied = mapped.find((hop) => hop.verdict === 'deny');
+  assert.equal(denied.response.body.reason, 'amount 2500 exceeds the hard ceiling of 2000');
+  assert.ok(denied.response.text.includes('\namount 2500 exceeds the hard ceiling of 2000\n'));
+});
+
 test('POST /transfer returns hops, a traceparent header, and continues a valid incoming trace', async () => {
   await withServer(async (url) => {
     const post = (headers = {}) => fetch(`${url}/api/transfer`, { method: 'POST', headers: { 'content-type': 'application/json', origin: url, ...headers }, body: JSON.stringify({ tool: 'create_transfer', amount: 300 }) });

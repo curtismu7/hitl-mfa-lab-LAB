@@ -1,11 +1,12 @@
 import "@testing-library/jest-dom/vitest";
+import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { act, cleanup, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
 import AgentColumn from "./AgentColumn";
 import EvidenceColumn from "./EvidenceColumn";
 import TokensView from "./TokensView";
 import { useRevealedHops } from "./useRevealedHops";
-import { graphWithRunHops } from "./TopologyView";
+import TopologyView, { graphWithRunHops, fitConsoleRoutes } from "./TopologyView";
 import CopyButton from "./CopyButton";
 import { nowOf } from "./nowLine";
 import { tryNext } from "./tryNext";
@@ -571,6 +572,33 @@ describe("Topology calls", () => {
     const graph = graphWithRunHops({ nodes: [{ id: "x" }, { id: "y" }], edges: [{ id: "legacy", source: "x", target: "y", hop: supplied }] }, []);
     expect(graph.edges[0].hop).toBe(supplied);
   });
+  test("unrepresented run hops keep every supplied edge and add only their missing evidence", () => {
+    const calls = [1, 2, 3, 4].map((n) => ({ n, from: "app", to: "as1", title: `Recorded ${n}`, verdict: n === 4 ? "deny" : "ok" }));
+    const graph = graphWithRunHops({ nodes: [{ id: "app", label: "Supplied app", sub: ["Its own role"] }, { id: "as1", label: "Supplied issuer" }], edges: [{ source: "app", target: "as1", label: "Static caption" }] }, calls);
+    expect(graph.nodes).toEqual([{ id: "app", label: "Supplied app", sub: ["Its own role"] }, { id: "as1", label: "Supplied issuer" }]);
+    expect(graph.edges[0].hop).toBe(calls[0]);
+    expect(graph.edges.map((edge) => edge.hop)).toEqual(calls);
+    expect(graph.edges.slice(1).every((edge) => edge.evidenceOnly)).toBe(true);
+    expect(graph.edges.every((edge) => edge.source === "app" && edge.target === "as1")).toBe(true);
+    expect(graph.edges.some((edge) => edge.label === "Static caption")).toBe(true);
+    const idle = graphWithRunHops({ nodes: [{ id: "app", label: "Supplied app" }], edges: [{ source: "app", target: "app", label: "Static caption" }] }, []);
+    expect(idle.edges[0].label).toBe("Static caption");
+  });
+  test("semantic app and issuer actors retain every repeated call and final refusal", () => {
+    const calls = [1, 2, 3, 4].map((n) => ({ n, from: "bff", to: "idp", title: `Act ${n}`, verdict: n === 4 ? "deny" : "ok" }));
+    const graph = graphWithRunHops({ nodes: [{ id: "app", label: "ID-JAG Runner (this app)", group: "app" }, { id: "as1", label: "PingFederate · IdP", group: "as1" }], edges: [{ source: "app", target: "as1" }] }, calls);
+    expect(graph.nodes.map((node) => node.id)).toEqual(["app", "as1", "bff", "idp"]);
+    expect(graph.nodes[0]).toEqual({ id: "app", label: "ID-JAG Runner (this app)", group: "app" });
+    expect(graph.edges.map((edge) => edge.hop?.n)).toEqual([1, 2, 3, 4]);
+    expect(graph.edges.at(-1).hop.verdict).toBe("deny");
+  });
+  test("an unmatched actor is added for evidence instead of hiding its route", () => {
+    const hop = { n: 1, from: "app", to: "recorded-issuer", title: "Recorded route" };
+    const graph = graphWithRunHops({ nodes: [{ id: "app", label: "Supplied app" }], edges: [] }, [hop]);
+    expect(graph.edges[0].hop).toBe(hop);
+    expect(graph.nodes.map((node) => node.id)).toEqual(["app", "recorded-issuer"]);
+    expect(graph.nodes[0].label).toBe("Supplied app");
+  });
   test("repeated reordered routes consume each request/response once, in run order when ids are absent", () => {
     const calls = [1, 2, 3].map((n) => ({ n, from: "a", to: "b", title: n === 2 ? "Response" : "Request" }));
     const graph = graphWithRunHops({ nodes: [{ id: "a" }, { id: "b" }], edges: [
@@ -580,6 +608,63 @@ describe("Topology calls", () => {
     ] }, calls);
     expect(graph.edges.map((edge) => edge.hop?.n)).toEqual([2, 1, 3]);
     expect(new Set(graph.edges.map((edge) => edge.hop)).size).toBe(3);
+    const reversed = graphWithRunHops({ nodes: [{ id: "a" }, { id: "b" }], edges: [
+      { source: "a", target: "b", label: "Anonymous" },
+      { id: "h1", source: "a", target: "b", label: "Named" },
+    ] }, [calls[0]]);
+    expect(reversed.edges[0].pending).toBe(true);
+    expect(reversed.edges[1].hop).toBe(calls[0]);
+  });
+  test("an ordinary Evidence graph never turns a supplied-only edge into a call", async () => {
+    const onSelect = vi.fn();
+    const supplied = { nodes: [{ id: "browser", label: "browser" }, { id: "b" }, { id: "c" }], edges: [
+      { id: "static", source: "a", target: "b", label: "Protocol geometry" },
+    ] };
+    render(<TopologyView graph={supplied} hops={UC1_RUN.slice(0, 1)} shown={UC1_RUN.slice(0, 1)} onSelect={onSelect} JsonView={JsonView} />);
+    expect(screen.queryByTestId("dk-label-static")).toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: "browser: show details" }));
+    expect(screen.getByTestId("dk-passport-sent")).toHaveTextContent("Sent · 1");
+    expect(onSelect).not.toHaveBeenCalledWith(expect.stringMatching(/^default-/));
+  });
+  test("ordinary Evidence gates joined and appended supplied hops and passports by shown", async () => {
+    const onSelect = vi.fn();
+    const calls = [
+      { ...UC1_RUN[0], n: 1, from: "browser", to: "agent", title: "First recorded route" },
+      { ...UC1_RUN[0], n: 2, from: "browser", to: "agent", title: "Second recorded route" },
+      { ...UC1_RUN[0], n: 3, from: "agent", to: "browser", title: "Additional recorded reply" },
+    ];
+    const supplied = { nodes: [{ id: "browser", label: "browser" }, { id: "agent", label: "agent" }, { id: "other", label: "other" }], edges: [
+      { id: "first", source: "browser", target: "agent", label: "First protocol route" },
+      { id: "second", source: "browser", target: "agent", label: "Second protocol route" },
+      { id: "placeholder", source: "browser", target: "other", label: "Future protocol route" },
+    ] };
+    const view = (shown) => <TopologyView graph={supplied} hops={calls} shown={shown} onSelect={onSelect} JsonView={JsonView} />;
+    const rendered = render(view([]));
+    expect(rendered.container.querySelectorAll(".react-flow__edge")).toHaveLength(0);
+    fireEvent.click(await screen.findByRole("button", { name: "browser: show details" }));
+    expect(screen.getByTestId("dk-passport-sent")).toHaveTextContent("Sent · 0");
+    expect(screen.getByTestId("dk-passport-received")).toHaveTextContent("Received · 0");
+    fireEvent.click(screen.getByRole("button", { name: "browser: show details" }));
+    rendered.rerender(view(calls.slice(0, 1)));
+    expect(await screen.findByTestId("dk-label-first")).toHaveTextContent("First protocol route");
+    expect(screen.queryByTestId("dk-label-second")).toBeNull();
+    expect(screen.queryByTestId("dk-label-h3")).toBeNull();
+    expect(screen.queryByTestId("dk-label-placeholder")).toBeNull();
+    fireEvent.click(screen.getByTestId("dk-label-first"));
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(onSelect).toHaveBeenCalledWith(1);
+    fireEvent.click(screen.getByRole("button", { name: "browser: show details" }));
+    expect(screen.getByTestId("dk-passport-sent")).toHaveTextContent("Sent · 1");
+    expect(screen.getByTestId("dk-passport-received")).toHaveTextContent("Received · 0");
+    expect(screen.queryByText("Future protocol route")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "browser: show details" }));
+    rendered.rerender(view(calls));
+    expect(await screen.findByTestId("dk-label-second")).toHaveTextContent("Second protocol route");
+    expect(screen.getByTestId("dk-label-h3")).toHaveTextContent("3. Additional recorded reply");
+    expect(screen.queryByTestId("dk-label-placeholder")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "other: show details" }));
+    expect(screen.getByTestId("dk-passport-sent")).toHaveTextContent("Sent · 0");
+    expect(screen.getByTestId("dk-passport-received")).toHaveTextContent("Received · 0");
   });
 });
 
@@ -670,11 +755,15 @@ describe("5. the copy button", () => {
   test("it clears its timer when it goes away", async () => {
     vi.useFakeTimers();
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: () => Promise.resolve() } });
+    // The button's own timer, not a count of every pending one: a stray timer from an earlier test made the count flaky in CI.
+    const set = vi.spyOn(globalThis, "setTimeout"), clear = vi.spyOn(globalThis, "clearTimeout");
     const { unmount } = render(<CopyButton text="x" />);
     await act(async () => { fireEvent.click(screen.getByTestId("copy-btn")); });
-    expect(vi.getTimerCount()).toBe(1); // the Copied -> Copy timer is pending
+    const own = set.mock.calls.findIndex(([, delay]) => delay === 1500);
+    expect(own).toBeGreaterThanOrEqual(0); // the Copied -> Copy timer is pending
     unmount();
-    expect(vi.getTimerCount()).toBe(0); // and it is cleared with the button
+    expect(clear).toHaveBeenCalledWith(set.mock.results[own].value); // and it is cleared with the button
+    set.mockRestore(); clear.mockRestore();
   });
   test("the button on a reply copies that reply's words and nothing else", async () => {
     const write = vi.fn(() => Promise.resolve());
@@ -1329,6 +1418,9 @@ describe("amendment 1: the evidence column is never blank before the first run",
 });
 
 describe("amendment 2: What to type is a drop-down (the prompt picker)", () => {
+  // A picked prompt types itself unless reduced motion is asked for; these tests read an instant fill (chatControls tests the typing).
+  beforeEach(() => { vi.stubGlobal("matchMedia", (query) => ({ matches: /reduced-motion/.test(query), media: query, addEventListener() {}, removeEventListener() {} })); });
+  afterEach(() => vi.unstubAllGlobals());
   const mk = (over = {}) => {
     const run = vi.fn(), away = vi.fn();
     const picker = { heading: "What to type · Banking", label: "Pick a prompt to run", groups: [
@@ -1411,6 +1503,65 @@ describe("amendment 2: What to type is a drop-down (the prompt picker)", () => {
     vi.useRealTimers();
     expect(run).toHaveBeenCalledTimes(2);
   });
+  test.each([false, true])("fillInput shows the prompt in the composer, then sends it once (controlled: %s)", (controlled) => {
+    vi.useFakeTimers();
+    const { picker, run } = mk({ fillInput: true });
+    const send = vi.fn();
+    function Chat() {
+      const [value, setValue] = useState("");
+      return <AgentColumn agent={agent} picker={picker} composer={{ kind: "chat", onSubmit: (v) => send(v ?? value), ...(controlled ? { value, onChange: setValue } : {}) }} />;
+    }
+    render(<Chat />);
+    const input = screen.getByTestId("composer-input");
+    const sel = screen.getByTestId("wtt-select");
+    fireEvent.change(sel, { target: { value: "UC1" } });
+    expect(input).toHaveValue("Check my balance");
+    expect(input).toHaveFocus();
+    expect(send).not.toHaveBeenCalled();
+    act(() => { vi.advanceTimersByTime(700); });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith("Check my balance");
+    expect(run).not.toHaveBeenCalled();
+    // an edit before it goes calls the send off
+    fireEvent.change(sel, { target: { value: "UC9" } });
+    fireEvent.change(input, { target: { value: "Open a joint account today" } });
+    act(() => { vi.advanceTimersByTime(700); });
+    expect(send).toHaveBeenCalledTimes(1);
+    // keyboard browsing still waits for Enter
+    fireEvent.keyDown(sel, { key: "ArrowDown" });
+    fireEvent.change(sel, { target: { value: "UC1" } });
+    expect(screen.getByTestId("wtt-hint")).toHaveTextContent('Press Enter to run "Check my balance", Escape to cancel.');
+    act(() => { vi.advanceTimersByTime(700); });
+    expect(send).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(sel, { key: "Enter" });
+    act(() => { vi.advanceTimersByTime(700); });
+    expect(send).toHaveBeenCalledTimes(2);
+    vi.useRealTimers();
+  });
+  test.each([false, true])("fillOnly keeps the picked draft editable after the auto-send interval until Send (controlled: %s)", (controlled) => {
+    vi.useFakeTimers();
+    const { picker, run } = mk({ fillInput: true, fillOnly: true });
+    const send = vi.fn();
+    function Lab() {
+      const [value, setValue] = useState("");
+      return <AgentColumn agent={agent} picker={picker} composer={{ kind: "chat", onSubmit: send, ...(controlled ? { value, onChange: setValue, onSubmit: () => send(value) } : {}) }} />;
+    }
+    render(<Lab />);
+    const input = screen.getByTestId("composer-input");
+    fireEvent.change(screen.getByTestId("wtt-select"), { target: { value: "UC1" } });
+    expect(input).toHaveValue("Check my balance");
+    act(() => { vi.advanceTimersByTime(1000); });
+    expect(send).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: "Check my balance on Tuesday" } });
+    act(() => { vi.advanceTimersByTime(1000); });
+    expect(send).not.toHaveBeenCalled();
+    fireEvent.submit(input.closest("form"));
+    expect(send).toHaveBeenCalledWith("Check my balance on Tuesday");
+    act(() => { vi.advanceTimersByTime(1000); });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(run).not.toHaveBeenCalled();
+    vi.useRealTimers();
+  });
   test("a prompt already used reads 'tried'", () => {
     const { picker } = mk();
     render(<AgentColumn agent={agent} picker={picker} turns={[{ id: 1, you: "check  my BALANCE", text: "x" }]} composer={{ kind: "chat", onSubmit() {} }} />);
@@ -1428,7 +1579,7 @@ describe("amendment 2: What to type is a drop-down (the prompt picker)", () => {
   });
   test("prompt text is rendered as text, never markup", () => {
     render(<AgentColumn agent={agent} picker={{ groups: [{ label: "<b>g</b>", items: [{ id: "a", text: "<img src=x onerror=alert(1)>" }] }] }} composer={{ kind: "chat", onSubmit() {} }} />);
-    expect(document.querySelector("img")).toBeNull();
+    expect(document.querySelector('img[src="x"]')).toBeNull();  // the injected element, not any img: the avatar is the Ping mark image
     expect(screen.getByTestId("wtt-select")).toHaveTextContent("<img src=x onerror=alert(1)>");
   });
   test("the picker, the foot and the composer sit in one dock", () => {
@@ -1448,8 +1599,56 @@ describe("amendment 3: the tall column (the CSS is pinned)", () => {
     expect(wide).toMatch(/\.agentcol \{[^}]*max-height: calc\(100dvh - 2 \* var\(--s-4\)\)/);
     expect(wide).not.toMatch(/height: max\(840px/);
     expect(wide).toMatch(/\.agentcol__scroll \{[^}]*overflow-y: auto/);
-    expect(wide).toMatch(/\.agentcol__dock \{[^}]*z-index: 2/);
-    expect(wide).not.toMatch(/\.agentcol__dock \{[^}]*position: sticky/);
+    expect(wide).toMatch(/\.agentcol__dock:not\(\[data-flow="console"\] \*\) \{[^}]*z-index: 2/);
+    expect(wide).not.toMatch(/\.agentcol__dock:not\(\[data-flow="console"\] \*\) \{[^}]*position: sticky/);
+  });
+  test("no .agentcol__dock rule, in any media block or selector form, sets a max-height or an overflow (it hides Jump to latest)", () => {
+    const rules = [...cssText.matchAll(/([^{}]+)\{([^}]*)\}/g)]
+      .filter(([, selectors]) => selectors.split(",").some((selector) => /\.agentcol__dock(?![\w-])/.test(selector) && !/\.agentcol__dock\s*>/.test(selector)));
+    expect(rules.length).toBeGreaterThan(0);
+    for (const [, selectors, declarations] of rules) {
+      expect(declarations, selectors).not.toMatch(/(?:^|[\s;])max-height\s*:/);
+      expect(declarations, selectors).not.toMatch(/(?:^|[\s;])overflow(?:-x|-y)?\s*:/);
+    }
+  });
+  test("the desktop dock sizes to its content, with no height cap and no viewport-sized basis", () => {
+    const desktopDock = [...wide.matchAll(/([^{}]+)\{([^}]*)\}/g)]
+      .filter(([, selectors]) => selectors.split(",").some((selector) => selector.trim() === '.agentcol__dock:not([data-flow="console"] *)'))
+      .map(([, , declarations]) => declarations).join("\n");
+    expect(desktopDock).toMatch(/flex: 0 1 auto/);
+    expect(desktopDock).not.toMatch(/max-height/);
+    expect(desktopDock).not.toMatch(/flex: 0 1 (?!auto)/);
+    expect(desktopDock).toMatch(/(?:^|\s)flex-basis: auto(?:;|$)/);
+    expect(desktopDock).not.toMatch(/(?:^|\s)overflow(?:-x|-y)?\s*:/);
+  });
+  test("an over-tall dock scrolls within itself and cannot collapse the transcript", () => {
+    const body = rule(".agentcol__body");
+    const scroll = rule(".agentcol__scroll");
+    const dock = rule(".agentcol__dock");
+    expect(body).toMatch(/flex: 1 0 160px/);
+    expect(body).toMatch(/min-height: 160px/);
+    expect(scroll).toMatch(/flex: 1 1 auto/);
+    expect(scroll).toMatch(/min-height: 160px/);
+    expect(dock).toMatch(/flex: 0 1 auto/);
+    expect(dock).toMatch(/min-height: 0/);
+    expect(dock).not.toMatch(/max-height/);
+    expect(dock).not.toMatch(/(?:^|\s)overflow(?:-x|-y)?\s*:/);
+    expect(rule(".agentcol__jump")).toMatch(/bottom: 100%/);
+    for (const part of [".agentcol__beat", ".agentcol__panel"]) {
+      const base = rule(part) || "";  // the panel has no base rule; an absent rule must not bypass the cap check
+      expect(base).not.toMatch(/max-height/);
+      expect(base).not.toMatch(/(?:^|\s)overflow(?:-x|-y)?\s*:/);
+      const capped = [...wide.matchAll(/([^{}]+)\{([^}]*)\}/g)]
+        .filter(([, selectors]) => selectors.split(",").some((selector) => selector.trim() === part))
+        .map(([, , declarations]) => declarations).join("\n");
+      expect(capped).toMatch(/max-height: calc\(100dvh - 16rem\)/);
+      expect(capped).toMatch(/min-height: 0/);
+      expect(capped).toMatch(/overflow-y: auto/);
+    }
+    const mediaStart = cssText.indexOf("@media (min-width: 900px)");
+    const mediaEnd = cssText.indexOf("\n}", mediaStart);
+    const capped = cssText.slice(mediaStart, mediaEnd);
+    expect(capped).toContain(".agentcol__beat, .agentcol__panel { flex: 0 1 auto; min-height: 0; max-height: calc(100dvh - 16rem); overflow-y: auto; }");
   });
   test("the composer itself is no longer the sticky piece (it could cover the chips); below 900px nothing is sticky or fixed-height", () => {
     expect(rule(".agentcol__compose")).not.toMatch(/sticky/);
@@ -1493,6 +1692,18 @@ describe("amendment 3, follow-up: the newest turn is kept above the pinned dock 
   };
   const mk = (n) => Array.from({ length: n }, (_, i) => ({ id: i + 1, you: `q${i + 1}`, text: `a${i + 1}` }));
   const send = () => { const { rerender } = render(<AgentColumn agent={agent} turns={mk(1)} scrollKey="a" composer={{ kind: "chat", onSubmit() {} }} />); rerender(<AgentColumn agent={agent} turns={mk(2)} scrollKey="b" composer={{ kind: "chat", onSubmit() {} }} />); };
+  test("an embedded compact Console keeps the document still", () => {
+    layout({ top: 500, bottom: 640, dockTop: 580 });
+    const { rerender } = render(<div data-flow="console"><AgentColumn agent={agent} turns={mk(1)} scrollKey="a" composer={{ kind: "chat", onSubmit() {} }} /></div>);
+    rerender(<div data-flow="console"><AgentColumn agent={agent} turns={mk(2)} scrollKey="b" composer={{ kind: "chat", onSubmit() {} }} /></div>);
+    expect(scrollBy).not.toHaveBeenCalled();
+  });
+  test("the tall non-Console column still follows its newest reply into view", () => {
+    layout({ top: 500, bottom: 640, dockTop: 580 });
+    const { rerender } = render(<AgentColumn agent={agent} turns={mk(1)} scrollKey="a" composer={{ kind: "chat", onSubmit() {} }} />);
+    rerender(<AgentColumn agent={agent} turns={mk(2)} scrollKey="b" composer={{ kind: "chat", onSubmit() {} }} />);
+    expect(scrollBy).toHaveBeenCalled();
+  });
 
   test("a reply that ends below the dock's top edge scrolls the page by just what is hidden", () => {
     layout({ top: 500, bottom: 640, dockTop: 580 });
@@ -1684,5 +1895,30 @@ describe("Topology names follow the next run too", () => {
     const { rerender } = render(view(run(first)));
     rerender(view(run(second)));
     expect(screen.getByTestId("tp-node-idp").textContent).toMatch(after);
+  });
+});
+
+describe("the Console route fit keeps a small diagram large (the Reset control's pixel insets are not ratios)", () => {
+  // jsdom has no layout: a fake canvas with one short route, two actors and the Reset control at its top right.
+  const fakeCanvas = (width, height) => {
+    const rect = (left, top, w, h) => ({ left, top, width: w, height: h, right: left + w, bottom: top + h, x: left, y: top });
+    const root = document.createElement("div");
+    Object.defineProperties(root, { clientWidth: { value: width }, clientHeight: { value: height } });
+    root.getBoundingClientRect = () => rect(0, 0, width, height);
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("class", "react-flow__edge-path");
+    path.getBBox = () => ({ x: 150, y: 20, width: 90, height: 20 });
+    const control = document.createElement("div"); control.className = "tp-reset-panel";
+    control.getBoundingClientRect = () => rect(width - 120, 12, 100, 36);
+    const node = (left) => { const n = document.createElement("div"); n.className = "react-flow__node"; n.getBoundingClientRect = () => rect(left, 40, 150, 60); return n; };
+    root.append(path, control, node(0), node(240));
+    return root;
+  };
+  test("a 1500 x 179 canvas with its Reset control fits a two-actor diagram at a readable zoom, never the 0.2 floor", async () => {
+    const written = [];
+    const flow = { getViewport: () => ({ x: 0, y: 0, zoom: 1 }), setViewport: async (viewport) => { written.push(viewport); } };
+    const fitted = await fitConsoleRoutes(flow, fakeCanvas(1500, 179), { expectedPaths: 1, minZoom: 0.2 });
+    expect(fitted).toBe(true);
+    expect(written.at(-1).zoom).toBeGreaterThan(0.5);
   });
 });

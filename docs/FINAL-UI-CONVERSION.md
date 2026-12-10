@@ -1,5 +1,14 @@
 # Final UI conversion: hitl-mfa-lab-LAB
 
+## 2026-12-10 Console-first + canonical auto-Story (PR #118)
+
+- **Console:** the Agent run opens on the shared Console with its existing Ping Air greeting, prompt picker, four-step guide, run-backed flow, Activity and tokens. Show details uses the same mounted agent with the shared five-view EvidenceColumn; switching views preserves drafts, runs and held approvals. Retained app repairs cover the recorded run's hold/retry reveal, denial evidence and Console sizing; no unrelated A2A or diagram work is included.
+- **Auto Story:** `/api/story` builds `auto-story/1` from the merged canonical kit, with deterministic Mock previews for `$120` PERMIT, `$300` HITL plus one approval/retry, and `$2500` DENY. It uses the real policy/trace/hop helpers, not `/api/transfer`, receipt state, run logging, workspace state or network calls. Recorder wording remains separate at `/api/video-captions`; captions.md, ordering, parity and source hashes are preserved.
+- **Story behavior:** the one shared Demo | Story control follows Console/Details without remounting. Existing Mock `answerHold` handles Play's one approval; manual approval still uses the ordinary Beat. Real never auto-approves, unknown server mode cannot start Story, and a newly resolved hold cannot spotlight the previous turn's answer. Transfer gate remains separate and keeps the only real-call control.
+- **Canonical:** PR #1306 is merged as **`8eb144fa6d9551f152dea70e3fb3cfea4c8b24b7`**. All 63 pinned agent-run files, `autoHost.js` and both manifests were copied from that immutable revision and byte-compared; `story pin ok` and all 63 agent-run pin tests pass. Canonical exact-head and merged-main CI each pass all nine jobs; its independent exact-diff review found no correctness defects. The merged mock suite passes 1,270 tests and its build, with the permitted local fallback because the Air is overloaded.
+- **Local gate:** fresh final-tree `npm test` passes **208 server tests, 71 web files / 1,572 tests + one skip, and 37 integration/video checks**. Doctor, production build (742 modules), `npm audit` (0 vulnerabilities) and `git diff --check` pass. Vitest is updated to the canonical maintained 5.x line; no new runtime dependency is added.
+- **Verification boundary:** isolated disposable Mock server/browser proxy only; no tenant, Real gateway, deployment, credential or real-call activity. Final generated Story/mobile Play walks, refreshed four-cell Chromium matrix, independent exact-diff HITL review and exact-head CI must be green before merge consideration; HITL merge and deployment require owner approval.
+
 ## 2026-12-06 refresh: Agent + Evidence standard (criteria 24-28), Run file tab, PingAir brand
 
 State: `refresh` (`docs/CONVERT-A-LAB-TO-FINAL-UI.md` §6). Sweep handoff `docs/HANDOFF-2026-12-06-agent-evidence-sweep.md`, meta commit **M = `4651babd19d4def2046cc8631e6566c73e9f9eee`**.

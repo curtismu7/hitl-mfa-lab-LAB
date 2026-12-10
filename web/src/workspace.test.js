@@ -1,31 +1,24 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { workspaceFetch } from "./workspace.js";
-import { createHost } from "./storyWiring.js";
+
+const record = () => {
+  const events = [];
+  const onStart = () => events.push("start");
+  const onEnd = (event) => events.push(event.detail?.ok);
+  window.addEventListener("hmlab:run-start", onStart);
+  window.addEventListener("hmlab:run-end", onEnd);
+  return { events, close: () => { window.removeEventListener("hmlab:run-start", onStart); window.removeEventListener("hmlab:run-end", onEnd); } };
+};
 
 afterEach(() => { vi.unstubAllGlobals(); });
 
-describe("workspaceFetch announces the run at invocation, not fulfillment", () => {
-  const record = () => {
-    const events = [];
-    const onStart = () => events.push("start");
-    const onEnd = (event) => events.push(event.detail?.ok);
-    window.addEventListener("hmlab:run-start", onStart);
-    window.addEventListener("hmlab:run-end", onEnd);
-    return { events, close: () => {
-      window.removeEventListener("hmlab:run-start", onStart);
-      window.removeEventListener("hmlab:run-end", onEnd);
-    } };
-  };
-
-  it("a rejected write is a failed Story wait, not a silent success", async () => {
-    const host = createHost({ settleMs: 1 });
+describe("workspaceFetch announces writes", () => {
+  it("a rejected write announces its failure", async () => {
     vi.stubGlobal("fetch", vi.fn(() => Promise.reject(new Error("offline"))));
     const { events, close } = record();
-    const recorded = host.waitForRun(host.mark(), 100);
     await expect(workspaceFetch("/api/transfer", { method: "POST", body: "{}" })).rejects.toThrow("offline");
-    await expect(recorded).resolves.toEqual({ ok: false, reason: "The run failed. Press Next to carry on, or Exit." });
     expect(events).toEqual(["start", false]);
-    close(); host.dispose();
+    close();
   });
 
   it("an expected HTTP 403 hold is a completed successful request", async () => {

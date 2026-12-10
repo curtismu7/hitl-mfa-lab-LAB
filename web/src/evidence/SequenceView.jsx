@@ -12,8 +12,8 @@ import "./evidence.css";
 const COL = 220;      // lane spacing at 100% (zoomed views)
 const MIN_COL = 96;   // fit mode spreads lanes across the width down to this, keeping text full size
 const BOX_W = 140;
-const ROW = 54;
-const TOP = 80;
+const ROW = 62; // room for the label box above the arrowhead and the call line below it (owner 2026-12-07: arrows crammed against the box)
+const TOP = 86; // the first row clears a two-line top actor box (46 px + outline)
 // Owner, 2026-12-06 ("fix the label overflow"): a label is 16 px semi-bold (times the text size), about 9 px a character, not 7.
 // This estimate is only the first paint; each label's box then takes its drawn text's measured length (see `measured`).
 const CHAR_W = 9;
@@ -171,18 +171,43 @@ export default function SequenceView({ hops = [], castHops = null, selected = nu
 
   const labels = shown.map(rowLabel);
   const half = labels.reduce((m, s, i) => Math.max(m, (isNote(shown[i]) ? noteW(s, font, measured) : labelW(s, font, measured)) / 2), 0);
-  // Fit: lay the lanes out across the scroller's width (text stays full size); scale down only if even MIN_COL lanes do not fit.
+  // Fit uses measured label widths at its outer edges and along each adjacent pair, then distributes only surplus width.
+  // COL is only the manual-zoom/default spacing: an upper cap here leaves two lanes in an island on a wide panel.
   const gaps = Math.max(cast.length - 1, 0);
-  const fitCol = zoom === "fit" && boxW > 0 && gaps > 0 ? Math.max(MIN_COL, Math.min(COL, Math.floor((boxW - 2 * Math.max(BOX_W / 2 + 8, 80)) / gaps))) : COL;
-  // a lane box is never narrower than its actor's name on at most two lines (+ 16 px padding); lanes spread so boxes keep a 12 px gap
   const nameRoom = cast.reduce((m, id) => Math.max(m, ...nameLines(actorOf(id, ranReal(castHops || shown, id)).label, 0, font).map((l) => nameW(l, font))), 0) + 16;
-  const laneBox = Math.max(Math.min(BOX_W, fitCol - 12), nameRoom);
-  const col = Math.max(fitCol, laneBox + 12);
+  // a lane box is never narrower than its actor's name on at most two lines (+ 16 px padding); lanes spread so boxes keep a 12 px gap
+  // Fit allocates the remaining panel width only after each adjacent pair can hold its own arrow/note label and actor box.
+  // Equal columns with a global half-label margin cannot prevent a short left-to-right hop overlapping its destination.
+  const fit = zoom === "fit" && boxW > 0;
+  const laneBox = Math.max(Math.min(BOX_W, (fit ? Math.max(MIN_COL, boxW / Math.max(1, cast.length)) : COL) - 12), nameRoom);
+  const col = Math.max(fit ? MIN_COL : COL, laneBox + 12);
   const wraps = cast.some((id) => nameLines(actorOf(id, ranReal(castHops || shown, id)).label, laneBox - 16, font).length > 1);
   const topH = wraps ? 46 : 34, footH = wraps ? 40 : 28;
-  const pad = zoom === "fit" && col < COL ? Math.max(laneBox / 2 + 8, 80) : Math.max(COL / 2, BOX_W / 2 + 8, half + 8);
-  const colX = (id) => pad + cast.indexOf(id) * col;
-  const width = pad * 2 + gaps * col;
+  const lanes = new Map(cast.map((id, i) => [id, i]));
+  const spacing = cast.slice(1).map(() => col);
+  const noteHalf = (i) => noteW(labels[i], font, measured) / 2;
+  const arrowLabel = (i) => labelW(labels[i], font, measured);
+  if (fit) shown.forEach((h, i) => {
+    const a = lanes.get(h.from), b = lanes.get(h.to);
+    if (a === undefined || b === undefined) return;
+    if (a === b) {
+      // A note is centred 9 units right of its lifeline; reserve room in both directions before adding spare width.
+      if (a > 0) spacing[a - 1] = Math.max(spacing[a - 1], noteHalf(i) - 9 + laneBox / 2 + 24);
+      if (a < cast.length - 1) spacing[a] = Math.max(spacing[a], noteHalf(i) + 9 + laneBox / 2 + 24);
+    } else if (Math.abs(a - b) === 1) {
+      // The label is centred between the lanes; half its measured width belongs on each side of that midpoint.
+      spacing[Math.min(a, b)] = Math.max(spacing[Math.min(a, b)], arrowLabel(i) + laneBox + 24);
+    }
+  });
+  const outerNote = (id) => shown.reduce((room, h, i) => h.from !== id || !isNote(h) ? room : Math.max(room, noteHalf(i) + 17), 0);
+  const leftPad = fit ? Math.max(laneBox / 2 + 8, 80, outerNote(cast[0])) : Math.max(COL / 2, BOX_W / 2 + 8, half + 8);
+  const rightPad = fit ? Math.max(laneBox / 2 + 8, 80, outerNote(cast.at(-1))) : leftPad;
+  const naturalFitWidth = leftPad + rightPad + spacing.reduce((sum, room) => sum + room, 0);
+  const fitExtra = fit && spacing.length ? Math.max(0, boxW - naturalFitWidth) / spacing.length : 0;
+  const fitX = [leftPad];
+  spacing.forEach((room, i) => fitX.push(fitX[i] + room + fitExtra));
+  const colX = (id) => fit ? (fitX[lanes.get(id)] ?? leftPad) : leftPad + cast.indexOf(id) * col;
+  const width = fit ? (fitX.at(-1) ?? leftPad) + rightPad : leftPad * 2 + gaps * col;
   // Fit spreads the lanes across the width down to a readable column and never shrinks the drawing below its natural size: a run too wide
   // for the box scrolls sideways (mock v2 acceptance, 2026-12-06: at 375 it was scaled until "Resource server" was clipped).
   const fitPct = 100;
@@ -257,8 +282,8 @@ export default function SequenceView({ hops = [], castHops = null, selected = nu
             style={zoom === "fit" ? { width: "100%", maxWidth: `${width}px`, minWidth: `${width}px` } : undefined} data-zoom={zoom === "fit" ? "fit" : String(zoom)} role="group"
             aria-label={`Sequence diagram, ${total} steps${sel}`} data-testid="sequence-svg">
             <defs>
-              <marker id={`${uid}a`} markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 z" className="sq-head" /></marker>
-              <marker id={`${uid}b`} markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 z" className="sq-head sq-head--on" /></marker>
+              <marker id={`${uid}a`} markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" className="sq-head" /></marker>
+              <marker id={`${uid}b`} markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" refX="11" refY="6" orient="auto"><path d="M0,0 L12,6 L0,12 z" className="sq-head sq-head--on" /></marker>
             </defs>
             {cast.map((id) => {
               const x = colX(id);
@@ -294,10 +319,10 @@ export default function SequenceView({ hops = [], castHops = null, selected = nu
                 className: "sq-row", "data-on": on ? "true" : undefined, "data-pending": pending ? "true" : undefined, "data-verdict": h.verdict || "ok",
                 role: "button", tabIndex: h.n === tabN ? 0 : -1, "aria-current": on ? "step" : undefined,
                 "aria-label": `Step ${label}, ${actorOf(h.from, readsReal(h, hops)).label} to ${actorOf(h.to, readsReal(h, hops)).label}${pending ? ", not revealed yet" : ""}`,
-                "data-testid": `row-${h.n}`,
+                "data-testid": `row-${h.n}`, "data-hop-index": h.n,   // auto Story's bubble target (shared/story/autoScript.js)
                 onClick: () => onSelect?.(h.n), onKeyDown: (e) => onRowKey(e, h.n),
               };
-              const hit = <rect className="sq-hit" x="8" y={y - 30} width={width - 16} height="50" rx="6" />;
+              const hit = <rect className="sq-hit" x="8" y={y - 33} width={width - 16} height="58" rx="6" />;
               if (isNote(h)) {
                 const x = colX(h.from);
                 const w = noteW(label, font, measured);
@@ -318,8 +343,8 @@ export default function SequenceView({ hops = [], castHops = null, selected = nu
                   {callOf(h, hops).kind !== "none" && <title>{[callText(callOf(h, hops)), statusOf(callOf(h, hops))].filter(Boolean).join(" · ")}</title>}
                   {hit}
                   <line className="sq-msg" x1={x1} y1={y} x2={end} y2={y} markerEnd={`url(#${uid}${on ? "b" : "a"})`} />
-                  <rect className="sq-albox" x={mid - w / 2} y={y - 25} width={w} height="20" rx="5" />
-                  <text className="sq-al" x={mid} y={y - 11} textAnchor="middle">{label}</text>
+                  <rect className="sq-albox" x={mid - w / 2} y={y - 31} width={w} height="20" rx="5" />
+                  <text className="sq-al" x={mid} y={y - 17} textAnchor="middle">{label}</text>
                   {/* the call line, one line: method, path (a query as ?…) and status; the whole call is in its title. It starts at the sender,
                       below the arrowhead, on its own background, so it never sits on an arrowhead or under a lifeline (mock v2 acceptance, 2026-12-06) */}
                   {(() => {
@@ -328,7 +353,7 @@ export default function SequenceView({ hops = [], castHops = null, selected = nu
                     const cw = Math.max(40, right ? Math.min(want, width - 8 - (x1 + 6)) : Math.min(want, x1 - 6 - 8));
                     const cx = right ? x1 + 6 : x1 - 6 - cw;
                     return (
-                      <foreignObject x={cx} y={y + 6} width={cw} height="22">
+                      <foreignObject x={cx} y={y + 8} width={cw} height="21">
                         <div xmlns="http://www.w3.org/1999/xhtml" className="sq-call" data-dir={right ? "right" : "left"} style={{ fontSize: "var(--fs-sm)" }}><CallLine hop={h} hops={hops} compact shortQuery testId={`sequence-call-${h.n}`} /></div>
                       </foreignObject>
                     );

@@ -3,10 +3,10 @@ import { readFileSync, writeFileSync, copyFileSync, unlinkSync, mkdtempSync } fr
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { CAPTIONS_PATH, loadCaptions, resetCaptionsCache, storyResponse } from '../src/storyRoute.js';
+import { CAPTIONS_PATH, autoStoryResponse, loadCaptions, resetCaptionsCache, storyResponse } from '../src/storyRoute.js';
 import { parity } from '../src/story/captions.js';
 import { checkPin } from '../../scripts/story-checkPin.mjs';
-import { EXTRA_SAMPLE_KEYS, SAMPLE_NOTE, STEPS, scriptKeys } from '../../web/src/storyScript.js';
+import { readRecorderScript } from './recorderScript.js';
 
 const root = new URL('../..', import.meta.url).pathname;
 
@@ -14,37 +14,62 @@ test('story: the vendored Story files match their pin (an edited copy fails CI)'
   assert.deepEqual(checkPin(root), []);
 });
 
-test('story: every caption key has a step in the script and every step has wording (the parity test)', () => {
-  const problems = parity(loadCaptions(), scriptKeys(), { allowUnused: [] });
+test('auto story: three deterministic Mock runs from the real policy, without a Transfer request', async () => {
+  const { buildStory } = await import('../src/story.js');
+  const { DEFAULT_CAST } = await import('../src/cast.js');
+  const { storyRuns } = await import('../src/autoStoryData.js');
+  const story = buildStory(DEFAULT_CAST);
+  const response = autoStoryResponse(story, DEFAULT_CAST);
+  assert.equal(response.format, 'auto-story/1');
+  assert.equal(response.overrides, null);
+  assert.deepEqual(response.problems, []);
+  assert.deepEqual(response.script.filter((s) => s.prompt?.text).map((s) => s.prompt.text), ['Refund $120', 'Refund $300', 'Refund $2,500']);
+  const runs = storyRuns(story.scenarios, { cast: DEFAULT_CAST });
+  assert.deepEqual(runs.map((r) => r.hops.at(-1).verdict), ['ok', 'ok', 'deny']);
+  assert.equal(runs[1].hops[2].kind, 'tool-held');
+  assert.equal(runs[1].hops[2].verdict, 'ok');
+  assert.equal(runs[1].holdApproved, true);
+  assert.deepEqual(storyRuns(story.scenarios, { cast: DEFAULT_CAST }), runs);
+  assert.match(response.slides.simulated.header, /HITL MFA/);
+  assert.ok(response.script.some((s) => s.key === 'hold-2' && s.prompt.hold));
+  assert.ok(response.script.some((s) => s.key === 'sys-2-tool'));
+  assert.equal('sourceSha256' in response, false);
+});
+
+test('auto story: explicitly marked overrides change words only and unknown keys are reported', async () => {
+  const { buildStory } = await import('../src/story.js');
+  const { DEFAULT_CAST } = await import('../src/cast.js');
+  const dir = mkdtempSync(join(tmpdir(), 'hmlab-auto-story-'));
+  const path = join(dir, 'captions.md');
+  writeFileSync(path, '<!-- auto-story-overrides: true -->\n# Step: ask-1\n## Title\nChanged title\n## Text\nChanged words\n---\n# Step: not-a-step\n## Title\nUnknown\n## Text\nReported\n');
+  const response = autoStoryResponse(buildStory(DEFAULT_CAST), DEFAULT_CAST, { captionsPath: path });
+  assert.equal(response.steps['ask-1'].text, 'Changed words');
+  assert.deepEqual(response.script.map((s) => s.key), autoStoryResponse(buildStory(DEFAULT_CAST), DEFAULT_CAST).script.map((s) => s.key));
+  assert.deepEqual(response.unknownOverrides, ['not-a-step']);
+  unlinkSync(path);
+});
+
+test('recorder: every caption key has a take.py step and every step has wording (the parity test)', () => {
+  const script = readRecorderScript();
+  const problems = parity(loadCaptions(), script.keys, { allowUnused: [] });
   assert.deepEqual(problems, []);
 });
 
-test('story: the parity check really fails when the wording and the script drift', () => {
+test('recorder: the parity check really fails when the wording and take.py drift', () => {
   const captions = loadCaptions();
+  const keys = readRecorderScript().keys;
   const missing = { ...captions, steps: Object.fromEntries(Object.entries(captions.steps).filter(([k]) => k !== 'hold')) };
-  assert.deepEqual(parity(missing, scriptKeys(), { allowUnused: [] }), ['the demo has step "hold" but captions.md does not']);
-  const extra = { ...scriptKeys(), steps: [...scriptKeys().steps, 'brand_new'] };
+  assert.deepEqual(parity(missing, keys, { allowUnused: [] }), ['the demo has step "hold" but captions.md does not']);
+  const extra = { ...keys, steps: [...keys.steps, 'brand_new'] };
   assert.deepEqual(parity(captions, extra, { allowUnused: [] }), ['the demo has step "brand_new" but captions.md does not']);
 });
 
-test('story: the script has the same number of numbered bubbles as the recorded video (12 live, 10 simulated)', () => {
+test('recorder: caption order and sample pairs match take.py exactly', () => {
   const video = readFileSync(`${root}video/take.py`, 'utf8');
   assert.match(video, /TOTAL = 12/);
-  const bubbles = (mode) => [...STEPS, SAMPLE_NOTE].filter((s) => s.type === 'bubble' && (!s.modes || s.modes.includes(mode))).length;
-  assert.equal(bubbles('real'), 12);
-  assert.equal(bubbles('mock'), 10);
-});
-
-test('story: the bubbles come in the same order as in take.py, and the sample_* pairs sit on the same steps', () => {
-  const video = readFileSync(`${root}video/take.py`, 'utf8');
-  // The real branch's own order is what the script must match: cut the file at the real-take marker (the sample branch above
-  // shares the same STEPS["sample_x" if SAMPLE else "x"] strings and would otherwise shadow the real positions).
   const realSection = video.slice(video.indexOf('# ---- the REAL take:'));
   const realOrder = ['intro', ...[...realSection.matchAll(/bubble\(\d+, STEPS\["([a-z_]+)"/g)].map((m) => m[1])];
-  assert.deepEqual(STEPS.filter((s) => s.type === 'bubble').map((s) => s.key), realOrder);
-  for (const s of STEPS.filter((x) => x.type === 'bubble')) {
-    assert.ok(s.sampleKey === `sample_${s.key}` || s.sampleKey === undefined, `${s.key} pairs with its sample_ wording`);
-  }
+  assert.deepEqual(readRecorderScript().bubbles, realOrder);
 });
 
 test('lab-owned copy names Ping products; only the explicitly parked shared lane labels stay old', async () => {
@@ -64,12 +89,10 @@ test('lab-owned copy names Ping products; only the explicitly parked shared lane
   assert.match(lanes, /label: "Mock IdP"/); // PARKED standard 9.4-2: owner-approved shared-kit override, not a local edit
 });
 
-test('story: no step carries a made-up fixed hold (only the video gives secs, and this take gives none)', () => {
+test('recorder: no caption carries a made-up fixed hold (only the video gives secs, and this take gives none)', () => {
   const video = readFileSync(`${root}video/take.py`, 'utf8');
-  const fromVideo = {};
-  for (const m of video.matchAll(/bubble\("([a-z0-9_]+)"[^\n]*?\bsecs=([0-9.]+)/g)) fromVideo[m[1]] = Number(m[2]);
-  const fromScript = STEPS.filter((s) => s.fixedSecs != null);
-  assert.deepEqual(fromScript.map((s) => s.key), Object.keys(fromVideo));
+  const fromVideo = [...video.matchAll(/bubble\("([a-z0-9_]+)"[^\n]*?\bsecs=([0-9.]+)/g)].map((m) => m[1]);
+  assert.deepEqual(fromVideo, []);
 });
 
 test('story (rule 29): the first page the viewer sees, in Real and in Mock, has a header naming the demo', () => {
@@ -131,7 +154,16 @@ test('story: the route is served by the app (GET /api/story) and a POST to it is
     const get = await fetch(`${base}/api/story`);
     assert.equal(get.status, 200);
     const body = await get.json();
-    assert.equal(body.opening.header, 'HITL MFA: the agent\'s sensitive action, approved on your phone');
+    assert.equal(body.format, 'auto-story/1');
+    assert.match(body.opening.header, /HITL MFA/);
+    const before = await fetch(`${base}/api/runs`, { headers: { 'X-Workspace': 'story-proof' } }).then((r) => r.json());
+    await fetch(`${base}/api/story`, { headers: { 'X-Workspace': 'story-proof' } });
+    const after = await fetch(`${base}/api/runs`, { headers: { 'X-Workspace': 'story-proof' } }).then((r) => r.json());
+    assert.deepEqual(after, before);
+    const video = await fetch(`${base}/api/video-captions`);
+    const captions = await video.json();
+    assert.equal(captions.opening.header, 'HITL MFA: the agent\'s sensitive action, approved on your phone');
+    assert.match(captions.sourceSha256, /^[0-9a-f]{64}$/);
   } finally {
     server.closeAllConnections();
     await new Promise((resolve) => server.close(resolve));
@@ -140,7 +172,7 @@ test('story: the route is served by the app (GET /api/story) and a POST to it is
 
 test('video: captions.py reads the running lab, not a private parser (the stale-wording check is in the route hash)', () => {
   const cap = readFileSync(`${root}video/captions.py`, 'utf8');
-  assert.match(cap, /api\/story/);
+  assert.match(cap, /api\/video-captions/);
   assert.match(cap, /sourceSha256/);
   assert.ok(!/def _load\(\)/.test(cap), 'captions.py has no parser of its own');
 });

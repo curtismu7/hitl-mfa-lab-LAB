@@ -157,7 +157,7 @@ function mockFetch() {
     return json({}, 404);
   });
 }
-beforeEach(() => { override = {}; mockFetch(); window.location.hash = ""; localStorage.clear(); });
+beforeEach(() => { override = {}; mockFetch(); window.location.hash = ""; sessionStorage.clear(); sessionStorage.setItem("agentRun.console:/hitl-mfa-lab/", JSON.stringify("details")); localStorage.clear(); });
 
 // No auto-run (owner rule 2026-11-19: the page must not fire a prompt on load): the visitor's
 // first click on a scenario chip makes the agent call. `ready` performs that click.
@@ -185,7 +185,7 @@ describe("shell", () => {
     expect(within(bar).queryByRole("link", { name: "Talk track" })).toBeNull();
     expect(screen.getByTestId("nav-agent")).toHaveAttribute("aria-current", "page");
     const order = [...bar.querySelectorAll("[data-cat]")].map((el) => el.dataset.cat).filter((c, i, all) => all.indexOf(c) === i);
-    expect(order).toEqual(["T1", "T2", "T3", "T4", "T5", "T7", "T8", "T12", "T13"]); // T13 is the Menu button
+    expect(order).toEqual(["T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8", "T12", "T13"]); // T6: Console view; T13: Menu
     expect(screen.queryByTestId("mode-badge")).toBeNull();
     expect(bar.querySelector(".verify, .shell-brand__tag, select")).toBeNull();
     expect(screen.getByTestId("mode-mock")).toHaveAttribute("aria-pressed", "true");
@@ -207,10 +207,7 @@ describe("shell", () => {
     expect(window.location.hash).toBe("#gate");
   });
 
-  // The shell test isolates the toggle contract; StoryRoot's real startup is
-  // covered separately in StoryRoot.test.jsx and by the canonical browser walk.
-  vi.mock("./StoryRoot.jsx", () => ({ default: ({ onExit }) => <div data-testid="story-bar"><button type="button" data-testid="story-exit" onClick={onExit}>Exit</button></div> }));
-
+  // The real canonical host, bar and overlay are exercised here; no lab StoryRoot remains.
   it("has exactly one h1, the lab name, and one main landmark (ui-patterns H1)", async () => {
     override.info = () => ({ ok: true, status: 200, json: async () => ({ mode: "mock", simulated: true, hosted: false, realAvailable: false }) });
     sessionStorage.setItem("hmlab-mode-seen-mock", "1");
@@ -218,9 +215,20 @@ describe("shell", () => {
     await screen.findByTestId("mode-seg");
     const headings = screen.getAllByRole("heading", { level: 1 });
     expect(headings).toHaveLength(1);
-    expect(headings[0]).toHaveTextContent(/^HITL MFA Lab$/);
+    expect(headings[0]).toHaveTextContent(/^Agent \+ Evidence$/);
     expect(screen.getAllByRole("main")).toHaveLength(1);
   });
+  it("has exactly one visible Console h1 and one main landmark on the default route", async () => {
+    sessionStorage.setItem("hmlab-mode-seen-mock", "1");
+    sessionStorage.setItem("agentRun.console:/hitl-mfa-lab/", JSON.stringify("console"));
+    render(<App />);
+    await screen.findByTestId("console-view");
+    const headings = screen.getAllByRole("heading", { level: 1 });
+    expect(headings).toHaveLength(1);
+    expect(headings[0]).toHaveTextContent(/^Ask the .* agent, then inspect the run$/);
+    expect(screen.getAllByRole("main")).toHaveLength(1);
+  });
+
   it("Demo | Story is the bar's control: Story starts, is remembered, Exit goes back to Demo, and it can start again", async () => {
     sessionStorage.setItem("hmlab-mode-seen-mock", "1");
     const seen = [];
@@ -231,11 +239,11 @@ describe("shell", () => {
     for (let round = 0; round < 2; round += 1) {
       await userEvent.click(screen.getByTestId("story-toggle-story"));
       await screen.findByTestId("story-exit");
-      expect(localStorage.getItem("hmlab.story.view")).toBe("story");
+      expect(localStorage.getItem("/hitl-mfa-lab/.story.view")).toBe("story");
       await userEvent.click(screen.getByTestId("story-exit"));
       await waitFor(() => expect(screen.queryByTestId("story-bar")).not.toBeInTheDocument());
       expect(screen.getByTestId("story-toggle-story")).toHaveAttribute("aria-pressed", "false");
-      expect(localStorage.getItem("hmlab.story.view")).toBe("demo");
+      expect(localStorage.getItem("/hitl-mfa-lab/.story.view")).toBe("demo");
     }
     expect(seen).toEqual([true, false, true, false]);
     window.removeEventListener("story:view", listen);
@@ -967,11 +975,12 @@ describe("talk track and presenter mode", () => {
   // Review P2-3: Story remembered from an earlier visit reaches the agent column once the page has loaded (steps forced on).
   it("Story on at load reaches the agent column: Show each step is forced on", async () => {
     sessionStorage.setItem("hmlab-mode-seen-mock", "1");
-    localStorage.setItem("hmlab.story.view", "story");
+    localStorage.setItem("/hitl-mfa-lab/.story.view", "story");
     render(<App />);
-    await screen.findByTestId("evidence-column");
-    await waitFor(() => expect(screen.getByTestId("steps-switch")).toBeChecked());
-    expect(screen.getByTestId("steps-switch")).toHaveAttribute("aria-disabled", "true");
+    expect(await screen.findByTestId("story-bar")).toBeInTheDocument();
+    await userEvent.click(await screen.findByTestId("story-next"));
+    await waitFor(() => expect(screen.getByTestId("agent-column")).toHaveClass("agentcol"));
+    expect(screen.queryByTestId("steps-switch")).toBeNull(); // Console has no duplicate older Details-only switch.
   });
   it("the hosted build says HOSTED SIMULATION in the Mock modal", async () => {
     STORY.hosted = true;
